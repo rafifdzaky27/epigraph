@@ -8,6 +8,7 @@ import {
   chapterKey,
   chapterLabel,
   chaptersUpTo,
+  completeMarks,
   findQuote,
   furthestRead,
   imageUrl,
@@ -19,6 +20,7 @@ import {
   Op,
   type OpInput,
   parseChapterKey,
+  type RichText,
   resolveDiagram,
   scopeLabel,
   scopeSentence,
@@ -155,6 +157,37 @@ describe('marks', () => {
       ['.', null],
     ]);
     expect(markText('Ann again', requests, seen).marks).toEqual([]);
+  });
+
+  it('adds the names that the AI left out, and only when they surely mean the card', () => {
+    const cards = [
+      {
+        id: 'kal',
+        name: 'Corvin Hale',
+        aliases: ['Cor', 'Brightlord', 'Corvin the Ferryman'],
+        kind: 'character',
+      },
+      { id: 'ann', name: 'Brother Ann', aliases: [], kind: 'character' },
+      { id: 'house', name: 'House Venn', aliases: [], kind: 'group' },
+      { id: 'pim', name: 'Pim Venn', aliases: [], kind: 'character' },
+      { id: 'three', name: 'Hab, Reesh and Lio', aliases: [], kind: 'character' },
+      { id: 'x', name: 'Mara Lind', aliases: [], kind: 'character' },
+      { id: 'y', name: 'Mara Voss', aliases: [], kind: 'character' },
+    ];
+    const seen = new Set<string>();
+    const linked = (text: string, marks: RichText['marks'] = []) =>
+      splitMarks(completeMarks({ text, marks }, cards, seen)).flatMap(({ text: part, mark }) =>
+        mark ? [`${part} ${mark.targetId}`] : [],
+      );
+    expect(linked('The Brightlord saw Cor, Ann and a Brother of House Venn. Venn called. Hab, too.')).toEqual(
+      ['Cor kal', 'Ann ann', 'House Venn house'],
+    );
+    // Once in all texts together, and not when two people share the name.
+    expect(linked('Corvin met Mara and Pim.')).toEqual(['Pim pim']);
+    // A stored mark stays as it is.
+    expect(linked('He saw Pim.', [{ start: 0, end: 2, target: 'card', targetId: 'kal' }])).toEqual([
+      'He kal',
+    ]);
   });
 });
 

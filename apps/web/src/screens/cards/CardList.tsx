@@ -1,15 +1,23 @@
 import type { Card, Id } from '@epigraph/shared';
 import { useCards } from '../../data';
 import { paths } from '../../routes';
-import { ListItem, Tabs, useThumb } from '../../ui';
+import { initialOf, ListItem, Tabs, useThumb } from '../../ui';
 import styles from './Cards.module.css';
 import { isUpdated, SORT_OPTIONS, sortCards, useCardsView } from './view';
 
-const Row = ({ card, bookId, current }: { card: Card; bookId: Id; current: boolean }) => (
+interface RowProps {
+  card: Card;
+  bookId: Id;
+  current: boolean;
+  updated: boolean;
+}
+
+const Row = ({ card, bookId, current, updated }: RowProps) => (
   <ListItem
     title={card.name}
+    letter={initialOf(card.name)}
     imageUrl={useThumb(card.heroImageId)}
-    detail={isUpdated(card) ? 'Updated' : undefined}
+    detail={updated ? 'Updated' : undefined}
     current={current}
     to={paths.cardDetail(bookId, card.id)}
   />
@@ -26,6 +34,8 @@ export const CardList = ({ bookId, currentId }: { bookId: Id; currentId: Id }) =
   if (!all || !found) return null;
   // A card reached through a relationship may be outside the filter. Then the list shows every card.
   const cards = sortCards(found.some((card) => card.id === currentId) ? found : all, view.sort);
+  // Right after a jump nearly every card is new, and a mark on all of them says nothing.
+  const marks = all.filter(isUpdated).length * 2 <= all.length;
   return (
     <>
       <div className={styles.listHead}>
@@ -41,7 +51,12 @@ export const CardList = ({ bookId, currentId }: { bookId: Id; currentId: Id }) =
       <ul>
         {cards.map((card) => (
           <li key={card.id}>
-            <Row card={card} bookId={bookId} current={card.id === currentId} />
+            <Row
+              card={card}
+              bookId={bookId}
+              current={card.id === currentId}
+              updated={marks && isUpdated(card)}
+            />
           </li>
         ))}
       </ul>

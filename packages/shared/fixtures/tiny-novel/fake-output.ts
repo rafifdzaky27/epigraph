@@ -40,6 +40,8 @@ export const fakeOutput = <T extends AiTask>(
     picture_check: () => ({
       pictures: [...prompt.matchAll(/<picture\b[^>]*\bkey="([^"]+)"/g)].map(([, key]) => ({
         key: key as string,
+        shows: 'subject_alone' as const,
+        fit: 5,
         verdict: 'safe' as const,
         description: 'A picture that fits the chapters read so far',
         chapters: [...chapterOrdsInPrompt(prompt)].map((ord) => `ch-${ord}`),

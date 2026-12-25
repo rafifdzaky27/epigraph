@@ -1,5 +1,5 @@
-import type { Block, Id, Recap, RecapBody, TextBlock } from '@epigraph/shared';
-import { useState } from 'react';
+import type { Block, Id, Recap, RecapBody, RichText, TextBlock } from '@epigraph/shared';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useCard, useCards, useChapters, useMysteries, useOps } from '../../data';
 import { DiagramView } from '../../diagrams';
@@ -13,6 +13,7 @@ import {
   SceneRow,
   Section,
   TextLink,
+  useNamedTexts,
   useThumb,
 } from '../../ui';
 import styles from './chapter-recap.module.css';
@@ -20,6 +21,7 @@ import { Picture, PictureLine, useRecapPictures } from './RecapPictures';
 import { MysteryRows } from './shared';
 
 const FIRST_SCENES = 3;
+const NO_TEXT: RichText = { text: '', marks: [] };
 
 type Visual = Exclude<Block, TextBlock>;
 interface Point {
@@ -40,23 +42,26 @@ export const pointsOf = (blocks: readonly Block[]): Point[] => {
   return points;
 };
 
-const TextPoint = ({ bookId, block }: { bookId: Id; block: TextBlock }) => (
-  <p>
-    <RichTextView value={block.body} bookId={bookId} />
-  </p>
-);
-
 const MainPoints = ({ bookId, recap, body }: { bookId: Id; recap: Recap; body: RecapBody }) => {
   const { dispatch } = useOps();
   const navigate = useNavigate();
   const pictures = useRecapPictures(body.blocks);
+  const points = useMemo(() => pointsOf(body.blocks), [body.blocks]);
+  const texts = useNamedTexts(
+    bookId,
+    useMemo(() => points.map(({ text }) => text?.body ?? NO_TEXT), [points]),
+  );
   /** The last removed picture and the point it stood under, so that it can be put back. */
   const [removed, setRemoved] = useState<{ blockId: Id; pointId: Id } | null>(null);
   return (
     <Section title="Main points" gap={15} space={22}>
-      {pointsOf(body.blocks).map((point) => (
+      {points.map((point, index) => (
         <RecapPoint key={point.id}>
-          {point.text && <TextPoint bookId={bookId} block={point.text} />}
+          {point.text && (
+            <p>
+              <RichTextView value={texts[index] ?? point.text.body} bookId={bookId} />
+            </p>
+          )}
           {point.visuals.map((block) => {
             if (block.type === 'diagram') {
               return (
@@ -107,16 +112,38 @@ const MainPoints = ({ bookId, recap, body }: { bookId: Id; recap: Recap; body: R
   );
 };
 
+const Missed = ({ bookId, missed }: { bookId: Id; missed: RecapBody['missed'] }) => {
+  const texts = useNamedTexts(
+    bookId,
+    useMemo(() => missed.map(({ body }) => body), [missed]),
+  );
+  return (
+    <Section title="You might have missed" gap={15}>
+      {missed.map((block, index) => (
+        <RecapPoint key={block.id}>
+          <p>
+            <RichTextView value={texts[index] ?? block.body} bookId={bookId} />
+          </p>
+        </RecapPoint>
+      ))}
+    </Section>
+  );
+};
+
 const Scenes = ({ bookId, scenes }: { bookId: Id; scenes: RecapBody['scenes'] }) => {
   const [all, setAll] = useState(false);
   const more = scenes.length - FIRST_SCENES;
+  const texts = useNamedTexts(
+    bookId,
+    useMemo(() => scenes.map(({ body }) => body), [scenes]),
+  );
   return (
     <Section title="Scene by scene" gap={6}>
       <div>
-        {(all ? scenes : scenes.slice(0, FIRST_SCENES)).map((scene) => (
+        {(all ? scenes : scenes.slice(0, FIRST_SCENES)).map((scene, index) => (
           <div key={scene.id} className={styles.scene}>
             <SceneRow title={scene.title}>
-              <RichTextView value={scene.body} bookId={bookId} />
+              <RichTextView value={texts[index] ?? scene.body} bookId={bookId} />
             </SceneRow>
           </div>
         ))}
@@ -150,15 +177,7 @@ export const RecapContent = ({ bookId, recap, body }: { bookId: Id; recap: Recap
   return (
     <>
       <MainPoints bookId={bookId} recap={recap} body={body} />
-      {body.missed.length > 0 && (
-        <Section title="You might have missed" gap={15}>
-          {body.missed.map((block) => (
-            <RecapPoint key={block.id}>
-              <TextPoint bookId={bookId} block={block} />
-            </RecapPoint>
-          ))}
-        </Section>
-      )}
+      {body.missed.length > 0 && <Missed bookId={bookId} missed={body.missed} />}
       {body.scenes.length > 0 && <Scenes bookId={bookId} scenes={body.scenes} />}
       {cardIds.length > 0 && (
         <Section title="Who and what is in this chapter" gap={14} space={30}>

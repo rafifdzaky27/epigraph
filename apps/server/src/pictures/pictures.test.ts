@@ -40,6 +40,9 @@ import {
   runRecapPicturesJob,
   runSearchJob,
 } from './index';
+import { removeOrnaments } from './ornaments';
+import { resumePictureWork } from './resume';
+import { storeImage } from './store';
 
 // The fake web runs on this machine. Every other private address stays refused.
 vi.mock('./address', async (original) => {
@@ -160,6 +163,8 @@ const setUp = (
           return [
             {
               key,
+              shows: 'subject_alone',
+              fit: 5,
               verdict: 'safe',
               description: 'A girl on a rock',
               chapters: ['ch-1'],
@@ -839,6 +844,7 @@ describe('pictures of a recap', () => {
 
   it('gives a card fan art, or draws it when there is none', async () => {
     const work = async (test: ReturnType<typeof setUp>) => {
+      test.db.prepare('DELETE FROM card_images').run();
       test.db
         .prepare('UPDATE cards SET hero_image_id = NULL, user_hero_image_id = NULL WHERE id = ?')
         .run(tessa);
@@ -868,7 +874,6 @@ describe('pictures of a recap', () => {
     expect(pictureQuota(drawn.services, drawn.ownerId).used).toBe(1);
 
     // One request pays for four pictures, and half of the requests belong to the reader.
-    drawn.db.prepare('DELETE FROM card_images').run();
     for (let n = 0; n < 3; n += 1) expect(await work(drawn)).toMatchObject({ origin: 'ai' });
     expect(pictureQuota(drawn.services, drawn.ownerId).used).toBe(1);
     drawn.services.config.pictures.requestsPerDay = 2;
@@ -902,6 +907,67 @@ describe('pictures of a recap', () => {
     });
     // One picture for both: the second card tries all three sets of words, and only then is it drawn.
     expect(await work(1)).toEqual({ faces: [`${web.address}/page-0`, 'ai'], words: 4 });
+  });
+
+  it('takes only pictures that surely show the character alone, and the best of them', async () => {
+    const faceWith = async (judge: (key: string) => Partial<Check>) => {
+      // A drawing has no title.
+      const check = (key: string, prompt: string) => (prompt.includes('Study') ? judge(key) : {});
+      offer(3);
+      const test = setUp({ requestsPerDay: 40, check });
+      test.db.prepare('DELETE FROM card_images').run();
+      test.db.prepare('UPDATE cards SET hero_image_id = NULL, user_hero_image_id = NULL').run();
+      await test.run(runRecapPicturesJob, { kind: 'recap_pictures', targetId: odile });
+      const hero = visibleRow(test.db, test.ownerId, 'card', odile)?.data.heroImageId;
+      const image = hero && visibleRow(test.db, test.ownerId, 'image', hero)?.data;
+      return image && (image.sourceUrl ?? image.origin);
+    };
+    const best = { 'picture-1': { fit: 3 }, 'picture-2': { fit: 5 }, 'picture-3': { fit: 4 } };
+    expect(await faceWith((key) => best[key as keyof typeof best])).toBe(`${web.address}/page-1`);
+    const wrong = {
+      'picture-1': { shows: 'somebody_else' as const },
+      'picture-2': { shows: 'subject_with_others' as const },
+      'picture-3': { fit: 2 },
+    };
+    expect(await faceWith((key) => wrong[key as keyof typeof wrong])).toBe('ai');
+  });
+
+  it('judges the fan art of earlier versions again, and replaces what is wrong', async () => {
+    offer(2);
+    let isNew = false;
+    const test = setUp({
+      requestsPerDay: 40,
+      check: (key) => (isNew && key === 'picture-1' ? { shows: 'somebody_else' } : {}),
+    });
+    const { db, ownerId, services } = test;
+    db.prepare('DELETE FROM card_images').run();
+    db.prepare('UPDATE cards SET hero_image_id = NULL, user_hero_image_id = NULL').run();
+    const work = () => test.run(runRecapPicturesJob, { kind: 'recap_pictures', targetId: odile });
+    const cardNow = () => visibleRow(db, ownerId, 'card', odile)?.data;
+    await work();
+    const before = cardNow()?.heroImageId;
+    expect(cardNow()?.images).toHaveLength(2);
+
+    db.prepare('UPDATE card_images SET fit = NULL').run();
+    // The description of the best one names somebody else, which needs no AI to see.
+    db.prepare("UPDATE images SET description = 'Pim Venn on a rock' WHERE id = ?").run(before);
+    isNew = true;
+    services.jobs.added.length = 0;
+    await resumePictureWork(services);
+    expect(services.jobs.added.filter((job) => job.targetId === odile)).toHaveLength(1);
+    expect(cardNow()?.images).toHaveLength(1);
+    expect(cardNow()?.heroImageId).not.toBe(before);
+    isNew = false;
+    const searches = web.requests.length;
+    await work();
+    expect(cardNow()?.images).toHaveLength(1);
+    expect(cardNow()?.heroImageId).toBe(cardNow()?.images[0]?.imageId);
+    expect(cardNow()?.heroImageId).not.toBe(before);
+    // The other picture was good enough, so nothing is searched.
+    expect(web.requests).toHaveLength(searches);
+    services.jobs.added.length = 0;
+    await resumePictureWork(services);
+    expect(services.jobs.added.filter((job) => job.targetId === odile)).toEqual([]);
   });
 
   it('looks past the first results when those may be spoilers', async () => {
@@ -965,5 +1031,29 @@ describe('pictures of the book', () => {
     });
     untick(3);
     expect(visibleRow(db, ownerId, 'image', id as Id)).toBeNull();
+  });
+
+  it('takes out the ornaments that stand above every chapter', async () => {
+    const { services, db, ownerId } = setUp();
+    const add = (ord: number, data: Uint8Array) =>
+      storeImage(services, ownerId, {
+        bookId: fixtureIds.book,
+        origin: 'book',
+        data,
+        alwaysVisible: false,
+        doubtful: false,
+        chapterId: fixtureIds.chapter(ord),
+        deps: [fixtureIds.chapter(ord)],
+        description: null,
+        artist: null,
+        sourceName: null,
+        sourceUrl: null,
+      });
+    const titles = [await add(1, art(1)), await add(2, art(1)), await add(3, art(1))];
+    const drawing = await add(2, art(6));
+    removeOrnaments(db);
+    const isShown = (id: Id) => visibleRow(db, ownerId, 'image', id) !== null;
+    expect(titles.filter(isShown)).toEqual([]);
+    expect(isShown(drawing)).toBe(true);
   });
 });

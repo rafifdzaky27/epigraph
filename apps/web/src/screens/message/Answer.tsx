@@ -1,11 +1,19 @@
-import { type Block, chapterLabel, type Id, type PictureBlock } from '@epigraph/shared';
+import { type Block, chapterLabel, type Id, type PictureBlock, type RichText } from '@epigraph/shared';
 import { EyeSlashIcon } from '@phosphor-icons/react/dist/csr/EyeSlash';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { imageSource, useImage, useRecap } from '../../data';
 import { DiagramView } from '../../diagrams';
 import { paths } from '../../routes';
-import { ChapterSource, InlinePicture, PictureViewer, QuietLine, RichTextView, TextLink } from '../../ui';
+import {
+  ChapterSource,
+  InlinePicture,
+  PictureViewer,
+  QuietLine,
+  RichTextView,
+  TextLink,
+  useNamedTexts,
+} from '../../ui';
 import styles from './message.module.css';
 
 const Picture = ({ block, bookId }: { block: PictureBlock; bookId: Id }) => {
@@ -51,8 +59,14 @@ const Source = ({ chapterId }: { chapterId: Id }) => {
   ) : null;
 };
 
+const NO_TEXT: RichText = { text: '', marks: [] };
+
 export const Answer = ({ blocks, bookId }: { blocks: Block[]; bookId: Id }) => {
   const navigate = useNavigate();
+  const texts = useNamedTexts(
+    bookId,
+    useMemo(() => blocks.map((block) => (block.type === 'text' ? block.body : NO_TEXT)), [blocks]),
+  );
   const sources = [
     ...new Set(
       blocks.flatMap((block) =>
@@ -62,11 +76,11 @@ export const Answer = ({ blocks, bookId }: { blocks: Block[]; bookId: Id }) => {
   ];
   return (
     <>
-      {blocks.map((block) => {
+      {blocks.map((block, index) => {
         if (block.type === 'text') {
           return (
             <p key={block.id} className="t-recap">
-              <RichTextView value={block.body} bookId={bookId} />
+              <RichTextView value={texts[index] ?? block.body} bookId={bookId} />
             </p>
           );
         }

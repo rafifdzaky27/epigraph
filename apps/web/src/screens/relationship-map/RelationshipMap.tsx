@@ -9,6 +9,7 @@ import {
   Button,
   ConnectionBanner,
   EmptyState,
+  initialOf,
   ListItem,
   ListRow,
   Page,
@@ -212,7 +213,13 @@ const Person = ({
 };
 
 const PersonItem = ({ card, current, to }: { card: Card; current: boolean; to: string }) => (
-  <ListItem title={card.name} imageUrl={useThumb(card.heroImageId)} current={current} to={to} />
+  <ListItem
+    title={card.name}
+    letter={initialOf(card.name)}
+    imageUrl={useThumb(card.heroImageId)}
+    current={current}
+    to={to}
+  />
 );
 
 export const RelationshipMap = () => {

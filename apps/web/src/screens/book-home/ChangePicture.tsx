@@ -1,15 +1,16 @@
-import type { Book, Id, Image } from '@epigraph/shared';
+import type { Book, Chapter, Id, Image } from '@epigraph/shared';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { type ReactNode, useState } from 'react';
-import { imageSource, useBookImages, useOps } from '../../data';
+import { imageSource, useBookImages, useChapters, useOps } from '../../data';
 import { paths } from '../../routes';
 import { Button, ConfirmSheet, PictureTile, Sheet, TileGrid } from '../../ui';
+import { captionOf } from '../image-picker/labels';
 import styles from './book-home.module.css';
 
-const captionOf = (image: Image): string =>
+const lineOf = (image: Image, chapters: readonly Chapter[]): string =>
   image.origin === 'fanart' || image.origin === 'link'
     ? (image.artist ?? image.sourceName ?? 'Unknown artist')
-    : (image.description ?? (image.origin === 'ai' ? 'AI generated' : 'From the book'));
+    : captionOf(image, chapters);
 
 const Group = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className={styles.group}>
@@ -27,6 +28,7 @@ interface ChangePictureProps {
 /** A tap changes the page at once, so there is nothing to save. */
 export const ChangePicture = ({ book, open, onClose }: ChangePictureProps) => {
   const images = useBookImages(book.id)?.filter((image) => image.id !== book.cover?.imageId) ?? [];
+  const chapters = useChapters(book.id) ?? [];
   const { dispatch } = useOps();
   const [asking, setAsking] = useState<Id | null>(null);
   const choose = (imageId: Id | null) =>
@@ -34,7 +36,7 @@ export const ChangePicture = ({ book, open, onClose }: ChangePictureProps) => {
 
   const tile = (image: Image) => {
     const inUse = book.hero?.imageId === image.id;
-    const caption = image.blurOnly ? 'Hidden' : captionOf(image);
+    const caption = image.blurOnly ? 'Hidden' : lineOf(image, chapters);
     return (
       <PictureTile
         key={image.id}

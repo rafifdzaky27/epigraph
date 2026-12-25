@@ -2,9 +2,9 @@ import {
   type Card,
   type Chapter,
   chapterLabel,
+  completeMarks,
   furthestRead,
   type Id,
-  markText,
   readChapters,
 } from '@epigraph/shared';
 import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
@@ -88,15 +88,10 @@ const RecapProgress = ({ bookId, chapters }: SectionProps) => {
 const useMarkedSummaries = (bookId: Id, items: readonly PreviouslyItem[]) => {
   const cards = useCards(bookId);
   return useMemo(() => {
-    const requests = (cards ?? []).map((card) => ({
-      phrase: card.name,
-      target: 'card' as const,
-      targetId: card.id,
-    }));
     const seen = new Set<string>();
     return items.map(({ chapter, summary }) => ({
       id: chapter.id,
-      value: markText(summary, requests, seen),
+      value: completeMarks({ text: summary, marks: [] }, cards ?? [], seen),
     }));
   }, [cards, items]);
 };

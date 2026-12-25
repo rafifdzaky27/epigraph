@@ -2,7 +2,9 @@ import { readFile } from 'node:fs/promises';
 import type { Id } from '@epigraph/shared';
 import { type Db, nextRev, transact } from '../db/index';
 import type { Services } from '../services';
-import { mainCardsFirst } from './card-wishes';
+import { cardJobKey, mainCardsFirst } from './card-wishes';
+import { removeMistaken } from './jobs';
+import { removeOrnaments } from './ornaments';
 import { paletteOfCopy } from './prepare';
 
 /** Gives every picture without colours new ones, and passes them on to the books that show it. */
@@ -62,10 +64,37 @@ const releaseWaiting = (db: Db): void => {
   ).run();
 };
 
+/** Fan art that cards got before anybody asked whether it is a good picture of them. */
+const judgeAgain = ({ db, jobs }: { db: Db; jobs: Services['jobs'] }): void => {
+  const cards = db
+    .prepare<[], { id: Id; ownerId: Id; bookId: Id; chapterId: Id }>(
+      `SELECT c.id, c.owner_id AS ownerId, ch.book_id AS bookId, ch.id AS chapterId, min(ch.ord) FROM cards c
+       JOIN card_images x ON x.card_id = c.id AND x.role = 'gallery' AND x.fit IS NULL
+       JOIN images i ON i.id = x.image_id AND i.origin = 'fanart' AND i.deleted_at IS NULL
+       JOIN card_facts f ON f.card_id = c.id
+       JOIN chapters ch ON ch.id = f.chapter_id
+       JOIN reads r ON r.owner_id = c.owner_id AND r.chapter_id = ch.id
+       WHERE c.user_hero_image_id IS NULL AND c.user_hero_removed = 0
+         AND NOT EXISTS (SELECT 1 FROM picture_candidates p WHERE p.screen_file_id = i.screen_file_id)
+       GROUP BY c.id`,
+    )
+    .all();
+  transact(db, () => {
+    for (const { id, ownerId, bookId, chapterId } of cards) {
+      // The AI may have to wait for its limit, and a wrong face is worse than none.
+      removeMistaken(db, ownerId, id);
+      const dedupeKey = cardJobKey(id);
+      jobs.enqueue(ownerId, { kind: 'recap_pictures', bookId, chapterId, targetId: id, dedupeKey });
+    }
+  });
+};
+
 /** Picture work that an update or an earlier stop left open. Call it once at the start, before the queue. */
 export const resumePictureWork = async (services: Services): Promise<void> => {
+  removeOrnaments(services.db);
   await fillPalettes(services);
   searchAgain(services);
   releaseWaiting(services.db);
+  judgeAgain(services);
   mainCardsFirst(services.db);
 };

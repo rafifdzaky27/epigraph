@@ -144,7 +144,7 @@ describe('view', () => {
 
   it('shows the open person when not everything fits', () => {
     const view = fit(frame, content, { x: 450, y: 300 });
-    expect(view.scale).toBe(0.9);
+    expect(view.scale).toBe(0.75);
     expect(450 * view.scale + view.x).toBeCloseTo(150);
   });
 

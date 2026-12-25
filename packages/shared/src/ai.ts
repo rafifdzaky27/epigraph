@@ -228,11 +228,14 @@ export const AiPictureCheck = z.object({
   pictures: z.array(
     z.object({
       key: z.string(),
+      /** Who or what stands in the picture, judged before anything else. */
+      shows: z.enum(['subject_alone', 'subject_with_others', 'somebody_else', 'unclear']),
       verdict: z.enum(['safe', 'doubtful', 'spoiler', 'unrelated']),
       /** Null when nothing recognisable was found. Built from the read chapters only. */
       description: z.string().nullable(),
       /** Chapters that support what the picture shows. They become the dependencies of the picture. */
       chapters: z.array(z.string()),
+      fit: z.number().describe('From 1 to 5: how well it serves as the one picture of the subject'),
       closeToReference: z.boolean().describe('Nearly the same composition as a supplied reference'),
     }),
   ),

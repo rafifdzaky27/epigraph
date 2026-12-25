@@ -58,6 +58,18 @@
   flex: none;
   border-radius: 17px;
   object-fit: cover;
+  object-position: 50% 18%;
+}
+.itemLetter {
+  display: grid;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
+  background: var(--color-fill-14);
+  color: var(--color-accent);
+  font: 700 var(--text-small) / 1 var(--font-ui);
+  place-items: center;
 }
 
 .item {

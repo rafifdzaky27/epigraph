@@ -298,6 +298,25 @@ describe('harder tables of contents', () => {
       ['interlude', 1, 'Green Wax'],
     ]);
   });
+
+  it('reads an interlude whose I is written as a one', async () => {
+    const kinds = async (last: string) => {
+      const book = await sample({
+        pages: { 'a.xhtml': prose('alpha'), 'b.xhtml': prose('bravo'), 'c.xhtml': prose('charlie') },
+        toc: [
+          ['1: Salt', 'a.xhtml'],
+          ['1-1: Green Wax', 'b.xhtml'],
+          [last, 'c.xhtml'],
+        ],
+      });
+      return book.chapters.slice(1).map((c) => [c.kind, c.number, c.title]);
+    };
+    expect(await kinds('1-2: Red Wax')).toEqual([
+      ['interlude', 1, 'Green Wax'],
+      ['interlude', 2, 'Red Wax'],
+    ]);
+    expect((await kinds('2-1: Red Wax'))[0]?.[0]).not.toBe('interlude');
+  });
 });
 
 describe('chapters that must not run into each other', () => {

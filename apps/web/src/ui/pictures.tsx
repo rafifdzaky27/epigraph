@@ -9,6 +9,7 @@ import { Button, Tap, type Target } from './buttons';
 import { cx } from './helpers';
 import styles from './pictures.module.css';
 import { ConfirmSheet, SafeAnswers } from './sheet';
+import { safeSource } from './source-link';
 
 /** The blurred background of the book, fixed behind every screen. The picture is tiny and already blurred. */
 export const Atmosphere = ({ backdrop }: { backdrop: string | null }) => (
@@ -84,7 +85,10 @@ export const InlinePicture = ({
       onClick={onOpen}
       aria-label={`Open picture: ${alt || caption}`}
       className={kind === 'book' ? styles.bookPicture : styles.scene}
-      style={kind === 'book' ? { maxWidth: width } : undefined}
+      // An upright picture gets a taller frame, because people in it would lose their heads.
+      style={
+        kind === 'book' ? { maxWidth: width } : { aspectRatio: Math.min(1.6, Math.max(1, width / height)) }
+      }
     >
       <img src={src} width={width} height={height} alt="" />
     </button>
@@ -161,11 +165,16 @@ export const PictureTile = ({
   </div>
 );
 
-const SourceSite = ({ href }: { href: string }) => (
-  <a href={href} target="_blank" rel="noreferrer" className={styles.sourceSite}>
-    Source
-  </a>
-);
+const SourceSite = ({ href }: { href: string }) => {
+  const safe = safeSource(href);
+  return (
+    safe && (
+      <a href={safe} target="_blank" rel="noreferrer" className={styles.sourceSite}>
+        Source
+      </a>
+    )
+  );
+};
 
 /** Two columns on phones, more where there is room. For picture and card tiles. */
 export const TileGrid = ({ children }: { children: ReactNode }) => (

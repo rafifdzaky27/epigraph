@@ -16,6 +16,7 @@ import type {
   SyncRowOf,
   SyncType,
 } from '@epigraph/shared';
+import { calmTitle } from './calm-title';
 import { holdsName } from './holds-name';
 import type { Db } from './index';
 import {
@@ -485,7 +486,7 @@ const buildChapters = (read: Reader, chapters: RawRows['chapter'][]): EntityMap[
       ord: chapter.ord,
       kind: chapter.kind,
       number: chapter.number,
-      title: showTitle ? chapter.title : null,
+      title: showTitle ? calmTitle(chapter.title) : null,
       titleHidden: !showTitle,
       part: chapter.part_ord,
       partTitle: showPart && chapter.part_ord !== null ? chapter.part_title : null,

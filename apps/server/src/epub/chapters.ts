@@ -372,6 +372,27 @@ interface Described {
   words: number;
 }
 
+const ONE_FOR_I = /^1\s*[-–—]\s*(\d{1,2})\s*[:.]\s*(\S.*)$/;
+
+/**
+ * Some books write the I of "I-3: Green Wax" as a one. Where chapters have numbers of their own and nothing is
+ * called "2-1", that is an interlude and not the third chapter of a first part.
+ */
+const withInterludes = (sections: Described[]): Described[] => {
+  const hasNumbers = sections.some(({ story }) => story?.kind === 'chapter' && story.number !== null);
+  const hasParts = sections.some(({ title }) => /^[2-9]\s*[-–—]\s*\d{1,2}\s*[:.]/.test(title ?? ''));
+  if (!hasNumbers || hasParts) return sections;
+  return sections.map((section) => {
+    const match = section.story || section.matter ? null : ONE_FOR_I.exec(section.title ?? '');
+    if (!match) return section;
+    return {
+      ...section,
+      story: { kind: 'interlude', number: Number(match[1]) },
+      title: match[2] ?? null,
+    };
+  });
+};
+
 const describe = (section: Section): Described => {
   const { mark } = section;
   const headings = takeHeadings(section);
@@ -476,7 +497,7 @@ export const splitChapters = (
     if (used.length > 1 && isContentsPage(content)) content.types.add('toc');
   }
 
-  const sections = cut(used, findMarks(toc, used)).map(describe);
+  const sections = withInterludes(cut(used, findMarks(toc, used)).map(describe));
   // In a book with numbered chapters an unnamed section is something else.
   const hasChapters = sections.some((s) => s.story?.kind === 'chapter');
   const rows = select(sections, hasChapters);

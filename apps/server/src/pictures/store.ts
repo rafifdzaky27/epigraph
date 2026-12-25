@@ -155,12 +155,19 @@ export const storeImage = async (services: Services, ownerId: Id, image: NewImag
 export const addToCard = (
   db: Db,
   ownerId: Id,
-  { cardId, imageId, role }: { cardId: Id; imageId: Id; role: 'gallery' | 'reference' },
+  {
+    cardId,
+    imageId,
+    role,
+    fit = null,
+  }: { cardId: Id; imageId: Id; role: 'gallery' | 'reference'; fit?: number | null },
   rev: number,
 ): void => {
   db.prepare(
-    `INSERT INTO card_images (card_id, image_id, role, created_at) VALUES (:cardId, :imageId, :role, :at)
-     ON CONFLICT DO UPDATE SET role = excluded.role WHERE excluded.role = 'gallery'`,
-  ).run({ cardId, imageId, role, at: now() });
+    `INSERT INTO card_images (card_id, image_id, role, fit, created_at)
+     VALUES (:cardId, :imageId, :role, :fit, :at)
+     ON CONFLICT DO UPDATE SET role = excluded.role, fit = coalesce(excluded.fit, fit)
+     WHERE excluded.role = 'gallery'`,
+  ).run({ cardId, imageId, role, fit, at: now() });
   db.prepare('UPDATE cards SET rev = ? WHERE id = ? AND owner_id = ?').run(rev, cardId, ownerId);
 };

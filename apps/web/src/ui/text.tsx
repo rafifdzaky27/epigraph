@@ -1,7 +1,7 @@
-import { type Id, type RichText, splitMarks } from '@epigraph/shared';
-import type { ReactNode } from 'react';
+import { completeMarks, type Id, type RichText, splitMarks } from '@epigraph/shared';
+import { type ReactNode, useMemo } from 'react';
 import { Link } from 'react-router';
-import { useCard, useMystery } from '../data';
+import { useCard, useCards, useMystery } from '../data';
 import { paths } from '../routes';
 import { cx } from './helpers';
 import styles from './text.module.css';
@@ -53,6 +53,15 @@ export const MysteryMark = ({ bookId, mysteryId, children }: MarkProps & { myste
   ) : (
     children
   );
+
+/** Texts that are read together, in which the first mention of every known card opens it. */
+export const useNamedTexts = (bookId: Id, texts: readonly RichText[]): RichText[] => {
+  const cards = useCards(bookId);
+  return useMemo(() => {
+    const seen = new Set<string>();
+    return texts.map((text) => completeMarks(text, cards ?? [], seen));
+  }, [cards, texts]);
+};
 
 /** Text with marks that open cards and mysteries. Choose the type role on the element around it. */
 export const RichTextView = ({ value, bookId }: { value: RichText; bookId: Id }) =>

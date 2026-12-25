@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 're
 import { TextLink } from './buttons';
 import styles from './picture-viewer.module.css';
 import { Modal } from './sheet';
+import { safeSource } from './source-link';
 
 export interface PictureViewerProps {
   src: string;
@@ -32,6 +33,7 @@ export const PictureViewer = ({
   children,
   onClose,
 }: PictureViewerProps) => {
+  const link = safeSource(sourceUrl);
   const area = useRef<HTMLDivElement>(null);
   /** The point that was tapped, as a share of the picture. Null while the whole picture is shown. */
   const [zoom, setZoom] = useState<{ x: number; y: number } | null>(null);
@@ -114,7 +116,7 @@ export const PictureViewer = ({
           <>
             <div className={styles.credit}>
               <span>{source}</span>
-              {sourceUrl && <TextLink href={sourceUrl}>Source</TextLink>}
+              {link && <TextLink href={link}>Source</TextLink>}
             </div>
             {children && <div className={styles.actions}>{children}</div>}
           </>

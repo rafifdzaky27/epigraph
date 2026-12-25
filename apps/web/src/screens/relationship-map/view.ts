@@ -9,8 +9,8 @@ export interface Size {
   height: number;
 }
 
-/** The smallest text of the map is 14 px, so this keeps it above 12.5 px. */
-const READABLE = 0.9;
+/** The smallest text of the map is 14 px, so this keeps it above 10 px. Less than that cuts people off at the edge on a tablet. */
+const READABLE = 0.75;
 export const MAX_SCALE = 2.5;
 const LARGEST_FIT = 1.3;
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));

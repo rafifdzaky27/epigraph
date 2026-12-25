@@ -78,3 +78,8 @@ These win over the design specification and the research notes when they disagre
 | Cards screen | Picture and name only. The text is on the card. Characters come first, and among them whoever the book says most about |
 | Marks for news | Left out while more than half of the cards or mysteries are new, because then they say nothing |
 | Colours of a book | The page takes the average hue of the cover, the accent its most vivid part. A cover without colour gives gold |
+- A card shows a picture only when something proves that it is this character, alone: the check says who is in it (`shows`) and how good it is as a small portrait (`fit`, 1 to 5). Groups, model sheets, jokes, screenshots and pictures of somebody else never stand for a card. A description that names another character is refused without the AI.
+- Fan art stored before that is judged again at the next start and replaced where needed. The fit is kept in `card_images.fit`.
+- Pictures of chapter and part titles inside an EPUB are ornaments. They are recognised by their repeated design and taken out.
+- Links to fan wikis are not shown under pictures, because those pages tell the whole story. The name of the source stays.
+- The first mention of every known card in a text is a link, also when the AI did not mark it.

@@ -75,6 +75,8 @@ export interface ListItemProps {
   title: ReactNode;
   detail?: ReactNode;
   imageUrl?: string | undefined;
+  /** Stands in for a missing picture, so that all rows of a list line up. */
+  letter?: string;
   isNew?: boolean;
   /** The row whose detail is open. */
   current: boolean;
@@ -82,14 +84,22 @@ export interface ListItemProps {
 }
 
 /** A row of the list column on wide screens. */
-export const ListItem = ({ title, detail, imageUrl, isNew, current, to }: ListItemProps) => {
+export const ListItem = ({ title, detail, imageUrl, letter, isNew, current, to }: ListItemProps) => {
   const ref = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     if (current) ref.current?.scrollIntoView?.({ block: 'nearest' });
   }, [current]);
   return (
     <Link ref={ref} to={to} className={styles.item} aria-current={current ? 'page' : undefined}>
-      {imageUrl && <img src={imageUrl} alt="" width={34} height={34} />}
+      {imageUrl ? (
+        <img src={imageUrl} alt="" width={34} height={34} />
+      ) : (
+        letter && (
+          <span className={styles.itemLetter} aria-hidden>
+            {letter}
+          </span>
+        )
+      )}
       <span className={styles.rowText}>
         <span className={styles.itemTitle}>{title}</span>
         {detail && <span className="t-small">{detail}</span>}
