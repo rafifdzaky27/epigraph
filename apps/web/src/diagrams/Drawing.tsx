@@ -56,32 +56,50 @@ export const Surface = ({ width, height, lines, children }: SurfaceProps) => (
   </div>
 );
 
-/** Keeps a drawing at its readable size. What does not fit is reached by scrolling sideways. */
+/**
+ * Makes a wide drawing smaller, down to `minScale`. What still does not fit is reached by scrolling sideways,
+ * and fades out at the edge where there is more.
+ */
 export const ScrollBox = ({
   label,
-  contentWidth,
+  content,
+  minScale = 1,
   focusX,
   children,
 }: {
   label: string;
-  contentWidth: number;
+  content: { width: number; height: number };
+  minScale?: number;
   /** Starts with this place in the middle. */
   focusX?: number | undefined;
   children: ReactNode;
 }) => {
   const [ref, width] = useWidth<HTMLElement>();
-  const scrolls = contentWidth > width + 1;
+  const scale = Math.min(1, Math.max(minScale, width / content.width));
+  const drawn = content.width * scale;
+  const scrolls = drawn > width + 1;
+  const [left, setLeft] = useState(0);
   useEffect(() => {
-    if (ref.current && scrolls && focusX !== undefined) ref.current.scrollLeft = focusX - width / 2;
-  }, [ref, scrolls, focusX, width]);
+    if (ref.current && scrolls && focusX !== undefined) ref.current.scrollLeft = focusX * scale - width / 2;
+  }, [ref, scrolls, focusX, scale, width]);
   return (
     <section
       ref={ref}
-      className={cx(styles.scroll, scrolls && styles.scrolls)}
+      className={cx(
+        styles.scroll,
+        scrolls && styles.scrolls,
+        scrolls && left > 1 && styles.moreLeft,
+        scrolls && left < drawn - width - 1 && styles.moreRight,
+      )}
       aria-label={label}
       tabIndex={scrolls ? 0 : undefined}
+      onScroll={(event) => setLeft(event.currentTarget.scrollLeft)}
     >
-      {children}
+      <div style={{ width: drawn, height: content.height * scale }}>
+        <div className={styles.scaled} style={{ transform: scale < 1 ? `scale(${scale})` : undefined }}>
+          {children}
+        </div>
+      </div>
     </section>
   );
 };

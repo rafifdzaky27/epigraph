@@ -7,6 +7,7 @@ import {
   EmptyState,
   FadingPicture,
   Page,
+  ScreenTitle,
   SkeletonLines,
   useIsWide,
 } from '../../ui';
@@ -19,7 +20,7 @@ export const BookHome = () => {
   const { bookId = '' } = useParams();
   const book = useBook(bookId);
   const chapters = useChapters(bookId);
-  const { syncing } = useConnection();
+  const { syncing, state } = useConnection();
   const wide = useIsWide();
   const picture = book?.hero && (
     <FadingPicture src={imageSource(book.hero, 'screen')} alt="" variant="home" focus="44% 50%" />
@@ -58,14 +59,17 @@ export const BookHome = () => {
         ) : (
           <>
             <ConnectionBanner />
-            <EmptyState
-              title="This book is not on this device."
-              action={
-                <Button variant="outline" to={paths.library()}>
-                  Open library
-                </Button>
-              }
-            />
+            <ScreenTitle>Book</ScreenTitle>
+            <div className={styles.missing}>
+              <EmptyState
+                title={state === 'online' ? 'This book does not exist.' : 'This book is not on this device.'}
+                action={
+                  <Button variant="outline" to={paths.library()}>
+                    Open library
+                  </Button>
+                }
+              />
+            </div>
           </>
         ))}
     </Page>

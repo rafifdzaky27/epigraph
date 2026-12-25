@@ -1,14 +1,19 @@
-import { type Chapter, chapterLabel, type Id, type Mystery } from '@epigraph/shared';
+import { type Chapter, chapterLabel, type Id, type Mystery, recapsWaitUntil } from '@epigraph/shared';
 import { useCards, useConnection, useStatus } from '../../data';
 import { paths } from '../../routes';
-import { ListRow, RowList } from '../../ui';
+import { formatMoment, ListRow, RowList } from '../../ui';
 import { MysteryPicture, MysterySummary } from '../mysteries/parts';
 
-/** True while new recaps cannot be made: no connection, or Claude is not available. */
-export const useWorkWaits = (): boolean => {
+/**
+ * Why new recaps are not being made right now, or null while they are. An empty text means that the banner of
+ * the page already says it: no connection, or Claude is not available.
+ */
+export const useWorkWaits = (): string | null => {
   const connection = useConnection();
   const status = useStatus();
-  return connection.state !== 'online' || (status !== undefined && status.ai.state !== 'ok');
+  if (connection.state !== 'online' || (status !== undefined && status.ai.state !== 'ok')) return '';
+  const until = status && recapsWaitUntil(status.ai);
+  return until ? ` New recaps continue at ${formatMoment(until)}, so that Ask still works until then.` : null;
 };
 
 const clueLine = ({ clues }: Mystery, chapters: readonly Chapter[]): string => {

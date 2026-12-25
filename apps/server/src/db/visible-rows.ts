@@ -70,7 +70,9 @@ const TABLES: Record<SyncType, Table> = {
   recap: {
     name: 'recaps',
     columns: 't.*',
-    visible: visibleSql('recap', 't.id'),
+    // A section can turn out to be no part of the story.
+    visible: `(${visibleSql('recap', 't.id')}
+      AND EXISTS (SELECT 1 FROM chapters ch WHERE ch.id = t.chapter_id AND ch.included = 1))`,
     scope: 't.book_id = :bookId',
   },
   card: {
@@ -487,7 +489,8 @@ const buildChapters = (read: Reader, chapters: RawRows['chapter'][]): EntityMap[
       kind: chapter.kind,
       number: chapter.number,
       title: showTitle ? calmTitle(chapter.title) : null,
-      titleHidden: !showTitle,
+      // That a chapter has no title gives nothing away, and there is nothing to ask for.
+      titleHidden: !showTitle && chapter.title !== null,
       part: chapter.part_ord,
       partTitle: showPart && chapter.part_ord !== null ? chapter.part_title : null,
       partTitleHidden: !showPart,

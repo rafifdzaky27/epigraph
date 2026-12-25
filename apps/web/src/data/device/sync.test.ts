@@ -95,6 +95,14 @@ describe('loading', () => {
     await see(browser.start(), (rows) => expect(rows.chapter.size).toBe(0), newId());
   });
 
+  it('stays online for an address that cannot be a book', async () => {
+    const browser = newBrowser();
+    const device = browser.start();
+    await see(device, (rows) => expect(rows.chapter.size).toBe(0), 'nope');
+    await device.sync();
+    expect(device.link.get().state).toBe('online');
+  });
+
   it('starts from the beginning after the server went back to a backup', async () => {
     const backup = join(mkdtempSync(join(tmpdir(), 'epigraph-')), 'backup.db');
     server.db.exec(`VACUUM INTO '${backup}'`);

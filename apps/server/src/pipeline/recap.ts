@@ -20,6 +20,7 @@ import {
 import { RECAP_SYSTEM } from './prompts/recap';
 import { REWRITE_SYSTEM } from './prompts/rewrite';
 import { publishRecap } from './publish';
+import { runReview } from './review';
 import { attribute, plain, readUpTo } from './text';
 
 /** A long chapter with many cards can take several minutes. */
@@ -173,7 +174,8 @@ const setState = (db: Db, ownerId: Id, chapterId: Id, jobId: Id | null, state: '
  */
 export const runRecapJob: JobHandler = async (run, services) => {
   try {
-    await makeRecap(run, services);
+    // The look at the whole book has no chapter of its own.
+    await (run.chapterId ? makeRecap(run, services) : runReview(run, services));
   } catch (error) {
     // An earlier chapter was unticked while the AI was working. The next try uses what is ticked then.
     if (error instanceof ApiError && error.code === 'chapter_not_read') {

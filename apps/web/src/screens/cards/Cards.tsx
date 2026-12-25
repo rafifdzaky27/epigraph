@@ -1,8 +1,9 @@
 import { CARD_KINDS, type Card, type CardKind, type Chapter, chapterLabel, type Id } from '@epigraph/shared';
+import { ChatCircleIcon } from '@phosphor-icons/react/dist/csr/ChatCircle';
 import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
-import { QuestionIcon } from '@phosphor-icons/react/dist/csr/Question';
 import { useParams } from 'react-router';
-import { useBook, useCards, useChapters, useMysteries, useOps } from '../../data';
+import { useBook, useCards, useChapters, useOps } from '../../data';
+import { matchedAlias } from '../../data/search';
 import { paths } from '../../routes';
 import {
   Button,
@@ -34,11 +35,19 @@ const FILTERS = [
   ...CARD_KINDS.map((kind) => ({ value: kind, label: PLURALS[kind] })),
 ];
 
-const Tile = ({ card, bookId, updated }: { card: Card; bookId: Id; updated: boolean }) => (
+interface TileProps {
+  card: Card;
+  bookId: Id;
+  updated: boolean;
+  search: string;
+}
+
+const Tile = ({ card, bookId, updated, search }: TileProps) => (
   <CardTile
     name={card.name}
     imageUrl={useThumb(card.heroImageId)}
     updated={updated}
+    detail={matchedAlias(card, search) ?? undefined}
     to={paths.cardDetail(bookId, card.id)}
   />
 );
@@ -69,33 +78,21 @@ const UpdatedLine = ({ cards, chapters }: { cards: Card[]; chapters: Chapter[] }
   );
 };
 
-const NoResults = ({ bookId, query, onClear }: { bookId: Id; query: string; onClear(): void }) => {
-  const open = useMysteries(bookId, { view: 'open' });
-  const mystery = open?.find((row) => row.question.toLowerCase().includes(query.toLowerCase()));
-  return (
-    <div className={styles.message}>
-      <p className="t-reading" role="status">
-        No card for "{query}" yet.
-      </p>
-      {mystery && (
-        <>
-          <p className="t-body">It is still an open mystery.</p>
-          <Button
-            variant="outline"
-            fullWidth
-            icon={QuestionIcon}
-            to={paths.mysteryDetail(bookId, mystery.id)}
-          >
-            Open {mystery.question}
-          </Button>
-        </>
-      )}
-      <Button variant="outline" fullWidth onClick={onClear}>
-        Clear search
-      </Button>
-    </div>
-  );
-};
+const NoResults = ({ bookId, query }: { bookId: Id; query: string }) => (
+  <div className={styles.message}>
+    <p className="t-reading" role="status">
+      No card for "{query}" yet.
+    </p>
+    <Button
+      variant="outline"
+      fullWidth
+      icon={ChatCircleIcon}
+      to={paths.ask(bookId, `Who or what is "${query}"?`)}
+    >
+      Ask about "{query}"
+    </Button>
+  </div>
+);
 
 const Grid = ({ bookId }: { bookId: Id }) => {
   const [view, change] = useCardsView(bookId);
@@ -105,8 +102,9 @@ const Grid = ({ bookId }: { bookId: Id }) => {
     ...(view.kind !== 'all' && { kind: view.kind }),
     search: view.search,
   });
+  const everywhere = useCards(bookId, { search: view.search });
   const chapters = useChapters(bookId);
-  if (!all || !found || !chapters) return null;
+  if (!all || !found || !everywhere || !chapters) return null;
 
   const writing = chapters.some((row) => row.recapState === 'queued' || row.recapState === 'running');
   // After many chapters at once nearly every card is new. A mark on each would say nothing.
@@ -119,6 +117,8 @@ const Grid = ({ bookId }: { bookId: Id }) => {
   ) : writing ? (
     <QuietLine>New cards appear when the recap is ready.</QuietLine>
   ) : null;
+
+  const elsewhere = query ? everywhere.length - found.length : 0;
 
   if (all.length === 0) {
     return (
@@ -134,7 +134,7 @@ const Grid = ({ bookId }: { bookId: Id }) => {
               </Button>
             }
           />
-          {progress}
+          {failed ? <QuietLine>A recap failed, so some cards may be missing.</QuietLine> : progress}
         </div>
       </>
     );
@@ -156,8 +156,9 @@ const Grid = ({ bookId }: { bookId: Id }) => {
         </div>
       </div>
       <div className={styles.controls}>
-        <Tabs label="Filter" options={FILTERS} value={view.kind} onChange={(kind) => change({ kind })} />
-        {found.length > 0 && (
+        <Tabs label="Filter" wrap options={FILTERS} value={view.kind} onChange={(kind) => change({ kind })} />
+        {/* A search has its own order: the best match first. */}
+        {found.length > 0 && !query && (
           <Tabs
             label="Sort"
             sort
@@ -169,18 +170,27 @@ const Grid = ({ bookId }: { bookId: Id }) => {
       </div>
       {progress}
       {marks && found.length > 0 && <UpdatedLine cards={all.filter(isUpdated)} chapters={chapters} />}
+      {elsewhere > 0 && view.kind !== 'all' && (
+        <div className={styles.updated}>
+          <QuietLine action={{ label: 'Search all kinds', onClick: () => change({ kind: 'all' }) }}>
+            {found.length > 0
+              ? `Only ${PLURALS[view.kind]} are searched. ${elsewhere} more in other kinds.`
+              : `No card for "${query}" in ${PLURALS[view.kind]}, but ${elsewhere} in other kinds.`}
+          </QuietLine>
+        </div>
+      )}
       {found.length > 0 ? (
         <div className={styles.grid}>
           <CardGrid>
-            {sortCards(found, view.sort).map((card) => (
+            {(query ? found : sortCards(found, view.sort)).map((card) => (
               <li key={card.id}>
-                <Tile card={card} bookId={bookId} updated={marks && isUpdated(card)} />
+                <Tile card={card} bookId={bookId} updated={marks && isUpdated(card)} search={query} />
               </li>
             ))}
           </CardGrid>
         </div>
-      ) : query ? (
-        <NoResults bookId={bookId} query={query} onClear={() => change({ search: '' })} />
+      ) : elsewhere > 0 ? null : query ? (
+        <NoResults bookId={bookId} query={query} />
       ) : (
         <div className={styles.message}>
           <p className="t-reading" role="status">

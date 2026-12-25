@@ -1,4 +1,5 @@
 import { type Book, chapterLabel, type Id, type Series } from '@epigraph/shared';
+import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
 import { HourglassMediumIcon } from '@phosphor-icons/react/dist/csr/HourglassMedium';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useChapters, useJobs, useLibrary } from '../../data';
@@ -17,6 +18,8 @@ import {
   StatusMessage,
   useLayout,
 } from '../../ui';
+import { WaitingBook } from '../add-book/WaitingBook';
+import { useWorkWaits } from '../chapter-recap/shared';
 import { RefusedNotice } from '../notes/RefusedTexts';
 import styles from './Library.module.css';
 
@@ -67,6 +70,7 @@ const inShelfOrder = (books: Book[]): Book[] => {
 export const Library = () => {
   const library = useLibrary();
   const jobs = useJobs()?.jobs;
+  const waits = useWorkWaits();
   const wide = useLayout() !== 'phone';
   const books = inShelfOrder(library?.books ?? []);
   const busy = new Set<Id | null>(
@@ -77,11 +81,12 @@ export const Library = () => {
   );
   const processing = books.filter((book) => busy.has(book.id));
   return (
-    <Page title="Library" column={wide ? 'full' : 'reading'}>
+    <Page title="Library" banner="all" column={wide ? 'full' : 'reading'}>
       <ScreenTitle>Library</ScreenTitle>
       {library && (
         <div className={styles.content}>
           <RefusedNotice />
+          <WaitingBook />
           {books.length === 0 ? (
             <EmptyState
               title="No books yet."
@@ -97,10 +102,12 @@ export const Library = () => {
           ) : (
             <>
               {processing.length > 0 && (
-                <StatusMessage icon={HourglassMediumIcon}>
-                  {processing.length === 1 && books.length === 1
-                    ? 'This book is being processed. You can already open it.'
-                    : `${processing.map((book) => book.title).join(', ')}: still being processed. You can already open it.`}
+                <StatusMessage icon={waits === null ? HourglassMediumIcon : ClockIcon}>
+                  {waits !== null
+                    ? `Some recaps are waiting to be written.${waits} You can already open your books.`
+                    : processing.length === 1 && books.length === 1
+                      ? 'This book is being processed. You can already open it.'
+                      : `${processing.map((book) => book.title).join(', ')}: still being processed. You can already open it.`}
                 </StatusMessage>
               )}
               <Shelf>

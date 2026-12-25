@@ -41,7 +41,8 @@ export const withOnly = <T>(db: Db, ownerId: Id, chapterIds: Id[], work: () => T
   db.exec('SAVEPOINT only');
   try {
     db.prepare(
-      'DELETE FROM reads WHERE owner_id = ? AND chapter_id NOT IN (SELECT value FROM json_each(?))',
+      `DELETE FROM reads WHERE owner_id = ? AND chapter_id NOT IN (SELECT value FROM json_each(?))
+         AND chapter_id IN (SELECT id FROM chapters WHERE included = 1)`,
     ).run(ownerId, JSON.stringify(chapterIds));
     for (const table of ['recaps', 'images']) {
       db.prepare(`UPDATE ${table} SET user_revealed_at = NULL WHERE owner_id = ?`).run(ownerId);
@@ -71,7 +72,8 @@ export const contextAsOf = (db: Db, scope: ReadScope): PromptContext =>
 export const describeKnowledge = (
   context: PromptContext,
   scope: ReadScope,
-  chapter: VisibleChapter,
+  /** Null for a review of everything: then all cards get their details, with all their facts. */
+  chapter: VisibleChapter | null,
 ): Knowledge => {
   const cards = new Map<string, Id>();
   const mysteries = new Map<string, Id>();
@@ -80,13 +82,17 @@ export const describeKnowledge = (
   const order = new Map([...scope.chapters.values()].map((id, index) => [id, index]));
   const lines: string[] = [];
 
-  const words = new Set(normalizeText(chapter.text).split(' '));
+  const words = new Set(normalizeText(chapter?.text ?? '').split(' '));
   const named = (names: string[]) =>
+    chapter === null ||
     names.some((name) =>
       normalizeText(name)
         .split(' ')
         .some((word) => word.length > 2 && word !== 'the' && words.has(word)),
     );
+  // Cards of earlier books in a series, so that the prompt does not grow with every book.
+  const isHere = (facts: { chapterId: Id }[]) =>
+    facts.some(({ chapterId }) => /^ch-/.test(keys.get(chapterId) ?? ''));
   const detailed = new Set<Id>();
   context.cards.forEach((card, index) => {
     const key = `card-${index + 1}`;
@@ -111,7 +117,7 @@ export const describeKnowledge = (
     }
     lines.push(`${head}>`);
     if (card.summary) lines.push(plain(card.summary));
-    for (const fact of card.facts.slice(-MAX_FACTS)) {
+    for (const fact of card.facts.slice(chapter || !isHere(card.facts) ? -MAX_FACTS : 0)) {
       const quote = fact.quote ? ` quote="${attribute(fact.quote)}"` : '';
       lines.push(`<fact chapter="${keys.get(fact.chapterId)}"${quote}>${plain(fact.text)}</fact>`);
     }

@@ -37,7 +37,7 @@ const load = async (archive: Archive, path: string) => {
 /** Dividers, drop caps and logos: tiny, very flat, or small and used again and again. */
 const isOrnament = ({ width, height }: { width: number; height: number }, uses: number) =>
   Math.min(width, height) < 100 ||
-  width * height < 40_000 ||
+  width * height < 30_000 ||
   Math.max(width, height) > 6 * Math.min(width, height) ||
   (uses >= 3 && width * height < 250_000);
 

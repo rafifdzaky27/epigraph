@@ -48,7 +48,7 @@ export const Position = ({
     <>
       <h2 className="t-reading">Where are you now?</h2>
       <p className="t-body">
-        {furthestRead(list)
+        {furthestRead(list) || !chapters.some((chapter) => chapter.titleHidden)
           ? 'Tick your last chapter. Everything above it is ticked too.'
           : 'Tick your last chapter. Everything above it is ticked too. Titles appear once a chapter is ticked.'}
       </p>

@@ -1,5 +1,6 @@
 import type { FamilyTreeDiagram } from '@epigraph/shared';
-import { type Box, type Point, type Segment, textSize, textWidth } from './geometry';
+import { type Box, crossing, overlaps, type Point, type Segment, textSize, textWidth } from './geometry';
+import { bareRole, isPlainRole } from './roles';
 
 export type FamilyPerson = FamilyTreeDiagram['people'][number];
 export type FamilyLink = FamilyTreeDiagram['links'][number];
@@ -10,6 +11,8 @@ export interface FamilyLayout {
   boxes: Map<string, Box>;
   lines: Segment[];
   labels: { box: Box; text: string }[];
+  /** The smallest letters of this drawing, in pixels. */
+  smallest: number;
 }
 
 const GAP = 14;
@@ -17,14 +20,18 @@ const FAMILY_GAP = 30;
 const ROW_GAP = 65;
 const MAX_TEXT = 96;
 
-export const NOTE_SIZE = 12.5;
+const NAME_SIZE = 16;
+const LABEL_SIZE = 14;
+const NOTE_SIZE = 12.5;
+/** The round picture above a name. */
+export const FACE = 44;
 
 const boxSize = ({ label, note }: FamilyPerson) => {
-  const name = textSize(label, 16, MAX_TEXT);
+  const name = textSize(label, NAME_SIZE, MAX_TEXT);
   const extra = note ? textSize(note, NOTE_SIZE, MAX_TEXT) : null;
   return {
     w: Math.max(72, Math.ceil(Math.max(name.w, extra?.w ?? 0)) + 16),
-    h: Math.max(30, name.h + 11 + (extra?.h ?? 0)),
+    h: FACE + name.h + 16 + (extra?.h ?? 0),
   };
 };
 
@@ -87,8 +94,13 @@ const settle = (row: Unit[], wanted: ReadonlyMap<Unit, number>) => {
  */
 export const layoutFamily = (people: readonly FamilyPerson[], links: readonly FamilyLink[]): FamilyLayout => {
   const sizes = new Map(people.map((person) => [person.id, boxSize(person)]));
-  const known = links.filter(({ from, to }) => from !== to && sizes.has(from) && sizes.has(to));
-  const size = (id: string) => sizes.get(id) ?? { w: 72, h: 30 };
+  const known = links
+    .filter(({ from, to }) => from !== to && sizes.has(from) && sizes.has(to))
+    .map((link) => ({
+      ...link,
+      label: link.label && !isPlainRole(link.label) ? capital(bareRole(link.label)) : null,
+    }));
+  const size = (id: string) => sizes.get(id) ?? { w: 72, h: FACE };
   const groups = families(people, known);
   const level = new Map(groups.flatMap((group) => [...group]));
   const levelOf = (id: string) => level.get(id) ?? 0;
@@ -110,7 +122,7 @@ export const layoutFamily = (people: readonly FamilyPerson[], links: readonly Fa
 
   const rowHeights: number[] = [];
   for (const { id } of people) {
-    rowHeights[levelOf(id)] = Math.max(rowHeights[levelOf(id)] ?? 30, size(id).h);
+    rowHeights[levelOf(id)] = Math.max(rowHeights[levelOf(id)] ?? 0, size(id).h);
   }
   const topSpace = siblings.some(({ from, to }) => levelOf(from) === 0 && levelOf(to) === 0) ? 36 : 2;
   const rowTops = rowHeights.map(
@@ -143,7 +155,7 @@ export const layoutFamily = (people: readonly FamilyPerson[], links: readonly Fa
       let w = 0;
       const offsets = members.map((id, index) => {
         const before = members[index - 1];
-        if (before) w += Math.max(24, textWidth(coupleOf(before, id)?.label ?? '', 14) + 10);
+        if (before) w += Math.max(24, textWidth(coupleOf(before, id)?.label ?? '', LABEL_SIZE) + 10);
         const centre = w + size(id).w / 2;
         w += size(id).w;
         return centre;
@@ -217,9 +229,11 @@ export const layoutFamily = (people: readonly FamilyPerson[], links: readonly Fa
       if (before) lines.push([before, point]);
     });
   };
-  const label = (text: string, x: number, y: number) => {
-    const w = textWidth(text, 14) + 4;
-    labels.push({ text, box: { x: x - w / 2, y, w, h: 18 } });
+  const wishes: { text: string; places: Box[] }[] = [];
+  /** Places are middles of the text, the best one first. */
+  const label = (text: string, places: readonly Point[]) => {
+    const w = textWidth(text, LABEL_SIZE) + 4;
+    wishes.push({ text, places: places.map(({ x, y }) => ({ x: x - w / 2, y, w, h: 18 })) });
   };
   /** Nobody stands between two partners. */
   const adjacent = (a: string, b: string) =>
@@ -231,6 +245,8 @@ export const layoutFamily = (people: readonly FamilyPerson[], links: readonly Fa
         midX(id) < Math.min(midX(a), midX(b)) ||
         midX(id) > Math.max(midX(a), midX(b)),
     );
+  const between = (a: number, b: number, y: number) =>
+    [0.5, 0.25, 0.75].map((share) => ({ x: a + (b - a) * share, y }));
   const lineY = (a: string, b: string) => box(a).y + Math.min(box(a).h, box(b).h) / 2;
 
   for (const { from, to, label: word } of couples) {
@@ -238,7 +254,7 @@ export const layoutFamily = (people: readonly FamilyPerson[], links: readonly Fa
     if (adjacent(a, b)) {
       const y = lineY(a, b);
       line({ x: box(a).x + box(a).w, y }, { x: box(b).x, y });
-      if (word) label(word, (box(a).x + box(a).w + box(b).x) / 2, y - 21);
+      if (word) label(word, [{ x: (box(a).x + box(a).w + box(b).x) / 2, y: y - 21 }]);
     } else {
       const y = Math.max(box(a).y + box(a).h, box(b).y + box(b).h) + 10;
       line(
@@ -247,7 +263,7 @@ export const layoutFamily = (people: readonly FamilyPerson[], links: readonly Fa
         { x: midX(b), y },
         { x: midX(b), y: box(b).y + box(b).h },
       );
-      if (word) label(word, (midX(a) + midX(b)) / 2, y + 2);
+      if (word) label(word, between(midX(a), midX(b), y + 2));
     }
   }
 
@@ -276,6 +292,9 @@ export const layoutFamily = (people: readonly FamilyPerson[], links: readonly Fa
           },
         ]
       : own.map((id) => ({ x: midX(id), y: box(id).y + box(id).h }));
+    // A small step to the side looks like a mistake.
+    const [start, only] = [starts[0], children.length === 1 ? midX(first) : Number.NaN];
+    if (start && starts.length === 1 && Math.abs(start.x - only) < 12) start.x = only;
     const xs = [...starts.map(({ x }) => x), ...children.map(midX)];
     line({ x: Math.min(...xs), y }, { x: Math.max(...xs), y });
     for (const start of starts) line(start, { x: start.x, y });
@@ -284,7 +303,14 @@ export const layoutFamily = (people: readonly FamilyPerson[], links: readonly Fa
       const words = [...new Set((parents.get(child) ?? []).flatMap(({ label: word }) => word ?? []))].join(
         ', ',
       );
-      if (words) label(words, midX(child) + textWidth(words, 14) / 2 + 8, box(child).y - 20);
+      if (words) {
+        const aside = textWidth(words, LABEL_SIZE) / 2 + 8;
+        const at = box(child).y - 20;
+        label(words, [
+          { x: midX(child) + aside, y: at },
+          { x: midX(child) - aside, y: at },
+        ]);
+      }
     }
   }
 
@@ -296,7 +322,17 @@ export const layoutFamily = (people: readonly FamilyPerson[], links: readonly Fa
       { x: midX(to), y },
       { x: midX(to), y: box(to).y },
     );
-    label(capital(word ?? 'Siblings'), (midX(from) + midX(to)) / 2, y - 21);
+    if (word) label(word, between(midX(from), midX(to), y - 21));
+  }
+
+  // A word without a free place is left out. The text beside the drawing has it.
+  for (const { text, places } of wishes) {
+    const free = places.find(
+      (place) =>
+        ![...boxes.values(), ...labels.map((entry) => entry.box)].some((other) => overlaps(place, other)) &&
+        !lines.some(([a, b]) => crossing(a, b, place)),
+    );
+    if (free) labels.push({ text, box: free });
   }
 
   const all = [...boxes.values(), ...labels.map((entry) => entry.box)];
@@ -308,5 +344,6 @@ export const layoutFamily = (people: readonly FamilyPerson[], links: readonly Fa
     boxes: new Map([...boxes].map(([id, value]) => [id, move(value)])),
     lines: lines.map(([a, b]) => [move(a), move(b)]),
     labels: labels.map((entry) => ({ ...entry, box: move(entry.box) })),
+    smallest: people.some(({ note }) => note) ? NOTE_SIZE : labels.length > 0 ? LABEL_SIZE : NAME_SIZE,
   };
 };

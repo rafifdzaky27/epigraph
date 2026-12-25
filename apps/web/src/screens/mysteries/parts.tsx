@@ -139,6 +139,8 @@ export const InPlace = <T,>({
     if (isOpen === wasOpen.current) return;
     wasOpen.current = isOpen;
     box.current?.querySelector<HTMLElement>(isOpen ? 'textarea, input, select' : 'button')?.focus();
+    // The focus shows only the first field, and the buttons below it would stay behind the navigation.
+    if (isOpen) box.current?.scrollIntoView?.({ block: 'nearest' });
   }, [isOpen]);
   return (
     <div ref={box}>

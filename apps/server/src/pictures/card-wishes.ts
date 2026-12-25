@@ -1,21 +1,8 @@
-import {
-  type Card,
-  type CardKind,
-  type Id,
-  newId,
-  type PictureSubject,
-  type RecapBody,
-} from '@epigraph/shared';
+import { type Id, newId, type RecapBody } from '@epigraph/shared';
 import type { Db } from '../db/index';
 import { visibleRow } from '../db/visible';
 import type { PictureWish } from '../pipeline/wishes';
-
-const SUBJECTS: Partial<Record<CardKind, PictureSubject>> = {
-  character: 'character',
-  creature: 'creature',
-  place: 'place',
-  object: 'object',
-};
+import { isMain, nameIn, SUBJECTS } from './recap-pictures';
 
 /** How often the recaps of an owner show each picture, by its id. */
 export const timesShown = (db: Db, ownerId: Id): Map<Id, number> =>
@@ -74,14 +61,9 @@ export const cardsWithoutPicture = (db: Db, ownerId: Id, cardIds: readonly Id[])
   });
 };
 
-const picturesOf = (card: Card): Id[] => [
-  ...new Set([card.heroImageId, ...card.images.map((item) => item.imageId)].flatMap((id) => id ?? [])),
-];
-
 /**
- * Wishes for the cards that a recap names, at most one below each point. Cards that other recaps show least
- * come first, so that the pictures change from chapter to chapter. The caption is the phrase of the recap: the
- * card can have a name today that the reader did not know in that chapter.
+ * Wishes for the cards that a recap names, at most one below each point. Main characters come first, then the
+ * cards that recaps show least, so that the pictures change from chapter to chapter.
  */
 export const cardWishes = (
   db: Db,
@@ -93,43 +75,41 @@ export const cardWishes = (
   const searched = searchedCards(db, ownerId);
   const isClear = (id: Id) => visibleRow(db, ownerId, 'image', id)?.data.blurOnly === false;
   const taken = new Set(done.flatMap((wish) => wish.cardId ?? []));
+  type Option = { wish: PictureWish; isMain: boolean; used: number };
+  const inOrder = (a: Option, b: Option) => Number(b.isMain) - Number(a.isMain) || a.used - b.used;
   return body.blocks
     .flatMap((block) => {
       if (block.type !== 'text' || done.some((wish) => wish.afterBlockId === block.id)) return [];
-      const options = block.body.marks.flatMap((mark) => {
+      const options = block.body.marks.flatMap((mark): Option[] => {
         if (mark.target !== 'card' || taken.has(mark.targetId)) return [];
         const card = visibleRow(db, ownerId, 'card', mark.targetId)?.data;
         const subject = card && SUBJECTS[card.kind];
-        if (!subject) return [];
+        // A mark can stand on words that mean something else.
+        const caption = card && nameIn(card, block.body.text);
+        if (!subject || !caption) return [];
+        const pictures = [card.heroImageId, ...card.images.map((item) => item.imageId)].flatMap(
+          (id) => id ?? [],
+        );
         // Searching once more finds the same.
-        if (searched.has(card.id) && !picturesOf(card).some(isClear)) return [];
-        const phrase = block.body.text.slice(mark.start, mark.end);
-        return {
-          used: Math.max(0, ...picturesOf(card).map((id) => shown.get(id) ?? 0)),
-          wish: {
-            blockId: newId(),
-            afterBlockId: block.id,
-            subject,
-            cardId: card.id,
-            caption: phrase.charAt(0).toUpperCase() + phrase.slice(1),
-            search: card.name,
-            deps: card.textDeps.name,
+        if (searched.has(card.id) && !pictures.some(isClear)) return [];
+        return [
+          {
+            isMain: isMain(card),
+            used: Math.max(0, ...pictures.map((id) => shown.get(id) ?? 0)),
+            wish: {
+              blockId: newId(),
+              afterBlockId: block.id,
+              subject,
+              cardId: card.id,
+              caption,
+              search: card.name,
+              deps: card.textDeps.name,
+            },
           },
-        };
+        ];
       });
-      return options.sort((a, b) => a.used - b.used).slice(0, 1);
+      return options.sort(inOrder).slice(0, 1);
     })
-    .sort((a, b) => a.used - b.used)
+    .sort(inOrder)
     .map(({ wish }) => wish);
-};
-
-/** The picture of a card that recaps have shown least. */
-export const leastShown = (db: Db, ownerId: Id, card: Card, fits: (id: Id) => boolean): Id | null => {
-  const shown = timesShown(db, ownerId);
-  const times = (id: Id) => shown.get(id) ?? 0;
-  return (
-    picturesOf(card)
-      .filter(fits)
-      .sort((a, b) => times(a) - times(b))[0] ?? null
-  );
 };

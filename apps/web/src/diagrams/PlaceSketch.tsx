@@ -42,6 +42,7 @@ export const PlaceSketch = ({
     });
     return { key: `${from}|${to}|${index}`, text, box, segments };
   });
+  const size = { width: col * cols, height: (rows - 1) * ROW + 76 };
   return (
     <div ref={ref}>
       {compass && (
@@ -50,10 +51,9 @@ export const PlaceSketch = ({
           North
         </p>
       )}
-      <ScrollBox label={label} contentWidth={col * cols}>
+      <ScrollBox label={label} content={size}>
         <Surface
-          width={col * cols}
-          height={(rows - 1) * ROW + 76}
+          {...size}
           lines={<Lines segments={drawn.flatMap(({ segments }) => segments)} kind="place" />}
         >
           {drawn.map(

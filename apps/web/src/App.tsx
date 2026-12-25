@@ -1,7 +1,8 @@
 import { type ComponentType, lazy, Suspense } from 'react';
-import { createBrowserRouter, Navigate, type RouteObject, RouterProvider } from 'react-router';
+import { createBrowserRouter, type RouteObject, RouterProvider } from 'react-router';
 import { patterns, type ScreenName } from './routes';
 import { AppShell } from './shell/AppShell';
+import { NotFound } from './shell/NotFound';
 import { ScreenError } from './shell/ScreenError';
 
 const screens: Record<ScreenName, () => Promise<{ default: ComponentType }>> = {
@@ -28,19 +29,22 @@ export const routes: RouteObject[] = [
   {
     element: <AppShell />,
     errorElement: <ScreenError />,
-    children: (Object.keys(patterns) as ScreenName[]).map((name) => {
-      const Screen = lazy(screens[name]);
-      return {
-        path: patterns[name],
-        element: (
-          <Suspense fallback={null}>
-            <Screen />
-          </Suspense>
-        ),
-        // Here too, so that the navigation stays when one screen fails.
-        errorElement: <ScreenError />,
-      };
-    }),
+    children: [
+      ...(Object.keys(patterns) as ScreenName[]).map((name): RouteObject => {
+        const Screen = lazy(screens[name]);
+        return {
+          path: patterns[name],
+          element: (
+            <Suspense fallback={null}>
+              <Screen />
+            </Suspense>
+          ),
+          // Here too, so that the navigation stays when one screen fails.
+          errorElement: <ScreenError />,
+        };
+      }),
+      { path: '*', element: <NotFound /> },
+    ],
   },
   ...(Gallery
     ? [
@@ -54,7 +58,6 @@ export const routes: RouteObject[] = [
         },
       ]
     : []),
-  { path: '*', element: <Navigate to={patterns.library} replace /> },
 ];
 
 const router = createBrowserRouter(routes);

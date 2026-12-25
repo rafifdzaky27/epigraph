@@ -33,6 +33,7 @@ import {
   ConfirmSheet,
   cx,
   EmptyState,
+  Folded,
   formatMoment,
   ListItem,
   Page,
@@ -280,36 +281,22 @@ const Picker = ({ bookId, target, isOutdated }: PickerProps) => {
         onSearchAgain={() => void startSearch(true)}
       />
     );
-    const stored = (
-      <>
-        <StoredPictures
-          title="From the book"
-          images={fromBook}
-          coverId={coverId}
-          inUseId={inUseId}
-          onChoose={chooseStored}
-        />
-        <StoredPictures
-          title="Saved pictures"
-          images={saved}
-          coverId={coverId}
-          inUseId={inUseId}
-          onChoose={chooseStored}
-        />
-      </>
-    );
-    // With nothing safe to show, making a picture comes before everything that is already stored.
-    return own ? (
+    const storedProps = { coverId, inUseId, onChoose: chooseStored };
+    // Whoever comes here wants another picture, so the ways to a new one stand before the stored ones.
+    return (
       <>
         {fanArt}
         {makeOwn}
-        {stored}
-      </>
-    ) : (
-      <>
-        {stored}
-        {fanArt}
-        {makeOwn}
+        <StoredPictures title="Saved pictures" images={saved} {...storedProps} />
+        {target.type === 'book' ? (
+          <StoredPictures title="From the book" images={fromBook} {...storedProps} />
+        ) : (
+          fromBook.length > 0 && (
+            <Folded id={`${bookId}:book-pictures`} label={`${fromBook.length} from the book`}>
+              <StoredPictures images={fromBook} {...storedProps} />
+            </Folded>
+          )
+        )}
       </>
     );
   };

@@ -1,10 +1,11 @@
-import type { Id } from '@epigraph/shared';
-import { allOrds, fixtureIds, fixtureImage } from '@epigraph/shared/fixtures/tiny-novel';
-import { afterEach, beforeEach, expect, it } from 'vitest';
-import { visibleRow } from '../db/visible';
-import { storeTinyNovel } from '../db/visible-fixture';
+import { type Id, newId, type RecapBody } from '@epigraph/shared';
+import { allOrds, fixtureCardId, fixtureIds, fixtureImage } from '@epigraph/shared/fixtures/tiny-novel';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { setDeps, visibleRow } from '../db/visible';
+import { insertRow, storeTinyNovel } from '../db/visible-fixture';
 import { temporaryFolder } from '../epub/test-epub';
 import { createTestServices } from '../testing/index';
+import { spreadPictures } from './recap-pictures';
 import { resumePictureWork } from './resume';
 import { storeImage } from './store';
 
@@ -87,4 +88,124 @@ it('lets cards that waited for the quota start over', async () => {
   await resumePictureWork(services);
   const waiting = db.prepare('SELECT id FROM jobs WHERE run_after IS NOT NULL').pluck().all();
   expect(waiting).toEqual(['blocked']);
+});
+
+describe('pictures of cards in recaps', () => {
+  const tessa = fixtureCardId('Tessa Venn');
+  const odile = fixtureCardId('Odile Venn');
+
+  /** A book in which every recap has the same text and no picture. The cards have no picture either. */
+  const setUp = (text: string, read = allOrds()) => {
+    const { services, db, ownerId } = createTestServices({ dataDir: temp.folder });
+    storeTinyNovel(db, ownerId, read);
+    db.prepare('DELETE FROM card_images').run();
+    db.prepare('UPDATE cards SET hero_image_id = NULL, user_hero_image_id = NULL').run();
+    const recaps = db
+      .prepare<[], { id: Id; body: string }>(
+        'SELECT x.id, x.body FROM recaps x JOIN chapters ch ON ch.id = x.chapter_id ORDER BY ch.ord',
+      )
+      .all();
+    const textId = newId();
+    const write = (id: Id, pictures: { id: Id; imageId: Id; caption: string; cardId: Id }[]) => {
+      const old = JSON.parse(recaps.find((recap) => recap.id === id)?.body as string) as RecapBody;
+      const body: RecapBody = {
+        ...old,
+        cardIds: [odile, tessa],
+        blocks: [
+          { type: 'text', id: textId, body: { text, marks: [] }, sources: [] },
+          ...pictures.map((picture) => ({ type: 'picture' as const, ...picture })),
+          { type: 'text', id: newId(), body: { text, marks: [] }, sources: [] },
+        ],
+      };
+      db.prepare("UPDATE recaps SET body = ?, wishes = '[]' WHERE id = ?").run(JSON.stringify(body), id);
+    };
+    for (const { id } of recaps) write(id, []);
+
+    const picture = db.prepare('SELECT * FROM images LIMIT 1').get() as Record<string, string | number>;
+    let count = 0;
+    const give = (cardId: Id, { fit = 5, chapter = 0 } = {}): Id => {
+      const id = newId();
+      // Far apart from each other, so that no two count as the same picture.
+      const phash = ['0000000000000000', 'ffffffffffffffff', '00000000ffffffff'][count++] ?? null;
+      const more = { id, phash, origin: 'fanart', doubtful: 0, always_visible: 0, deleted_at: null };
+      insertRow(db, 'images', { ...picture, ...more });
+      setDeps(db, 'image', id, [fixtureIds.chapter(chapter)]);
+      const at = '2026-01-01T00:00:00.000Z';
+      insertRow(db, 'card_images', { card_id: cardId, image_id: id, role: 'gallery', fit, created_at: at });
+      return id;
+    };
+    const shown = () =>
+      recaps.map(({ id }) => {
+        const blocks = visibleRow(db, ownerId, 'recap', id)?.data.body?.blocks ?? [];
+        return blocks.flatMap((block) => (block.type === 'picture' ? [block] : []));
+      });
+    const addFacts = (cardId: Id) => {
+      const fact = db.prepare('SELECT * FROM card_facts WHERE card_id = ? LIMIT 1').get(cardId) as object;
+      for (let n = 0; n < 10; n += 1) {
+        const id = newId();
+        insertRow(db, 'card_facts', { ...fact, id });
+        setDeps(db, 'card_fact', id, [fixtureIds.chapter(0)]);
+      }
+    };
+    return { services, db, ownerId, recaps, write, give, shown, addFacts };
+  };
+  const placesOf = (shown: { imageId: Id }[][], imageId: Id) =>
+    shown.flatMap((blocks, place) => (blocks.some((block) => block.imageId === imageId) ? [place] : []));
+
+  it('exchanges repeated pictures, names what they show and changes nothing twice', async () => {
+    const { services, db, recaps, write, give, shown } = setUp('Tessa opens the door.');
+    const [first, second] = [give(tessa), give(tessa)];
+    for (const { id } of recaps) {
+      write(id, [{ id: newId(), imageId: first, caption: 'The door', cardId: tessa }]);
+    }
+    await resumePictureWork(services);
+    const after = shown();
+    expect(placesOf(after, first)[0]).toBe(0);
+    expect(placesOf(after, second)[0]).toBe(1);
+    for (const id of [first, second]) {
+      const places = placesOf(after, id);
+      expect(places.slice(1).every((place, index) => place - (places[index] as number) > 6)).toBe(true);
+    }
+    expect(new Set(after.flat().map(({ caption }) => caption))).toEqual(new Set(['Tessa']));
+    const bodies = () => db.prepare('SELECT body, rev FROM recaps ORDER BY id').all();
+    const before = bodies();
+    await resumePictureWork(services);
+    expect(bodies()).toEqual(before);
+  });
+
+  it('keeps what the reader chose or removed, and what was found for the words of a recap', async () => {
+    const { services, db, recaps, write, give, shown } = setUp('Tessa opens the door.');
+    const [stored, chosen] = [give(tessa), give(odile)];
+    const ids = recaps.slice(0, 3).map(({ id }) => {
+      const block = { id: newId(), imageId: stored, caption: 'The door', cardId: tessa };
+      write(id, [block]);
+      return { recap_id: id, block_id: block.id };
+    });
+    const at = '2026-01-01T00:00:00.000Z';
+    insertRow(db, 'recap_edits', { ...(ids[0] as object), removed: 0, image_id: chosen, at });
+    insertRow(db, 'recap_edits', { ...(ids[1] as object), removed: 1, image_id: null, at });
+    db.prepare('UPDATE recaps SET wishes = ? WHERE id = ?').run(
+      JSON.stringify([{ blockId: ids[2]?.block_id, cardId: tessa, found: stored }]),
+      ids[2]?.recap_id,
+    );
+    await resumePictureWork(services);
+    const [first, second, third] = shown();
+    expect(first).toMatchObject([{ imageId: chosen, caption: 'The door' }]);
+    expect(second).toEqual([]);
+    expect(third).toMatchObject([{ imageId: stored, caption: 'The door' }]);
+  });
+
+  it('gives recaps a main character as soon as it has a picture, but no poor or hidden one', () => {
+    const { db, ownerId, give, shown, addFacts } = setUp('Odile and Tessa open the door.', allOrds(4));
+    addFacts(tessa);
+    give(odile);
+    spreadPictures(db, ownerId);
+    expect(shown()[0]).toMatchObject([{ cardId: odile, caption: 'Odile' }]);
+    give(tessa, { fit: 2 });
+    give(tessa, { chapter: 5 });
+    expect(spreadPictures(db, ownerId)).toBeNull();
+    const imageId = give(tessa);
+    expect(spreadPictures(db, ownerId)).not.toBeNull();
+    expect(shown()[0]).toContainEqual(expect.objectContaining({ imageId, cardId: tessa, caption: 'Tessa' }));
+  });
 });

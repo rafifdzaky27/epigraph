@@ -59,6 +59,18 @@ it('shows the usage and the reset time of a reached limit', () => {
   expect(screen.getByText(/Limit reached\. Resets at/)).toBeInTheDocument();
 });
 
+it('says why recaps wait while questions still work', () => {
+  const resetsAt = new Date(Date.now() + 3_600_000).toISOString();
+  status.ai = {
+    ...status.ai,
+    state: 'ok',
+    resetsAt: null,
+    windows: [{ name: 'session', used: 0.85, resetsAt }],
+  };
+  open();
+  expect(screen.getByText(/Recaps wait, so that Ask still works\. Resets at/)).toBeInTheDocument();
+});
+
 it('shows how many pictures can still be made, and gives the number 0 its place', () => {
   status.pictures = { used: 3, limit: 15, resetsAt: new Date(Date.now() + 3_600_000).toISOString() };
   open();

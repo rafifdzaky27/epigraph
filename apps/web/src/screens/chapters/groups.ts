@@ -55,6 +55,8 @@ export const groupRange = <T extends Grouped>(
   const first = group.chapters[0]?.number;
   const end = group.chapters.at(-1)?.number;
   if (first === undefined || first === null || end === undefined || end === null) return undefined;
+  // The row of the only chapter says the same.
+  if (group.type !== 'part' && group.type !== 'interludes' && group.chapters.length === 1) return undefined;
   const allRead = group.chapters.every((chapter) => chapter.read);
   if (!allRead && (current || last)) return current ? `From Chapter ${first}` : undefined;
   const range =

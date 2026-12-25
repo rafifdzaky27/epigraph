@@ -5,7 +5,8 @@ import styles from './image-picker.module.css';
 import { captionOf } from './labels';
 
 interface Props {
-  title: string;
+  /** Left out where a control above already says it. */
+  title?: string;
   images: Image[];
   coverId: string | null;
   inUseId: string | null;
@@ -17,7 +18,7 @@ export const StoredPictures = ({ title, images, coverId, inUseId, onChoose }: Pr
   if (images.length === 0) return null;
   return (
     <section className={styles.section}>
-      <h2 className="t-name">{title}</h2>
+      {title && <h2 className="t-name">{title}</h2>}
       <TileGrid>
         {images.map((image) => (
           <PictureTile

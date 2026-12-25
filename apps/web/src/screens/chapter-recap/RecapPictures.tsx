@@ -38,6 +38,9 @@ const creditOf = ({ origin, artist, sourceName }: Image): string => {
   return artist ?? sourceName ?? 'Unknown artist';
 };
 
+/** What the server stores with a picture of the book that nobody has described. It says nothing to a reader. */
+const EMPTY_CAPTION = 'An illustration in this chapter';
+
 interface PictureProps {
   picture: RecapPicture;
   bookId: Id;
@@ -53,7 +56,7 @@ export const Picture = ({ picture: { block, image }, bookId, recapId, onRemove }
     width: image.width,
     height: image.height,
     alt: image.description ?? '',
-    caption: block.caption,
+    caption: block.caption === EMPTY_CAPTION ? '' : block.caption,
     source: creditOf(image),
   };
   return (
@@ -66,7 +69,7 @@ export const Picture = ({ picture: { block, image }, bookId, recapId, onRemove }
       {open && (
         <PictureViewer
           {...shared}
-          alt={shared.alt || block.caption}
+          alt={shared.alt || shared.caption}
           sourceUrl={image.sourceUrl}
           onClose={() => setOpen(false)}
         >
@@ -94,18 +97,15 @@ export const PictureLine = ({ recap, hidden }: { recap: Recap; hidden: readonly 
   const [reviewing, setReviewing] = useState(false);
   const [asking, setAsking] = useState<Id | null>(null);
   const { dispatch } = useOps();
-  // Pictures that were left out completely have no copy on the device, so only their number is known.
-  const total = hidden.length + (recap.body?.doubtfulPictures ?? 0);
+  // Others were left out completely. Nothing can be done about those here, so they are not mentioned.
+  const total = hidden.length;
   return (
     <>
       {recap.picturesState === 'searching' && (
         <QuietLine icon={ImageIcon}>Finding pictures. You can already read the recap.</QuietLine>
       )}
       {total > 0 && (
-        <QuietLine
-          icon={EyeSlashIcon}
-          action={hidden.length > 0 ? { label: 'Review', onClick: () => setReviewing(true) } : undefined}
-        >
+        <QuietLine icon={EyeSlashIcon} action={{ label: 'Review', onClick: () => setReviewing(true) }}>
           {count(total)} hidden. {total === 1 ? 'It' : 'They'} may contain spoilers.
         </QuietLine>
       )}

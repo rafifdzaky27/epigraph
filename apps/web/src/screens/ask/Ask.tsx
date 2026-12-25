@@ -15,6 +15,7 @@ import { type AskView, useAsk, useBook, useChapters, useRecap, useSession, useSt
 import { paths } from '../../routes';
 import {
   ConnectionBanner,
+  cx,
   ListRow,
   Page,
   QuestionField,
@@ -112,6 +113,9 @@ const Conversation = ({ bookId, view, chapters }: { bookId: Id; view: AskView; c
   const busy =
     waiting.some((entry) => entry.sending) || view.questions.some((question) => question.state === 'running');
   const canAsk = view.scope !== null && session?.features.ask !== false;
+  // A suggestion that was asked stands above with its answer.
+  const known = new Set([...view.questions, ...waiting].map(({ text }) => text));
+  const suggestions = busy ? [] : view.suggestions.filter((text) => !known.has(text)).slice(0, 3);
 
   const dock = canAsk && last && (
     <QuestionField
@@ -171,10 +175,11 @@ const Conversation = ({ bookId, view, chapters }: { bookId: Id; view: AskView; c
         {session?.features.ask === false && (
           <StatusMessage icon={ListChecksIcon}>Asking is not available on this server.</StatusMessage>
         )}
-        {canAsk && count === 0 && view.suggestions.length > 0 && (
-          <section aria-label="Suggested questions">
+        {canAsk && suggestions.length > 0 && (
+          <section aria-label="Suggested questions" className={cx(count > 0 && styles.more)}>
+            {count > 0 && <h2 className="t-heading">You could also ask</h2>}
             <RowList gap={14}>
-              {view.suggestions.slice(0, 3).map((suggestion) => (
+              {suggestions.map((suggestion) => (
                 <ListRow key={suggestion} title={suggestion} onClick={() => send(suggestion, source ?? [])} />
               ))}
             </RowList>
@@ -201,7 +206,7 @@ export const Ask = () => {
         <ScreenTitle>Ask</ScreenTitle>
         <div className={styles.conversation}>
           <StatusMessage primary={{ label: 'Open library', onClick: () => navigate(paths.library()) }}>
-            This book is not on this device.
+            This book is not in your library.
           </StatusMessage>
         </div>
       </Page>

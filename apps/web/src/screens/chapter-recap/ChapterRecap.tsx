@@ -5,6 +5,7 @@ import { paths } from '../../routes';
 import { Button, EmptyState, Page, ScreenTitle, SkeletonLines } from '../../ui';
 import { ChapterNotes } from './ChapterNotes';
 import styles from './chapter-recap.module.css';
+import { Neighbours } from './Neighbours';
 import { RecapContent } from './RecapContent';
 import { RecapList } from './RecapList';
 import { RecapStatus } from './RecapStatus';
@@ -13,7 +14,7 @@ export const ChapterRecap = () => {
   const { bookId = '', chapterId = '' } = useParams();
   const view = useRecap(chapterId);
   const chapters = useChapters(bookId);
-  const { syncing } = useConnection();
+  const { syncing, state } = useConnection();
   const chapter = view?.chapter;
   const body = view?.recap?.body;
   const title = chapter?.read ? chapter.title : null;
@@ -45,20 +46,28 @@ export const ChapterRecap = () => {
             </div>
           )}
           <ChapterNotes bookId={bookId} chapterId={chapter.id} />
+          <Neighbours bookId={bookId} chapterId={chapter.id} chapters={chapters ?? []} />
         </div>
       )}
       {view === null &&
         (syncing ? (
           <SkeletonLines />
         ) : (
-          <EmptyState
-            title="This chapter is not on this device."
-            action={
-              <Button variant="outline" to={paths.chapters(bookId)}>
-                Open chapters
-              </Button>
-            }
-          />
+          <>
+            <ScreenTitle>Chapter</ScreenTitle>
+            <div className={styles.missing}>
+              <EmptyState
+                title={
+                  state === 'online' ? 'This chapter does not exist.' : 'This chapter is not on this device.'
+                }
+                action={
+                  <Button variant="outline" to={paths.chapters(bookId)}>
+                    Open chapters
+                  </Button>
+                }
+              />
+            </div>
+          </>
         ))}
     </Page>
   );

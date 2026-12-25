@@ -7,6 +7,12 @@
 .content {
   padding-top: 22px;
 }
+.head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
 .buttons {
   display: flex;
   flex-direction: column;

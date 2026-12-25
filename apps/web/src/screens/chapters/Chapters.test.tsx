@@ -15,11 +15,11 @@ import { UndoBar } from './UndoBar';
 
 const { book } = fixtureIds;
 
-const open = () =>
+const open = (key = 'default') =>
   render(
     <RouterProvider
       router={createMemoryRouter([{ path: patterns.chapters, element: <Chapters /> }], {
-        initialEntries: [paths.chapters(book)],
+        initialEntries: [{ pathname: paths.chapters(book), key }],
       })}
     />,
   );
@@ -118,5 +118,32 @@ it('takes the message away after some seconds', () => {
     expect(onGone).toHaveBeenCalledOnce();
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it('opens the recap from the text of a read chapter, and leaves unticking to the circle', async () => {
+  open();
+  expect(screen.getByRole('link', { name: /Chapter 2/ })).toHaveAttribute(
+    'href',
+    paths.chapterRecap(book, fixtureIds.chapter(2)),
+  );
+  await userEvent.click(box('Chapter 2'));
+  expect(screen.getByRole('dialog')).toHaveTextContent('Unticking hides everything');
+});
+
+it('opens at the last read chapter once, not after every tick', async () => {
+  const seen: (string | null)[] = [];
+  HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+    seen.push(this.textContent);
+  };
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ bottom: 5000 } as DOMRect);
+  try {
+    open('a new visit');
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain('Chapter 4');
+    await userEvent.click(box('Chapter 5'));
+    expect(seen).toHaveLength(1);
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
   }
 });

@@ -1,10 +1,11 @@
 import { allOrds, fixtureCardId, fixtureIds, tinyNovelRows } from '@epigraph/shared/fixtures/tiny-novel';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, expect, it } from 'vitest';
 import { fixtureStore, rowsFrom } from '../../data/fixture';
 import { paths, patterns } from '../../routes';
+import { Portrait } from '../../ui';
 import CardDetail from '../card-detail';
 import Cards from '.';
 
@@ -31,8 +32,29 @@ it('finds a card by name and says when there is none', async () => {
   const search = screen.getByRole('searchbox', { name: 'Search cards' });
   await userEvent.type(search, 'zzzz');
   expect(screen.getByText('No card for "zzzz" yet.')).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+  const ask = screen.getByRole('link', { name: 'Ask about "zzzz"' });
+  expect(ask).toHaveAttribute('href', paths.ask(book, 'Who or what is "zzzz"?'));
+  await userEvent.clear(search);
   expect(screen.getByRole('link', { name: new RegExp(first.name) })).toBeInTheDocument();
+});
+
+it('says that a search looks at one kind only, and offers the others', async () => {
+  show(paths.cards(book));
+  const person = cardsNow().find((card) => card.kind === 'character');
+  if (!person) throw new Error('no fixture character');
+  await userEvent.click(screen.getByRole('radio', { name: 'Places' }));
+  const search = screen.getByRole('searchbox', { name: 'Search cards' });
+  await userEvent.type(search, person.name);
+  expect(screen.getByText(new RegExp(`No card for "${person.name}" in Places`))).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Search all kinds' }));
+  expect(screen.getByRole('link', { name: new RegExp(`^${person.name}`) })).toBeInTheDocument();
+  await userEvent.clear(search);
+});
+
+it('shows the letter when a picture cannot be loaded', () => {
+  const { container } = render(<Portrait name="Orsana" imageUrl="/img/gone" />);
+  fireEvent.error(container.querySelector('img') as HTMLImageElement);
+  expect(screen.getByText('O')).toBeInTheDocument();
 });
 
 it('shows a picture or a letter with the name, and leaves the text to the card', () => {
@@ -52,15 +74,24 @@ it('shows nothing of a card whose chapters are not ticked', () => {
   expect(screen.queryByText(card.name)).toBeNull();
 });
 
-it('lists what each chapter added, the newest first', () => {
-  const card = cardsNow().find((row) => new Set(row.facts.map((fact) => fact.chapterId)).size > 1);
-  if (!card) throw new Error('no fixture card with two chapters');
+it('lists what each chapter added, the newest first and the old ones on demand', async () => {
+  const rows = rowsFrom(tinyNovelRows({ read: allOrds(9) }));
+  const card = [...rows.card.values()].find((row) => row.facts.length > 0);
+  const [fact] = card?.facts ?? [];
+  if (!card || !fact) throw new Error('no fixture card with a fact');
+  const facts = [1, 2, 3, 4, 5].map((ord) => ({
+    ...fact,
+    id: `fact-${ord}`,
+    chapterId: fixtureIds.chapter(ord),
+    text: `Added by ${ord}`,
+  }));
+  rows.card.set(card.id, { ...card, facts });
+  fixtureStore.reset(rows);
   show(paths.cardDetail(book, card.id));
-  const main = within(screen.getByRole('main'));
-  const shown = card.facts.map((fact) => main.getByText(fact.text));
-  const [oldest, newest] = [shown[0], shown.at(-1)];
-  if (!oldest || !newest) throw new Error('no facts');
-  expect(newest.compareDocumentPosition(oldest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const shown = () => screen.getAllByText(/^Added by/).map((row) => row.textContent);
+  expect(shown()).toEqual(['Added by 5', 'Added by 4', 'Added by 3']);
+  await userEvent.click(screen.getByRole('button', { name: '2 earlier chapters' }));
+  expect(shown()).toEqual([5, 4, 3, 2, 1].map((ord) => `Added by ${ord}`));
 });
 
 it('saves only the fields the reader changed and can go back to the book', async () => {

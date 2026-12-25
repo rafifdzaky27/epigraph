@@ -100,7 +100,7 @@ export const BookBlock = ({ book, chapters }: { book: Book; chapters: readonly C
   const position = positionLabel(chapters);
   const openPictures = () => setChoosing(true);
   return (
-    <div className={cx(styles.block, book.hero && styles.withHero)}>
+    <div className={cx(styles.block, book.hero ? styles.withHero : book.cover && styles.withCover)}>
       <div className={styles.top}>
         {book.hero ? (
           <button
@@ -120,15 +120,17 @@ export const BookBlock = ({ book, chapters }: { book: Book; chapters: readonly C
             </Button>
           </div>
         )}
-        <h1 ref={title} className={cx('t-title', styles.title)}>
-          {book.title}
-        </h1>
-        {book.author && <p className={styles.author}>{book.author}</p>}
-        {series && (
-          <p className={styles.series}>
-            {book.seriesNumber === null ? series.name : `Book ${book.seriesNumber} of ${series.name}`}
-          </p>
-        )}
+        <div className={styles.names}>
+          <h1 ref={title} className={cx('t-title', styles.title)}>
+            {book.title}
+          </h1>
+          {book.author && <p className={styles.author}>{book.author}</p>}
+          {series && (
+            <p className={styles.series}>
+              {book.seriesNumber === null ? series.name : `Book ${book.seriesNumber} of ${series.name}`}
+            </p>
+          )}
+        </div>
       </div>
       {chapters.length > 0 && (
         <>

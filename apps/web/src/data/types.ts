@@ -53,7 +53,7 @@ export interface PreviouslyItem {
 
 export interface CardFilter {
   kind?: CardKind;
-  /** Matches names and aliases. */
+  /** Words in any order. Looks at names, aliases and summaries, and puts the best matches first. */
   search?: string;
 }
 

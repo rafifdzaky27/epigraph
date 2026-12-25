@@ -8,11 +8,12 @@ import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
 import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
 import { EyeIcon } from '@phosphor-icons/react/dist/csr/Eye';
 import { HourglassMediumIcon } from '@phosphor-icons/react/dist/csr/HourglassMedium';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { Tap, type Target } from './buttons';
 import styles from './chapters.module.css';
+import { clueLabels } from './clue-labels';
 import { cx } from './helpers';
-import { spreadLabels } from './spread-labels';
 
 /** What a chapter row needs. The chapters of a book that is being added fit as well. */
 export type RowChapter = Pick<Chapter, 'kind' | 'number' | 'ord' | 'title' | 'titleHidden' | 'read'> &
@@ -43,15 +44,17 @@ export const chapterLines = (
 };
 
 interface TickProps {
+  id?: string;
   checked: boolean;
   label: string;
   dashed?: boolean;
   onToggle(): void;
 }
 
-const Tick = ({ checked, label, dashed, onToggle }: TickProps) => (
+const Tick = ({ id, checked, label, dashed, onToggle }: TickProps) => (
   <label className={cx(styles.tick, checked && styles.ticked, dashed && styles.dashed)}>
     <input
+      id={id}
       type="checkbox"
       className="visually-hidden"
       aria-label={label}
@@ -74,12 +77,12 @@ export interface ChapterRowProps {
   /** Unread, but later chapters are read. */
   skipped?: boolean;
   onToggle(): void;
-  /** Address of the recap. Shown once the recap can be opened. */
+  /** Address of the recap. The text of a read chapter opens it. */
   recapTo?: string | undefined;
   /** Asks for the hidden title. Show a `ConfirmSheet` first. */
   onShowTitle?: (() => void) | undefined;
   onRetry?: (() => void) | undefined;
-  /** Opens the row actions when the text is tapped. */
+  /** Opens the row actions when the text is tapped. Without it and without a recap the text ticks. */
   onMore?: (() => void) | undefined;
 }
 
@@ -92,6 +95,7 @@ export const ChapterRow = ({
   onRetry,
   onMore,
 }: ChapterRowProps) => {
+  const id = useId();
   const { title, line } = chapterLines(chapter, skipped);
   const recap = chapter.read ? (chapter.recapState ?? 'none') : 'none';
   const text = (
@@ -103,20 +107,30 @@ export const ChapterRow = ({
   return (
     <div className={cx(styles.chapter, chapter.read && styles.read, skipped && styles.skipped)}>
       <Tick
+        id={id}
         checked={chapter.read}
         dashed={skipped}
         label={`${chapterLabel(chapter)}, read`}
         onToggle={onToggle}
       />
-      {onMore ? (
+      {chapter.read && recapTo ? (
+        <Link to={recapTo} className={styles.row}>
+          <span className={styles.text}>{text}</span>
+          {(recap === 'ready' || recap === 'held') && (
+            <span className={styles.trailing}>
+              <BookOpenIcon size={19} aria-hidden />
+              <span>Recap</span>
+            </span>
+          )}
+        </Link>
+      ) : onMore ? (
         <button type="button" className={styles.text} onClick={onMore} aria-haspopup="dialog">
           {text}
         </button>
       ) : (
-        <span className={styles.text}>{text}</span>
-      )}
-      {(recap === 'ready' || recap === 'held') && recapTo && (
-        <Trailing icon={BookOpenIcon} label="Recap" target={{ to: recapTo }} />
+        <label htmlFor={id} className={styles.text}>
+          {text}
+        </label>
       )}
       {recap === 'failed' && onRetry && (
         <Trailing icon={ArrowClockwiseIcon} label="Try again" target={{ onClick: onRetry }} />
@@ -176,8 +190,6 @@ export interface ReadingLineProps {
   label: string;
 }
 
-const LABEL_SPACE = 26;
-
 export const ReadingLine = ({ read, total, clues, searching, label }: ReadingLineProps) => {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(350);
@@ -201,10 +213,9 @@ export const ReadingLine = ({ read, total, clues, searching, label }: ReadingLin
     return { key: `${position}-${repeat}`, left: `calc(${percent(position)} + ${repeat * 6}px)` };
   });
   const named = (clues ?? []).filter((clue, i, all) => all[i - 1]?.position !== clue.position);
-  const labels = spreadLabels(
-    named.map((clue) => share(clue.position) * width),
+  const labels = clueLabels(
+    named.map((clue) => ({ x: share(clue.position) * width, text: clue.label })),
     width,
-    LABEL_SPACE,
   );
 
   return (
@@ -222,17 +233,11 @@ export const ReadingLine = ({ read, total, clues, searching, label }: ReadingLin
       {ticks.map(({ key, left }) => (
         <span key={key} className={styles.clueTick} style={{ left }} />
       ))}
-      {named.map((clue, i) => {
-        const x = labels[i];
-        return (
-          x !== undefined &&
-          x !== null && (
-            <span key={clue.position} className={styles.clueLabel} style={{ left: x }}>
-              {clue.label}
-            </span>
-          )
-        );
-      })}
+      {labels.map(({ x, text }) => (
+        <span key={x} className={styles.clueLabel} style={{ left: x }}>
+          {text}
+        </span>
+      ))}
     </div>
   );
 };

@@ -1,4 +1,5 @@
 import type { Id } from '@epigraph/shared';
+import { useState } from 'react';
 import { imageSource, useImage } from '../data';
 import { cx } from './helpers';
 import styles from './portrait.module.css';
@@ -24,15 +25,26 @@ export interface PortraitProps {
   className?: string | undefined;
 }
 
-/** The picture of a card, or its first letter until there is one. Fills the size that the place gives it. */
-export const Portrait = ({ name, imageUrl, className }: PortraitProps) =>
-  imageUrl ? (
-    <img src={imageUrl} alt="" loading="lazy" className={cx(styles.portrait, className)} />
+/**
+ * The picture of a card, or its first letter until there is one. The letter also stands in for a picture that
+ * cannot be loaded, for example offline. Fills the size that the place gives it.
+ */
+export const Portrait = ({ name, imageUrl, className }: PortraitProps) => {
+  const [failed, setFailed] = useState<string | null>(null);
+  return imageUrl && imageUrl !== failed ? (
+    <img
+      src={imageUrl}
+      alt=""
+      loading="lazy"
+      className={cx(styles.portrait, className)}
+      onError={() => setFailed(imageUrl)}
+    />
   ) : (
     <span className={cx(styles.portrait, styles.blank, className)} aria-hidden>
       {initialOf(name)}
     </span>
   );
+};
 
 /** For rows of a list. */
 export const RowPortrait = ({ name, imageId }: { name: string; imageId: Id | null }) => (

@@ -60,3 +60,7 @@ export const seriesChoice = ({ choice, seriesId, name, number }: SeriesInput): S
   if (choice === 'existing') return seriesId ? { kind: 'existing', seriesId, number: value } : null;
   return name.trim() ? { kind: 'new', name: name.trim(), number: value } : null;
 };
+
+/** An EPUB names its type at the very start. For a file that the server could not read. */
+export const isEpub = async (file: Blob): Promise<boolean> =>
+  (await file.slice(0, 100).text()).includes('application/epub+zip');

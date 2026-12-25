@@ -996,7 +996,11 @@ describe('pictures of a recap', () => {
     const { work, read } = withWish(test, tessa);
     const calls = web.requests.length;
     await work();
-    expect(read()?.body?.blocks[1]?.type).toBe('picture');
+    // It was not found for the words of the wish, so it is named after the card.
+    expect(read()?.body?.blocks[1]).toMatchObject({
+      type: 'picture',
+      caption: expect.stringMatching(/^Tessa/),
+    });
     expect(web.requests.slice(calls).filter((path) => path.includes('ledger'))).toEqual([]);
   });
 

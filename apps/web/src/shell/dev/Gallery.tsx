@@ -432,8 +432,14 @@ const Gallery = () => {
             />
             <PictureTile src={blur} alt="" line="Hidden" hidden onSelect={() => setDialog('confirm')} />
             <PictureTile alt="No picture" line="Not loaded" onSelect={nothing} />
-            <GalleryPicture src={portrait} alt="A figure" source="AI generated" onOpen={nothing} />
-            <GalleryPicture src={blur} alt="" source="" hidden onOpen={nothing} />
+            <GalleryPicture
+              name="Someone"
+              src={portrait}
+              alt="A figure"
+              source="AI generated"
+              onOpen={nothing}
+            />
+            <GalleryPicture name="Someone" src={blur} alt="" source="" hidden onOpen={nothing} />
             <AddPictureTile to={here} />
           </TileGrid>
           <ReferencesUsed

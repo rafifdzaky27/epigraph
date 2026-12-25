@@ -10,8 +10,8 @@ import {
 import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
 import { ChecksIcon } from '@phosphor-icons/react/dist/csr/Checks';
 import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
-import { useRef, useState } from 'react';
-import { useParams } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useParams } from 'react-router';
 import { useBook, useChapters, useJobs, useOps, useRevealTitle } from '../../data';
 import { paths } from '../../routes';
 import {
@@ -71,6 +71,26 @@ const consequence = (list: readonly Chapter[], chapters: readonly Chapter[]) => 
   return `${place}You will see what happens up to ${last}, and Claude writes the recaps that are missing, which uses your limit.`;
 };
 
+/** Visits of this screen that have been brought to the reading position. Going back keeps the old place. */
+const placed = new Set<string>();
+
+/** Opens the list at the last read chapter, once its rows are there. */
+const useOpenAt = (isLoaded: boolean) => {
+  const row = useRef<HTMLLIElement>(null);
+  const { key, pathname } = useLocation();
+  const visit = `${key}:${pathname}`;
+  useEffect(() => {
+    if (!isLoaded || placed.has(visit)) return;
+    placed.add(visit);
+    // Where it is in sight already, the title of the screen stays too.
+    const element = row.current;
+    if (element && element.getBoundingClientRect().bottom > window.innerHeight * 0.85) {
+      element.scrollIntoView({ block: 'center' });
+    }
+  }, [isLoaded, visit]);
+  return row;
+};
+
 export const Chapters = () => {
   const bookId = useParams().bookId as Id;
   const book = useBook(bookId);
@@ -86,6 +106,9 @@ export const Chapters = () => {
   const [problem, setProblem] = useState<string | null>(null);
   const [change, setChange] = useState<Change | null>(null);
   const content = useRef<HTMLDivElement>(null);
+
+  const furthest = chapters && furthestRead(chapters);
+  const reached = useOpenAt((chapters?.length ?? 0) > 0);
 
   if (book === null) {
     return (
@@ -159,24 +182,19 @@ export const Chapters = () => {
     } else setPicking(false);
   };
 
-  const more = (chapter: Chapter) => {
+  const toggle = (chapter: Chapter) => {
     if (picking) pick(chapter);
     else if (chapter.read) setAsking({ kind: 'read', title: heading(chapter), chapters: [chapter] });
-    else setAsking({ kind: 'unread', chapter });
-  };
-
-  const toggle = (chapter: Chapter) => {
-    if (picking || chapter.read) more(chapter);
     else tick([chapter]);
   };
 
   const row = (chapter: Chapter) => (
-    <li key={chapter.id}>
+    <li key={chapter.id} ref={chapter.id === furthest?.id ? reached : undefined}>
       <ChapterRow
         chapter={chapter}
         skipped={skipped.has(chapter.id)}
         onToggle={() => toggle(chapter)}
-        onMore={() => more(chapter)}
+        onMore={picking ? undefined : () => setAsking({ kind: 'unread', chapter })}
         recapTo={picking ? undefined : paths.chapterRecap(bookId, chapter.id)}
         onShowTitle={picking ? undefined : () => setAsking({ kind: 'title', chapter })}
         onRetry={

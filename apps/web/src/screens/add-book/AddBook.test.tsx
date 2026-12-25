@@ -123,3 +123,39 @@ it('goes on where the reader was after the page was loaded again, and forgets th
   expect(await screen.findByText('Book home')).toBeInTheDocument();
   expect(localStorage).toHaveLength(0);
 });
+
+it('calls a file by what it is', async () => {
+  const user = userEvent.setup({ applyAccept: false });
+  books.upload.mockRejectedValue(new ApiError('epub_invalid'));
+  open();
+  await user.upload(screen.getByTestId('epub'), new File(['Shopping list'], 'list.txt'));
+  expect(await screen.findByText('This is not an EPUB file.')).toBeInTheDocument();
+  await user.upload(
+    screen.getByTestId('epub'),
+    new File(['PK..mimetypeapplication/epub+zip..'], 'torn.epub'),
+  );
+  expect(await screen.findByText('This file is damaged and cannot be read.')).toBeInTheDocument();
+});
+
+it('goes back step by step, and the book that waits can be continued or removed', async () => {
+  localStorage.clear();
+  books.discard.mockResolvedValue(undefined);
+  books.loadDraft.mockResolvedValue(draft([null, null]));
+  open(`${paths.addBook()}?draft=b1`);
+  const press = async (name: string) => userEvent.click(await screen.findByRole('button', { name }));
+  await press('Yes, continue');
+  await press('Continue');
+  expect(screen.getByText('Step 4 of 4')).toBeInTheDocument();
+  await press('Back');
+  expect(screen.getByText('Step 3 of 4')).toBeInTheDocument();
+  await press('Back');
+  expect(screen.getByRole('button', { name: 'Yes, continue' })).toBeInTheDocument();
+  await press('Back');
+  expect(screen.getByText('Step 1 of 4')).toBeInTheDocument();
+  expect(screen.getByText('You have not finished adding Gull Rock.')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Continue' })).toHaveAttribute('href', paths.addBook('b1'));
+  await press('Remove');
+  expect(books.discard).toHaveBeenCalledWith('b1');
+  expect(screen.queryByText(/not finished adding/)).toBeNull();
+  expect(localStorage).toHaveLength(0);
+});

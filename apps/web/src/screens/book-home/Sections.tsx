@@ -14,6 +14,7 @@ import { useMemo } from 'react';
 import {
   imageSource,
   type PreviouslyItem,
+  useBookImages,
   useCards,
   useImage,
   useMysteries,
@@ -26,6 +27,7 @@ import {
   CardGrid,
   CardRow,
   CardTile,
+  ChapterSource,
   FadingPicture,
   PictureNameButton,
   RichTextView,
@@ -57,17 +59,19 @@ const RecapProgress = ({ bookId, chapters }: SectionProps) => {
     const subject = open.length === 1 ? capital(chapterInSentence(first)) : `${open.length} chapters`;
     const verb = open.length === 1 ? 'is' : 'are';
     return (
-      <StatusMessage icon={waits ? ClockIcon : HourglassMediumIcon}>
-        {`${subject} ${verb} ${waits ? 'waiting to be' : 'being'} summarised.`}
+      <StatusMessage icon={waits !== null ? ClockIcon : HourglassMediumIcon}>
+        {`${subject} ${verb} ${waits !== null ? 'waiting to be' : 'being'} summarised.${waits ?? ''}`}
       </StatusMessage>
     );
   }
-  // An older one is marked in the chapter list. Here only the chapter just finished matters.
   const last = read.at(-1);
-  if (last?.recapState === 'failed') {
+  const failed = read.filter(({ recapState }) => recapState === 'failed');
+  const [broken] = failed;
+  if (broken) {
+    const subject = failed.length === 1 ? capital(chapterInSentence(broken)) : `${failed.length} chapters`;
     return (
-      <FailedRecap jobId={last.recapJobId}>
-        {`${capital(chapterInSentence(last))} could not be summarised.`}
+      <FailedRecap jobIds={failed.flatMap(({ recapJobId }) => recapJobId ?? [])}>
+        {`${subject} could not be summarised.`}
       </FailedRecap>
     );
   }
@@ -90,7 +94,7 @@ const useMarkedSummaries = (bookId: Id, items: readonly PreviouslyItem[]) => {
   return useMemo(() => {
     const seen = new Set<string>();
     return items.map(({ chapter, summary }) => ({
-      id: chapter.id,
+      chapter,
       value: completeMarks({ text: summary, marks: [] }, cards ?? [], seen),
     }));
   }, [cards, items]);
@@ -107,10 +111,13 @@ const Previously = ({ bookId, chapters }: SectionProps) => {
   return (
     <Section title="Previously on">
       <RecapProgress bookId={bookId} chapters={chapters} />
-      {paragraphs.map(({ id, value }) => (
-        <p key={id} className="t-recap">
-          <RichTextView value={value} bookId={bookId} />
-        </p>
+      {paragraphs.map(({ chapter, value }) => (
+        <div key={chapter.id} className={styles.chapter}>
+          <ChapterSource to={paths.chapterRecap(bookId, chapter.id)} label={chapterLabel(chapter)} />
+          <p className="t-recap">
+            <RichTextView value={value} bookId={bookId} />
+          </p>
+        </div>
       ))}
       {latest && (
         <TextLink
@@ -127,17 +134,29 @@ const NowCard = ({ bookId, card }: { bookId: Id; card: Card }) => (
   <CardTile name={card.name} imageUrl={useThumb(card.heroImageId)} to={paths.cardDetail(bookId, card.id)} />
 );
 
-/** Faces of the chapter that the reader has just finished. */
-const WhoIsWho = ({ bookId, chapters }: SectionProps) => {
-  const latest = furthestRead(chapters);
-  const ids = useRecap(latest?.id ?? '')?.recap?.body?.cardIds ?? [];
+/** The cards of the chapter that the reader has just finished: people first, and among them those with a face. */
+const useNow = ({ bookId, chapters }: SectionProps): Card[] => {
+  const ids = useRecap(furthestRead(chapters)?.id ?? '')?.recap?.body?.cardIds;
   const cards = useCards(bookId);
-  const shown = ids.flatMap((id) => cards?.find((card) => card.id === id) ?? []).slice(0, SHOWN_NOW);
-  if (!latest || shown.length === 0) return null;
+  const images = useBookImages(bookId);
+  return useMemo(() => {
+    const visible = new Set(images?.filter(({ blurOnly }) => !blurOnly).map(({ id }) => id));
+    const place = ({ kind, heroImageId }: Card) =>
+      (kind === 'character' ? 0 : 2) + (heroImageId && visible.has(heroImageId) ? 0 : 1);
+    return (ids ?? [])
+      .flatMap((id) => cards?.find((card) => card.id === id) ?? [])
+      .sort((a, b) => place(a) - place(b))
+      .slice(0, SHOWN_NOW);
+  }, [ids, cards, images]);
+};
+
+const WhoIsWho = ({ bookId, chapters, cards }: SectionProps & { cards: readonly Card[] }) => {
+  const latest = furthestRead(chapters);
+  if (!latest || cards.length === 0) return null;
   return (
     <Section title={`Who is who in ${chapterLabel(latest)}`} space={30} gap={14}>
       <CardGrid>
-        {shown.map((card) => (
+        {cards.map((card) => (
           <li key={card.id}>
             <NowCard bookId={bookId} card={card} />
           </li>
@@ -163,8 +182,9 @@ const OpenMysteries = ({ bookId, chapters }: SectionProps) => {
 const UPDATED_CARDS = 3;
 const newsOf = (card: Card) => card.facts.at(-1)?.text ?? card.summary;
 
-const UpdatedCards = ({ bookId }: { bookId: Id }) => {
-  const cards = useUpdatedCards(bookId, UPDATED_CARDS) ?? [];
+const UpdatedCards = ({ bookId, above }: { bookId: Id; above: readonly Card[] }) => {
+  const updated = useUpdatedCards(bookId, UPDATED_CARDS + SHOWN_NOW) ?? [];
+  const cards = updated.filter(({ id }) => !above.some((card) => card.id === id)).slice(0, UPDATED_CARDS);
   const candidate = cards.find((card) => card.heroImageId);
   const image = useImage(candidate?.heroImageId ?? null);
   const featured = image && !image.blurOnly ? candidate : undefined;
@@ -196,11 +216,14 @@ const UpdatedCards = ({ bookId }: { bookId: Id }) => {
   );
 };
 
-export const Sections = ({ bookId, chapters }: SectionProps) => (
-  <>
-    <Previously bookId={bookId} chapters={chapters} />
-    <WhoIsWho bookId={bookId} chapters={chapters} />
-    <OpenMysteries bookId={bookId} chapters={chapters} />
-    <UpdatedCards bookId={bookId} />
-  </>
-);
+export const Sections = ({ bookId, chapters }: SectionProps) => {
+  const now = useNow({ bookId, chapters });
+  return (
+    <>
+      <Previously bookId={bookId} chapters={chapters} />
+      <WhoIsWho bookId={bookId} chapters={chapters} cards={now} />
+      <OpenMysteries bookId={bookId} chapters={chapters} />
+      <UpdatedCards bookId={bookId} above={now} />
+    </>
+  );
+};

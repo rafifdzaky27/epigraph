@@ -57,3 +57,7 @@
   font: 600 var(--text-body) / 1.2 var(--font-ui);
   color: var(--color-accent);
 }
+
+.notFound {
+  padding-top: 18px;
+}

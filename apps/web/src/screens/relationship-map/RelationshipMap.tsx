@@ -3,6 +3,7 @@ import { UsersIcon } from '@phosphor-icons/react/dist/csr/Users';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useCard, useRelationships } from '../../data';
+import { searchCards } from '../../data/search';
 import { FamilyTree } from '../../diagrams/FamilyTree';
 import { paths } from '../../routes';
 import {
@@ -16,13 +17,16 @@ import {
   RowList,
   RowPortrait,
   ScreenTitle,
+  SearchField,
+  Sheet,
   StatusMessage,
   Tabs,
+  TextLink,
   useIsWide,
-  useLayout,
   useThumb,
 } from '../../ui';
-import { AroundMap, WholeMap } from './MapView';
+import { sortCards } from '../cards/view';
+import { RelationMap } from './MapView';
 import { FILTERS, familyOf, inFilter, mostConnected, relationsOf } from './relations';
 import styles from './relationship-map.module.css';
 
@@ -41,7 +45,7 @@ const useMapHeight = () => {
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);
-  return Math.max(320, Math.min(720, height - 314));
+  return Math.max(320, Math.min(720, height - 376));
 };
 
 const Family = ({
@@ -107,20 +111,67 @@ const Relations = ({
   </RowList>
 );
 
+/** Where no list stands beside the map. Main characters come first. */
+const PersonPicker = ({ people, onChoose }: { people: readonly Card[]; onChoose: (cardId: Id) => void }) => {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const close = () => {
+    setOpen(false);
+    setSearch('');
+  };
+  const found = search.trim() ? searchCards(people, search) : people;
+  return (
+    <>
+      <Button variant="outline" compact icon={UsersIcon} onClick={() => setOpen(true)}>
+        Change person
+      </Button>
+      <Sheet open={open} onClose={close} title="Choose a person" size="tall">
+        <div className={styles.search}>
+          <SearchField placeholder="Search people" value={search} onChange={setSearch} />
+        </div>
+        {found.length > 0 ? (
+          <RowList gap={12}>
+            {found.map((card) => (
+              <ListRow
+                key={card.id}
+                title={card.name}
+                picture={<RowPortrait name={card.name} imageId={card.heroImageId} />}
+                onClick={() => {
+                  close();
+                  onChoose(card.id);
+                }}
+              />
+            ))}
+          </RowList>
+        ) : (
+          <p className="t-small" role="status">
+            Nobody found for "{search.trim()}".
+          </p>
+        )}
+      </Sheet>
+    </>
+  );
+};
+
 const Person = ({
   bookId,
   subject,
   cards,
+  people,
   rows,
+  linkTo,
 }: {
   bookId: Id;
   subject: Card;
   cards: ReadonlyMap<Id, Card>;
+  /** Everyone with a relationship, in the order to choose from. */
+  people: readonly Card[];
   rows: Relationship[];
+  linkTo: (cardId: Id) => string;
 }) => {
   const [search, setSearch] = useSearchParams();
   const navigate = useNavigate();
-  const phone = useLayout() === 'phone';
+  const wide = useIsWide();
   const height = useMapHeight();
   const view: View = search.get('view') === 'tree' ? 'tree' : 'map';
 
@@ -149,15 +200,15 @@ const Person = ({
     <>
       <ScreenTitle
         detail={
-          view === 'tree'
-            ? 'The whole family'
-            : phone
-              ? 'Direct relationships only'
-              : 'Direct and wider relationships'
+          view === 'tree' ? 'The whole family' : relations.length > 0 && 'Choose someone to put in the middle'
         }
       >
         {subject.name}
       </ScreenTitle>
+      <div className={styles.actions}>
+        {!wide && <PersonPicker people={people} onChoose={(cardId) => navigate(linkTo(cardId))} />}
+        <TextLink to={paths.cardDetail(bookId, subject.id)}>Open card</TextLink>
+      </div>
       <Tabs
         label="View"
         size="row"
@@ -174,12 +225,7 @@ const Person = ({
           onOpenCard={(cardId) => navigate(paths.cardDetail(bookId, cardId))}
         />
       ) : relations.length === 0 ? (
-        <StatusMessage
-          icon={UsersIcon}
-          secondary={{ label: 'Open card', to: paths.cardDetail(bookId, subject.id) }}
-        >
-          No relationships of {subject.name} are known yet.
-        </StatusMessage>
+        <StatusMessage icon={UsersIcon}>No relationships of {subject.name} are known yet.</StatusMessage>
       ) : (
         <>
           {/* "All" and one more would show the same. */}
@@ -192,18 +238,12 @@ const Person = ({
               wrap
             />
           )}
-          {phone ? (
-            <AroundMap bookId={bookId} subject={subject} relations={relations} />
-          ) : (
-            <WholeMap
-              bookId={bookId}
-              subject={subject}
-              relations={relations}
-              cards={cards}
-              rows={shown}
-              height={height}
-            />
-          )}
+          <RelationMap
+            subject={subject}
+            relations={relations}
+            height={height}
+            linkTo={(cardId) => (cardId === subject.id ? paths.cardDetail(bookId, cardId) : linkTo(cardId))}
+          />
           <h2 className="visually-hidden">Relationships of {subject.name}</h2>
           <Relations bookId={bookId} subject={subject} cards={cards} rows={shown} />
         </>
@@ -230,6 +270,7 @@ export const RelationshipMap = () => {
   const data = useRelationships(bookId);
   const asked = useCard(cardId ?? '');
   const cards = useMemo(() => new Map(data?.cards.map((card) => [card.id, card])), [data]);
+  const people = useMemo(() => sortCards(data?.cards ?? [], 'main'), [data]);
   const start = useMemo(() => data && mostConnected(data.cards, data.relationships), [data]);
 
   const ready = data !== undefined && (cardId === null || asked !== undefined);
@@ -244,7 +285,16 @@ export const RelationshipMap = () => {
   const content = () => {
     if (!ready) return null;
     if (subject) {
-      return <Person bookId={bookId} subject={subject} cards={cards} rows={data.relationships} />;
+      return (
+        <Person
+          bookId={bookId}
+          subject={subject}
+          cards={cards}
+          people={people}
+          rows={data.relationships}
+          linkTo={linkTo}
+        />
+      );
     }
     if (cardId !== null) {
       return (
@@ -272,10 +322,10 @@ export const RelationshipMap = () => {
     );
   };
 
-  const list = data && data.cards.length > 0 && (
+  const list = people.length > 0 && (
     <>
       <h2 className={`t-heading ${styles.listTitle}`}>People and groups</h2>
-      {data.cards.map((card) => (
+      {people.map((card) => (
         <PersonItem key={card.id} card={card} current={card.id === subject?.id} to={linkTo(card.id)} />
       ))}
     </>

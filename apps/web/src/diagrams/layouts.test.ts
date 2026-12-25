@@ -1,7 +1,7 @@
 import type { FamilyTreeDiagram, PlacesDiagram } from '@epigraph/shared';
 import { describe, expect, it } from 'vitest';
 import { layoutFamily } from './family-layout';
-import { connect, overlaps, textSize } from './geometry';
+import { connect, crossing, overlaps, textSize } from './geometry';
 import { layoutPlaces } from './places-layout';
 
 const person = (id: string, label = id) => ({ id, label, cardId: null, note: null });
@@ -97,16 +97,33 @@ describe('layoutFamily', () => {
     expect(lines.flat().every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))).toBe(true);
   });
 
-  it('names siblings only when no shared parent is drawn', () => {
+  it('writes only what the lines do not say', () => {
     const people = ['a', 'b', 'c'].map((id) => person(id));
-    const alone = layoutFamily(people, [link('sibling', 'a', 'b', 'brothers')]);
-    expect(alone.labels.map(({ text }) => text)).toEqual(['Brothers']);
-    const shared = layoutFamily(people, [
-      link('sibling', 'a', 'b'),
-      link('parent', 'c', 'a'),
-      link('parent', 'c', 'b'),
+    const words = (...links: Link[]) => layoutFamily(people, links).labels.map(({ text }) => text);
+    expect(
+      words(link('sibling', 'a', 'b', 'older brother of'), link('spouse', 'b', 'c', 'widow of')),
+    ).toEqual([]);
+    expect(words(link('sibling', 'a', 'b', 'half brother of'))).toEqual(['Half brother']);
+    expect(words(link('parent', 'a', 'b', 'mother'), link('parent', 'a', 'c', 'foster mother of'))).toEqual([
+      'Foster mother',
     ]);
-    expect(shared.labels).toEqual([]);
+  });
+
+  it('never prints a word over a name, a line or another word', () => {
+    const people = ['a', 'b', 'c', 'd', 'e'].map((id) => person(id));
+    const { labels, boxes, lines } = layoutFamily(people, [
+      link('sibling', 'a', 'b', 'sworn brother of'),
+      link('sibling', 'a', 'c', 'adopted brother of'),
+      link('sibling', 'b', 'c', 'half brother of'),
+      link('parent', 'a', 'd', 'foster father of'),
+      link('parent', 'a', 'e', 'foster father of'),
+    ]);
+    expect(labels.length).toBeGreaterThan(0);
+    labels.forEach(({ box }, index) => {
+      const others = [...boxes.values(), ...labels.slice(index + 1).map((other) => other.box)];
+      expect(others.some((other) => overlaps(box, other))).toBe(false);
+      expect(lines.some(([a, b]) => crossing(a, b, box))).toBe(false);
+    });
   });
 });
 

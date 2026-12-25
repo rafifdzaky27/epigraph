@@ -1,4 +1,5 @@
 import type { Diagram } from '@epigraph/shared';
+import { bareRole } from './roles';
 
 const FAMILY = { parent: 'is a parent of', sibling: 'is a sibling of', spouse: 'is the partner of' } as const;
 
@@ -11,7 +12,7 @@ export const diagramFacts = (diagram: Diagram): string[] => {
       const names = new Map(diagram.people.map(({ id, label }) => [id, label]));
       return diagram.links.map(({ kind, from, to, label }) => {
         const fact = `${names.get(from)} ${FAMILY[kind]} ${names.get(to)}`;
-        return label ? `${fact} (${label})` : fact;
+        return label ? `${fact} (${bareRole(label)})` : fact;
       });
     }
     case 'places': {

@@ -1,4 +1,5 @@
 import { ApiError, type BookDraft, chapterLabel, furthestRead, type Id } from '@epigraph/shared';
+import { ArrowLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowLeft';
 import { ArrowRightIcon } from '@phosphor-icons/react/dist/csr/ArrowRight';
 import { BooksIcon } from '@phosphor-icons/react/dist/csr/Books';
 import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
@@ -22,15 +23,16 @@ import {
   SkeletonLines,
   StatusMessage,
   type StatusMessageProps,
-  useDraft,
   useLayout,
 } from '../../ui';
 import styles from './AddBook.module.css';
 import { BookRow } from './BookRow';
 import { ChapterCorrection, ChapterSummary } from './ChapterCheck';
-import { type Corrections, changes, corrected, type SeriesInput, seriesChoice } from './draft';
+import { changes, corrected, isEpub, seriesChoice } from './draft';
 import { Position } from './Position';
 import { firstChoice, type KnownSeries, SeriesStep } from './SeriesStep';
+import { WaitingBook } from './WaitingBook';
+import { type Choices, useChoices, useWaitingBook } from './waiting';
 
 const asApiError = (error: unknown): ApiError =>
   error instanceof ApiError ? error : new ApiError('internal');
@@ -48,6 +50,7 @@ const Upload = ({ onDraft }: { onDraft(draft: BookDraft): void }) => {
   const [file, setFile] = useState<File | null>(null);
   const [share, setShare] = useState<number | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
+  const [looksRight, setLooksRight] = useState(true);
 
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -62,7 +65,9 @@ const Upload = ({ onDraft }: { onDraft(draft: BookDraft): void }) => {
       if (!controller.signal.aborted) onDraft(draft);
     } catch (problem) {
       if (controller.signal.aborted) return;
-      setError(asApiError(problem));
+      const failure = asApiError(problem);
+      if (failure.code === 'epub_invalid') setLooksRight(await isEpub(chosen).catch(() => true));
+      setError(failure);
     }
     setShare(null);
   };
@@ -122,7 +127,11 @@ const Upload = ({ onDraft }: { onDraft(draft: BookDraft): void }) => {
         primary: another,
       };
     } else if (error.code === 'epub_invalid') {
-      message = { icon: FileXIcon, text: 'This file is damaged and cannot be read.', primary: another };
+      message = {
+        icon: FileXIcon,
+        text: looksRight ? 'This file is damaged and cannot be read.' : 'This is not an EPUB file.',
+        primary: another,
+      };
     } else if (error.code === 'book_exists') {
       const bookId = error.details.bookId;
       message = {
@@ -175,6 +184,7 @@ const Upload = ({ onDraft }: { onDraft(draft: BookDraft): void }) => {
       }}
     >
       {picker}
+      <WaitingBook />
       <p className="t-reading">Choose an EPUB file. Epigraph finds its chapters and pictures.</p>
       <div className={styles.buttons}>
         <Button variant="main" icon={FilePlusIcon} disabled={connection.state !== 'online'} onClick={choose}>
@@ -186,25 +196,22 @@ const Upload = ({ onDraft }: { onDraft(draft: BookDraft): void }) => {
   );
 };
 
-interface Choices {
-  step: 'check' | 'correct' | 'series' | 'position';
-  corrections: Corrections;
-  series: SeriesInput | null;
-  ticked: Id[];
-}
-
 const NOTHING_CHOSEN: Choices = { step: 'check', corrections: {}, series: null, ticked: [] };
 
-/** They wait on the device, because the reader looks up the chapter in another app and the page may end. */
-const useChoices = (draftId: Id) => useDraft<Choices>(`book.${draftId}`);
+/** Where Back leads. Before the check of the chapters comes the choice of another file. */
+const STEP_BEFORE: Record<Choices['step'], Choices['step'] | null> = {
+  check: null,
+  correct: 'check',
+  series: 'check',
+  position: 'series',
+};
 
 /** Steps 2 to 4, for one uploaded book that is not in the library yet. */
-const Draft = ({ initial }: { initial: BookDraft }) => {
+const Draft = ({ initial, onLeave }: { initial: BookDraft; onLeave(): void }) => {
   // Kept from the first render, so that effects do not run again for a new object with the same calls.
   const [books] = useState(useBookImport());
   const reveal = useRevealTitle();
   const navigate = useNavigate();
-  const phone = useLayout() === 'phone';
   /** Without ticks: only the titles the reader asked for. */
   const [base, setBase] = useState(initial);
   const [titled, setTitled] = useState(initial);
@@ -216,6 +223,10 @@ const Draft = ({ initial }: { initial: BookDraft }) => {
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const request = useRef(0);
+  const waiting = useWaitingBook();
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each upload, not after it was saved.
+  useEffect(() => waiting.save({ id: initial.id, title: initial.title }), [initial.id]);
 
   useEffect(() => {
     let current = true;
@@ -285,6 +296,7 @@ const Draft = ({ initial }: { initial: BookDraft }) => {
         readChapterIds: read.map((chapter) => chapter.id),
       });
       choices.clear();
+      waiting.clear();
       navigate(paths.bookHome(initial.id), { replace: true });
     } catch (error) {
       const { code, message } = asApiError(error);
@@ -305,13 +317,20 @@ const Draft = ({ initial }: { initial: BookDraft }) => {
       </Button>
     </div>
   );
+  const back = () => {
+    const before = STEP_BEFORE[step];
+    setProblem(null);
+    if (before) choose({ step: before });
+    else onLeave();
+  };
   const notice = problem && <StatusMessage icon={WarningCircleIcon}>{problem}</StatusMessage>;
 
   return (
     <AddBookPage
       step={step === 'series' ? 3 : step === 'position' ? 4 : 2}
-      // On larger windows the list is long beside the fold, so the answer stays in reach.
-      dock={step === 'position' && !phone ? save : undefined}
+      onBack={saving ? undefined : back}
+      // The list goes on far below the last ticked chapter, so the answer stays in reach.
+      dock={step === 'position' ? save : undefined}
     >
       {(step === 'check' || step === 'correct') && <BookRow book={initial} />}
       {step === 'check' && (
@@ -355,17 +374,18 @@ const Draft = ({ initial }: { initial: BookDraft }) => {
         />
       )}
       {notice}
-      {step === 'position' && phone && save}
     </AddBookPage>
   );
 };
 
 const AddBookPage = ({
   step,
+  onBack,
   dock,
   children,
 }: {
   step: number;
+  onBack?: (() => void) | undefined;
   dock?: React.ReactNode;
   children: React.ReactNode;
 }) => (
@@ -374,7 +394,14 @@ const AddBookPage = ({
     close={{ label: 'Close', to: paths.library() }}
     {...(dock !== undefined && { dock })}
   >
-    <ScreenTitle detail={`Step ${step} of 4`}>Add book</ScreenTitle>
+    <div className={styles.head}>
+      <ScreenTitle detail={`Step ${step} of 4`}>Add book</ScreenTitle>
+      {onBack && (
+        <Button variant="outline" icon={ArrowLeftIcon} onClick={onBack}>
+          Back
+        </Button>
+      )}
+    </div>
     <div className={styles.content}>{children}</div>
   </Page>
 );
@@ -387,6 +414,7 @@ export const AddBook = () => {
   const [failed, setFailed] = useState<ApiError | null>(null);
   const [attempt, setAttempt] = useState(0);
   const choices = useChoices(draftId ?? '');
+  const waiting = useWaitingBook();
   const loaded = draft && draft.id === draftId;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` loads the draft once more.
@@ -412,8 +440,11 @@ export const AddBook = () => {
   const gone = failed !== null && (failed.code === 'not_found' || failed.code === 'conflict');
   useEffect(() => {
     if (gone && choices.value) choices.clear();
-  }, [gone, choices]);
-  if (draft && loaded) return <Draft key={draft.id} initial={draft} />;
+    if (gone && waiting.value?.id === draftId) waiting.clear();
+  }, [gone, choices, waiting, draftId]);
+  if (draft && loaded) {
+    return <Draft key={draft.id} initial={draft} onLeave={() => setParams({}, { replace: true })} />;
+  }
 
   return (
     <AddBookPage step={draftId ? 2 : 1}>

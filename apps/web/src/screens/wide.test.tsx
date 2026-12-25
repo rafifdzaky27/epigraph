@@ -56,7 +56,7 @@ it('lists interludes under their own heading, not under the part before them', a
   const headings = within(list)
     .getAllByRole('heading')
     .map((heading) => heading.textContent);
-  expect(headings).toEqual(['The Flood', 'Interludes', 'The Long Ebb']);
+  expect(headings).toEqual(['The Long Ebb', 'Interludes', 'The Flood']);
 });
 
 it('offers a way out of a new note that was begun on another screen', async () => {
@@ -73,5 +73,5 @@ it('leaves the line about updated cards out while a search finds nothing', async
   expect(await screen.findByRole('button', { name: 'Mark as seen' })).toBeInTheDocument();
   await userEvent.type(screen.getByRole('searchbox'), 'qqq');
   expect(screen.queryByRole('button', { name: 'Mark as seen' })).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+  await userEvent.clear(screen.getByRole('searchbox'));
 });

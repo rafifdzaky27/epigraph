@@ -10,12 +10,10 @@ interface RecapListProps {
   chapters: readonly Chapter[];
 }
 
-/** The list column: the next chapter to read, then everything before it, newest first and by part. */
+/** The list column: everything up to the next chapter to read, by part and in the same order as Chapters. */
 export const RecapList = ({ bookId, chapterId, chapters }: RecapListProps) => {
   const next = nextToRead(chapters);
-  const shown = inReadingOrder(chapters)
-    .filter((chapter) => !next || chapter.ord <= next.ord)
-    .reverse();
+  const shown = inReadingOrder(chapters).filter((chapter) => !next || chapter.ord <= next.ord);
   // The same groups as in Chapters. Interludes inside a part interrupt it here, because the order counts.
   const groupOf = new Map(
     groupChapters(chapters).flatMap((group) => group.chapters.map((chapter) => [chapter.id, group] as const)),

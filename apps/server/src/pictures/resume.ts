@@ -6,6 +6,7 @@ import { cardJobKey, mainCardsFirst } from './card-wishes';
 import { removeMistaken } from './jobs';
 import { removeOrnaments } from './ornaments';
 import { paletteOfCopy } from './prepare';
+import { spreadPictures } from './recap-pictures';
 
 /** Gives every picture without colours new ones, and passes them on to the books that show it. */
 const fillPalettes = async ({ db, files }: Services): Promise<void> => {
@@ -89,6 +90,12 @@ const judgeAgain = ({ db, jobs }: { db: Db; jobs: Services['jobs'] }): void => {
   });
 };
 
+/** Recaps of earlier versions repeat pictures, and most were made before the main characters had one. */
+const spreadAgain = (db: Db): void => {
+  const owners = db.prepare<[], Id>('SELECT DISTINCT owner_id FROM recaps').pluck().all();
+  for (const ownerId of owners) spreadPictures(db, ownerId);
+};
+
 /** Picture work that an update or an earlier stop left open. Call it once at the start, before the queue. */
 export const resumePictureWork = async (services: Services): Promise<void> => {
   removeOrnaments(services.db);
@@ -96,5 +103,6 @@ export const resumePictureWork = async (services: Services): Promise<void> => {
   searchAgain(services);
   releaseWaiting(services.db);
   judgeAgain(services);
+  spreadAgain(services.db);
   mainCardsFirst(services.db);
 };

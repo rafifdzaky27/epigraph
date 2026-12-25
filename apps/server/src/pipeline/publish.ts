@@ -27,6 +27,7 @@ import { type KnownRefs, lookUp } from './context';
 import { areTicked, createEvidence, readScope } from './evidence';
 import { diagramTexts } from './items';
 import { createNameSources, type KnownName } from './names';
+import { planReview } from './review-plan';
 import { clip } from './text';
 import type { PictureWish } from './wishes';
 
@@ -58,6 +59,7 @@ const MAX_SUMMARY = 600;
 export const publishRecap = (services: Services, draft: RecapDraft): { recapId: Id } => {
   const { recapId, rev } = transact(services.db, () => store(services, draft));
   if (rev !== null) {
+    planReview(services, draft.ownerId, draft.bookId);
     services.events.publish(draft.ownerId, { type: 'sync', rev });
     services.jobs.wake();
   }

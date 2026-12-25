@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useCards, useChapters, useMysteries } from '../../data';
 import type { MysteryFilter } from '../../data/types';
 import { paths } from '../../routes';
-import { Button, EmptyState, ListItem, ListRow, QuietLine, RowList, StatusMessage, Tabs } from '../../ui';
+import { Button, EmptyState, Folded, ListItem, ListRow, QuietLine, RowList, Tabs } from '../../ui';
 import styles from './mysteries.module.css';
 import { ChapterRef, MysteryPicture, MysterySummary, useChapter } from './parts';
 import { acceptedAnswer, hasNewClue, proposedAnswer, summaryChapterId, summaryLine } from './summary';
@@ -95,20 +95,10 @@ const Solved = ({ mystery, to }: { mystery: Mystery; to: string }) => {
   );
 };
 
-const Review = ({ mystery, to }: { mystery: Mystery; to: string }) => {
-  const answer = proposedAnswer(mystery);
-  const source = answer?.sources.at(-1);
-  if (!answer) return null;
-  return (
-    <div className={styles.review}>
-      <h3 className="t-row">{mystery.question}</h3>
-      <p className={styles.soft}>Suggested answer</p>
-      <p className="t-reading">{answer.text}</p>
-      {source && <ChapterRef chapterId={source.chapterId} />}
-      <StatusMessage primary={{ label: 'Review', to }}>This may be solved. Review?</StatusMessage>
-    </div>
-  );
-};
+/** A question and the answer that was suggested for it. The mystery itself asks whether it is right. */
+const Review = ({ mystery, to }: { mystery: Mystery; to: string }) => (
+  <ListRow title={mystery.question} detail={proposedAnswer(mystery)?.text} to={to} />
+);
 
 /** Says that more may arrive, while a chapter of the book is being worked on. */
 const Working = ({ bookId }: { bookId: Id }) => {
@@ -145,16 +135,17 @@ export const MysteryList = ({ bookId }: { bookId: Id }) => {
         <h1 className="t-screen">Mysteries</h1>
         <Tabs label="Filter" size="row" options={VIEWS} value={view} onChange={setView} />
       </header>
-      {review.length > 0 && (
-        <section className={styles.needsReview}>
-          <h2 className="t-heading">These may be solved</h2>
-          {review.map((mystery) => (
-            <Review key={mystery.id} mystery={mystery} to={to(mystery)} />
-          ))}
-        </section>
-      )}
       <div className={styles.listBody}>
         <Working bookId={bookId} />
+        {review.length > 0 && (
+          <Folded id={`${bookId}:may-be-solved`} label={`${review.length} may be solved`}>
+            <RowList>
+              {review.map((mystery) => (
+                <Review key={mystery.id} mystery={mystery} to={to(mystery)} />
+              ))}
+            </RowList>
+          </Folded>
+        )}
         {mysteries?.length === 0 && <Empty bookId={bookId} view={view} />}
         {mysteries && mysteries.length > 0 && (
           <>

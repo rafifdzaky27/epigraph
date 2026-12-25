@@ -178,3 +178,50 @@ it('says when something the reader wrote was not saved, and is silent otherwise'
   expect(screen.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', paths.settings());
   vi.mocked(useRefusedTexts).mockReset();
 });
+
+it('names the chapter of each paragraph and links it to its recap', () => {
+  open();
+  const previously = within(
+    screen.getByRole('heading', { name: 'Previously on' }).closest('section') as HTMLElement,
+  );
+  const chapters = { 'Interlude 1': 7, 'Chapter 7': 8, 'Chapter 8': 9 };
+  for (const [name, ord] of Object.entries(chapters)) {
+    expect(previously.getByRole('link', { name })).toHaveAttribute(
+      'href',
+      paths.chapterRecap(fixtureIds.book, fixtureIds.chapter(ord)),
+    );
+  }
+});
+
+it('shows people first in Who is who, and none of them again under Updated cards', () => {
+  const rows = rowsAt(9);
+  const recap = [...rows.recap.values()].find(({ chapterId }) => chapterId === fixtureIds.chapter(9));
+  const cards = [...rows.card.values()];
+  const person = cards.find(({ kind }) => kind === 'character');
+  const thing = cards.find(({ kind }) => kind !== 'character');
+  if (!recap?.body || !person || !thing) throw new Error('The fixture lacks a person or a thing');
+  rows.recap.set(recap.id, { ...recap, body: { ...recap.body, cardIds: [thing.id, person.id] } });
+  fixtureStore.reset(rows);
+  open();
+  const linksOf = (title: RegExp) =>
+    within(screen.getByRole('heading', { name: title }).closest('section') as HTMLElement)
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('href'));
+  const here = [person, thing].map(({ id }) => paths.cardDetail(fixtureIds.book, id));
+  expect(linksOf(/^Who is who/).slice(0, 2)).toEqual(here);
+  const updated = linksOf(/^Updated cards/);
+  expect(updated).not.toHaveLength(0);
+  expect(updated.filter((address) => here.includes(address ?? ''))).toEqual([]);
+});
+
+it('says that a wrong address is no book', () => {
+  render(
+    <RouterProvider
+      router={createMemoryRouter([{ path: patterns.bookHome, element: <BookHome /> }], {
+        initialEntries: ['/books/nope'],
+      })}
+    />,
+  );
+  expect(screen.getByText('This book does not exist.')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Open library' })).toHaveAttribute('href', paths.library());
+});

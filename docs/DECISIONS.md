@@ -14,6 +14,7 @@ These win over the design specification and the research notes when they disagre
 | Font                           | Hanken Grotesk only, self-hosted from `@fontsource-variable/hanken-grotesk`                                                                                                                                   |
 | Colours                        | Only through `--color-*` tokens. Palettes: default and cover, set on `<html>` from the book record. Dark only                                                                                                 |
 | Background                     | The server makes one tiny blurred picture per book, at most 4 KB, stored in the book row. No shader and no live blur of a large area. `backdrop-filter` only on the glass elements named in the specification |
+| Bottom bar | Almost solid, in the glass colour of the book, and the page ends in its own colour behind it. Letters of the page never mix with the labels |
 | Containers                     | Content is not wrapped in cards                                                                                                                                                                               |
 | Skipped chapter                | Shows `Chapter {n}` only, because its title is unread                                                                                                                                                         |
 | Scope line on Ask              | Without gaps: `Answers use {first} to {last}`. With gaps: `Answers use the {n} chapters you have ticked`                                                                                                      |
@@ -68,6 +69,8 @@ These win over the design specification and the research notes when they disagre
 | Topic | Decision |
 | --- | --- |
 | Pictures in a recap | Every recap looks for up to three. First what the AI asked for, then illustrations that the book has in the chapter, then cards that the recap names, the ones shown least often first |
+| The same picture again | Only after at least six other recaps, and never while the card has one that no recap shows. At each start and whenever the pictures of a card change, the stored ones are spread again without AI, so that recaps get a main character of their chapter. What the reader changed stays |
+| Caption of a picture | The name of the card as the recap writes it. Only a picture that was searched for the words of the recap keeps those words |
 | First picture of a card | Every card except a term gets one: safe fan art, or else one drawn from the facts of the card. Each is a job of the kind `recap_pictures` whose target is the card |
 | Fan art before drawing | A card is searched with three sets of words, one after the other. It is drawn only when none of them finds safe fan art. A refused search waits and never leads to a drawing |
 | Order | Characters first, and those with the most facts before the others. For a card with 10 facts or more up to 48 results of each search are looked at, for others 16 |
@@ -83,3 +86,15 @@ These win over the design specification and the research notes when they disagre
 - Pictures of chapter and part titles inside an EPUB are ornaments. They are recognised by their repeated design and taken out.
 - Links to fan wikis are not shown under pictures, because those pages tell the whole story. The name of the source stays.
 - The first mention of every known card in a text is a link, also when the AI did not mark it.
+
+## Review of the whole book
+
+- A recap sees one chapter, so names, relationships and basic words of the world can stay incomplete. After three recaps, and again after eight new ones, one job (kind `recap` without a chapter) looks at all cards of the book together.
+- It adds what is missing: a summary that starts with who somebody is, a better main name, relationships, cards for words of the world, suggested answers. It merges mysteries that ask the same thing. Text, names and answers from the reader are never touched.
+- What it concludes depends on every chapter it was given, not only on the quoted one. Unticking a chapter therefore hides more than strictly needed, and never less.
+- Acknowledgments, endorsements and captions of maps are not chapters.
+
+## When the Claude limit is near or reached
+
+- From 80% of the session limit recaps and their pictures wait for the reset, so that questions keep some room. At the full limit questions wait as well.
+- Every place that shows waiting work says so and names the time. Work goes on by itself at the reset, and the notice disappears without news from the server.

@@ -136,9 +136,12 @@ export const StatusBanner = ({ connection, ai, settingsTo = paths.settings() }: 
   }
   if (connection.state === 'offline') {
     return (
-      <StatusMessage icon={WifiSlashIcon} primary={{ label: 'Try again', onClick: connection.retry }}>
-        No internet. Everything already saved stays readable.
-      </StatusMessage>
+      // One line, because it stands above every screen and the app goes on without a connection.
+      <div role="status">
+        <QuietLine icon={WifiSlashIcon} action={{ label: 'Try again', onClick: connection.retry }}>
+          No internet. Saved pages still work.
+        </QuietLine>
+      </div>
     );
   }
   switch (ai?.state) {

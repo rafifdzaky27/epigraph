@@ -16,22 +16,12 @@
   gap: 8px;
   padding: 0 0 14px 14px;
 }
-.needsReview {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-top: 22px;
-}
-.review,
 .solved {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
   overflow-wrap: anywhere;
-}
-.review > :last-child {
-  align-self: stretch;
 }
 .question {
   display: flex;
@@ -40,11 +30,8 @@
   font: 600 var(--text-row) / 1.3 var(--font-ui);
 }
 .lastClue {
-  display: -webkit-box;
-  overflow: hidden;
+  display: block;
   color: var(--color-text);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 .clueCount {
   display: block;
@@ -69,6 +56,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+}
+/* The page scrolls behind these buttons and would show through a faded one. */
+.docked button:disabled {
+  opacity: 1;
+  filter: brightness(0.55);
 }
 
 .field {
@@ -95,30 +87,4 @@
 .field optgroup {
   background: var(--color-page);
   color: var(--color-text);
-}
-
-.cardChoices legend {
-  margin-bottom: 8px;
-}
-.cardChoices > div {
-  max-height: 260px;
-  overflow-y: auto;
-}
-.cardChoices label {
-  display: flex;
-  align-items: center;
-  min-height: var(--tap);
-  gap: 12px;
-  cursor: pointer;
-}
-.cardChoices input {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  margin: 0 3px;
-  accent-color: var(--color-accent);
-}
-.cardChoices span {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }

@@ -1,5 +1,5 @@
 import { fixtureIds, tinyNovelRows } from '@epigraph/shared/fixtures/tiny-novel';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -128,4 +128,25 @@ it("keeps showing the reader's own question after a chapter is unticked", async 
   await act(() => vi.advanceTimersByTimeAsync(1500));
   setTicked(fixtureIds.chapter(read.length - 1), false);
   expect(screen.getByRole('heading', { name: 'My own words?' })).toBeInTheDocument();
+});
+
+it('keeps offering the suggestions that were not asked yet', async () => {
+  const rows = rowsFrom(tinyNovelRows({ read }));
+  const latest = [...rows.recap.values()].find(
+    (row) => row.chapterId === fixtureIds.chapter(read.length - 1),
+  );
+  if (!latest?.body) throw new Error('The fixture has no recap there');
+  const suggestedQuestions = ['Who rows the boat?', 'Where is the quay?'];
+  rows.recap.set(latest.id, { ...latest, body: { ...latest.body, suggestedQuestions } });
+  fixtureStore.reset(rows);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  open();
+  const suggestions = () =>
+    within(screen.getByRole('region', { name: 'Suggested questions' }))
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+  const before = suggestions();
+  await userEvent.click(screen.getByRole('button', { name: before[0] as string }));
+  await act(() => vi.advanceTimersByTimeAsync(1500));
+  expect(suggestions()).toEqual(before.slice(1));
 });

@@ -78,12 +78,12 @@
   opacity: var(--lit, 0);
 }
 
-/* The fade is only a drawing. Taps go through it to the page. */
+/* The page ends in its own colour behind the bar. The fade is only a drawing: taps go through it. */
 .bottom {
   position: fixed;
   z-index: 10;
   inset: auto 0 0;
-  padding: 56px 12px max(14px, var(--safe-bottom));
+  padding: 36px 12px max(14px, var(--safe-bottom));
   background: var(--fade-nav);
   pointer-events: none;
   transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
@@ -111,6 +111,15 @@
   pointer-events: auto;
   /* Sideways belongs to the lens. */
   touch-action: pan-y;
+}
+/* The page runs behind this bar all the time, so it is almost solid. Letters must never mix with its labels. */
+.bottomBar .body {
+  background: color-mix(in srgb, var(--color-glass-solid) 96%, transparent);
+  box-shadow:
+    inset 0 0 0 1px #ffffff1f,
+    0 6px 20px #00000040;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
 }
 .bottomBar .lens {
   top: var(--inset);

@@ -192,7 +192,11 @@ export const AppMenu = ({ bookId }: { bookId: Id | null }) => {
   items.push({
     icon: GearSixIcon,
     label: 'Settings',
-    detail: status?.kosync.lastSeenAt ? 'Readest connected' : 'Readest not connected',
+    detail: status?.kosync.lastSeenAt
+      ? 'Readest connected'
+      : status?.kosync.configured
+        ? 'Readest key made'
+        : 'Readest not connected',
     to: paths.settings(),
   });
   return <MenuButton items={items} />;

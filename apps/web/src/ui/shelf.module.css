@@ -45,6 +45,14 @@
   height: 100%;
   object-fit: cover;
 }
+/* Books differ in shape. The height is that of the row, and the width follows the picture. */
+.shelf .cover:not(.clothCover) {
+  width: auto;
+}
+.shelf .cover:not(.clothCover) > img {
+  width: auto;
+  max-width: 220px;
+}
 /* The fold beside the back of the book, and a little light from above. */
 .cover::after {
   position: absolute;

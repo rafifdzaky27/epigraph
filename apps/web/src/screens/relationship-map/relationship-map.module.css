@@ -8,6 +8,17 @@
   margin-bottom: -4px;
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+}
+
+.search {
+  padding-bottom: 16px;
+}
+
 .pane {
   position: relative;
   /* Clip instead of hidden: focus must not scroll the drawing, the pane moves it itself. */

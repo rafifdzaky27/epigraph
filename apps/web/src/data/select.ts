@@ -7,11 +7,13 @@ import {
   inReadingOrder,
   type Mystery,
   type Note,
+  type Relationship,
   readChapters,
   scopeLabel,
   suggestTicks,
 } from '@epigraph/shared';
 import { paths } from '../routes';
+import { searchCards } from './search';
 import type {
   AskView,
   CardFilter,
@@ -71,12 +73,15 @@ export const selectPreviously = (rows: DeviceRows, bookId: Id): PreviouslyItem[]
     .slice(-PREVIOUSLY_CHAPTERS);
 };
 
-export const selectCards = (rows: DeviceRows, bookId: Id, filter: CardFilter = {}): Card[] =>
-  [...rows.card.values()]
+/** By name. With a search the best matches come first. */
+export const selectCards = (rows: DeviceRows, bookId: Id, filter: CardFilter = {}): Card[] => {
+  const cards = [...rows.card.values()]
     .filter(inScope(rows, bookId))
-    .filter((card) => !filter.kind || card.kind === filter.kind)
-    .filter((card) => matches(filter.search, card.name, ...card.aliases))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .filter((card) => !filter.kind || card.kind === filter.kind);
+  return filter.search?.trim()
+    ? searchCards(cards, filter.search)
+    : cards.sort((a, b) => a.name.localeCompare(b.name));
+};
 
 export const selectUpdatedCards = (rows: DeviceRows, bookId: Id, limit: number): Card[] =>
   selectCards(rows, bookId)
@@ -89,10 +94,17 @@ const notesOf = (rows: DeviceRows, targetId: Id): Note[] =>
     .filter((note) => note.targetId === targetId)
     .sort((a, b) => newestFirst(a.updatedAt, b.updatedAt));
 
+/** Nobody is a parent and a sibling of the same person. The parent tie is stated, the other one was a guess. */
+export const withoutOverruled = (relationships: readonly Relationship[]): Relationship[] => {
+  const pair = ({ fromCardId, toCardId }: Relationship) => [fromCardId, toCardId].sort().join('|');
+  const parents = new Set(relationships.filter(({ type }) => type === 'parent').map(pair));
+  return relationships.filter((row) => row.type !== 'sibling' || !parents.has(pair(row)));
+};
+
 export const selectCard = (rows: DeviceRows, cardId: Id): CardView | null => {
   const card = rows.card.get(cardId);
   if (!card) return null;
-  const relationships = [...rows.relationship.values()].flatMap((relationship) => {
+  const relationships = withoutOverruled([...rows.relationship.values()]).flatMap((relationship) => {
     const direction = relationship.fromCardId === cardId ? ('from' as const) : ('to' as const);
     const otherId = direction === 'from' ? relationship.toCardId : relationship.fromCardId;
     if (direction === 'to' && relationship.toCardId !== cardId) return [];
@@ -106,7 +118,7 @@ export const selectCard = (rows: DeviceRows, cardId: Id): CardView | null => {
 export const selectRelationships = (rows: DeviceRows, bookId: Id) => {
   const cards = selectCards(rows, bookId);
   const known = new Set(cards.map((card) => card.id));
-  const relationships = [...rows.relationship.values()].filter(
+  const relationships = withoutOverruled([...rows.relationship.values()]).filter(
     (row) => known.has(row.fromCardId) && known.has(row.toCardId),
   );
   const linked = new Set(relationships.flatMap((row) => [row.fromCardId, row.toCardId]));

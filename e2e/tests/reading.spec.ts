@@ -145,7 +145,7 @@ test('a book from upload to recap, question, picture, note, untick and offline',
     await goTo(page, 'Chapters');
     await context.setOffline(true);
     await page.reload();
-    await expect(page.getByText('No internet. Everything already saved stays readable.')).toBeVisible();
+    await expect(page.getByText('No internet. Saved pages still work.')).toBeVisible();
     await tickOf(page, 'Chapter 8').click({ force: true });
     await page.getByRole('button', { name: /^Untick (only )?this chapter$/ }).click();
     await expect(tickOf(page, 'Chapter 8')).not.toBeChecked();

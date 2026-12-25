@@ -14,14 +14,14 @@ import styles from './chapter-recap.module.css';
 import { useWorkWaits } from './shared';
 
 /** `Try again` for a failed recap. It needs the server, so it can fail as well. */
-export const FailedRecap = ({ jobId, children }: { jobId: Id | null; children: string }) => {
+export const FailedRecap = ({ jobIds, children }: { jobIds: readonly Id[]; children: string }) => {
   const jobs = useJobs();
   const [state, setState] = useState<'idle' | 'sending' | 'failed'>('idle');
-  const retry = async (id: Id) => {
+  const retry = async () => {
     if (!jobs || state === 'sending') return;
     setState('sending');
     try {
-      await jobs.retry(id);
+      for (const id of jobIds) await jobs.retry(id);
       setState('idle');
     } catch {
       setState('failed');
@@ -31,7 +31,9 @@ export const FailedRecap = ({ jobId, children }: { jobId: Id | null; children: s
     <StatusMessage
       icon={WarningCircleIcon}
       primary={
-        jobId ? { label: 'Try again', icon: ArrowClockwiseIcon, onClick: () => void retry(jobId) } : undefined
+        jobIds.length > 0
+          ? { label: 'Try again', icon: ArrowClockwiseIcon, onClick: () => void retry() }
+          : undefined
       }
     >
       {state === 'failed' ? `${children} The server could not be reached.` : children}
@@ -62,7 +64,11 @@ export const RecapStatus = ({ bookId, view: { chapter, recap } }: { bookId: Id; 
     );
   }
   if (chapter.recapState === 'failed') {
-    return <FailedRecap jobId={chapter.recapJobId}>This recap could not be written.</FailedRecap>;
+    return (
+      <FailedRecap jobIds={chapter.recapJobId ? [chapter.recapJobId] : []}>
+        This recap could not be written.
+      </FailedRecap>
+    );
   }
   if (revealed) {
     return (
@@ -104,8 +110,8 @@ export const RecapStatus = ({ bookId, view: { chapter, recap } }: { bookId: Id; 
   }
   return (
     <div className={styles.writing}>
-      {waits ? (
-        <StatusMessage icon={ClockIcon}>This recap is waiting to be written.</StatusMessage>
+      {waits !== null ? (
+        <StatusMessage icon={ClockIcon}>{`This recap is waiting to be written.${waits}`}</StatusMessage>
       ) : (
         <StatusMessage icon={HourglassMediumIcon}>This recap is being written.</StatusMessage>
       )}

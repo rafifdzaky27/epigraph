@@ -53,60 +53,66 @@ const MainPoints = ({ bookId, recap, body }: { bookId: Id; recap: Recap; body: R
   );
   /** The last removed picture and the point it stood under, so that it can be put back. */
   const [removed, setRemoved] = useState<{ blockId: Id; pointId: Id } | null>(null);
+  const isShown = (block: Visual) =>
+    block.type === 'diagram' || pictures.some((item) => item.block.id === block.id && !item.image.blurOnly);
   return (
     <Section title="Main points" gap={15} space={22}>
-      {points.map((point, index) => (
-        <RecapPoint key={point.id}>
-          {point.text && (
-            <p>
-              <RichTextView value={texts[index] ?? point.text.body} bookId={bookId} />
-            </p>
-          )}
-          {point.visuals.map((block) => {
-            if (block.type === 'diagram') {
+      {points.map((point, index) => {
+        // Only pictures, and none of them can be shown: a dot without anything beside it says nothing.
+        if (!point.text && removed?.pointId !== point.id && !point.visuals.some(isShown)) return null;
+        return (
+          <RecapPoint key={point.id}>
+            {point.text && (
+              <p>
+                <RichTextView value={texts[index] ?? point.text.body} bookId={bookId} />
+              </p>
+            )}
+            {point.visuals.map((block) => {
+              if (block.type === 'diagram') {
+                return (
+                  <div key={block.id} className={styles.visual}>
+                    <DiagramView
+                      diagram={block.diagram}
+                      caption={block.caption}
+                      onOpenCard={(cardId) => navigate(paths.cardDetail(bookId, cardId))}
+                    />
+                  </div>
+                );
+              }
+              const picture = pictures.find((item) => item.block.id === block.id);
+              if (!picture || picture.image.blurOnly) return null;
               return (
                 <div key={block.id} className={styles.visual}>
-                  <DiagramView
-                    diagram={block.diagram}
-                    caption={block.caption}
-                    onOpenCard={(cardId) => navigate(paths.cardDetail(bookId, cardId))}
+                  <Picture
+                    picture={picture}
+                    bookId={bookId}
+                    recapId={recap.id}
+                    onRemove={() => {
+                      const payload = { recapId: recap.id, blockId: block.id };
+                      dispatch({ type: 'recap.remove_picture', payload });
+                      setRemoved({ blockId: block.id, pointId: point.id });
+                    }}
                   />
                 </div>
               );
-            }
-            const picture = pictures.find((item) => item.block.id === block.id);
-            if (!picture || picture.image.blurOnly) return null;
-            return (
-              <div key={block.id} className={styles.visual}>
-                <Picture
-                  picture={picture}
-                  bookId={bookId}
-                  recapId={recap.id}
-                  onRemove={() => {
-                    const payload = { recapId: recap.id, blockId: block.id };
-                    dispatch({ type: 'recap.remove_picture', payload });
-                    setRemoved({ blockId: block.id, pointId: point.id });
-                  }}
-                />
-              </div>
-            );
-          })}
-          {removed?.pointId === point.id && (
-            <QuietLine
-              action={{
-                label: 'Undo',
-                onClick: () => {
-                  const payload = { recapId: recap.id, blockId: removed.blockId };
-                  dispatch({ type: 'recap.restore_picture', payload });
-                  setRemoved(null);
-                },
-              }}
-            >
-              Picture removed.
-            </QuietLine>
-          )}
-        </RecapPoint>
-      ))}
+            })}
+            {removed?.pointId === point.id && (
+              <QuietLine
+                action={{
+                  label: 'Undo',
+                  onClick: () => {
+                    const payload = { recapId: recap.id, blockId: removed.blockId };
+                    dispatch({ type: 'recap.restore_picture', payload });
+                    setRemoved(null);
+                  },
+                }}
+              >
+                Picture removed.
+              </QuietLine>
+            )}
+          </RecapPoint>
+        );
+      })}
       <PictureLine recap={recap} hidden={pictures.filter(({ image }) => image.blurOnly)} />
     </Section>
   );

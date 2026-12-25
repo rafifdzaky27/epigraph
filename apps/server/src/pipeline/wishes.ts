@@ -11,6 +11,8 @@ export interface PictureWish extends Pick<AiPictureWish, 'subject' | 'caption' |
   cardId: Id | null;
   /** The chapters behind the caption and the search words, which can hold names that the recap does not. */
   deps: Id[];
+  /** The picture that a search with these words found. Its caption is that of the wish. */
+  found?: Id;
 }
 
 /** The wishes of one recap, in reading order. For the server only: never send them to a device. */

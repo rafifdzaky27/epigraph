@@ -289,7 +289,9 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
     looking = undefined;
     if (!handlers || stopping) return;
     clearTimeout(timer);
-    timer = setTimeout(wake, LOOK_AGAIN_MS);
+    // At the end of a limit at once, because the reader was told that time.
+    const left = (ai.continuesAt ?? Number.POSITIVE_INFINITY) - Date.now();
+    timer = setTimeout(wake, left > 0 ? Math.min(left + 100, LOOK_AGAIN_MS) : LOOK_AGAIN_MS);
     // The end of a job could not be written, for example because the disk was full.
     resume();
     for (const running of slots) {

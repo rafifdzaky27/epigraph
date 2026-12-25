@@ -1,11 +1,22 @@
-import { chapterHeading, type Id, NoteTarget } from '@epigraph/shared';
+import { type Card, chapterHeading, type Id, NoteTarget, normalizeText } from '@epigraph/shared';
 import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
 import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash';
 import { type FormEvent, useState } from 'react';
 import { useBook, useCards, useChapters, useMysteries } from '../../data';
+import { searchCards } from '../../data/search';
 import type { NoteView } from '../../data/types';
-import { Button, ConfirmSheet, DiscardButton, type Draft, ListRow, ScreenTitle, TextField } from '../../ui';
-import { SelectField } from '../mysteries/parts';
+import {
+  Button,
+  ConfirmSheet,
+  DiscardButton,
+  type Draft,
+  ListRow,
+  PickList,
+  type PickOption,
+  ScreenTitle,
+  TextField,
+} from '../../ui';
+import { sortCards } from '../cards/view';
 import type { NoteDraft, NoteLink } from './draft';
 import styles from './notes.module.css';
 
@@ -22,8 +33,12 @@ export const parseLink = (value: string | null): NoteLink | null => {
   return parsed.success && id ? { type: parsed.data, id } : null;
 };
 
+interface Target extends PickOption {
+  type: NoteTarget;
+}
+
 /** What a new note can be about. Only what the reader has reached is offered. */
-const TargetSelect = ({
+const TargetPicker = ({
   bookId,
   value,
   onChange,
@@ -33,38 +48,48 @@ const TargetSelect = ({
   onChange(link: NoteLink): void;
 }) => {
   const book = useBook(bookId);
-  const chapters = useChapters(bookId)?.filter((chapter) => chapter.read);
-  const cards = useCards(bookId);
-  const mysteries = useMysteries(bookId);
-  const groups = [
-    { label: 'Chapters', type: 'chapter', rows: chapters?.map((row) => [row.id, chapterHeading(row)]) },
-    { label: 'Cards', type: 'card', rows: cards?.map((row) => [row.id, row.name]) },
-    { label: 'Mysteries', type: 'mystery', rows: mysteries?.map((row) => [row.id, row.question]) },
-  ] as const;
+  const read = useChapters(bookId)?.filter((chapter) => chapter.read);
+  const allCards = useCards(bookId);
+  const allMysteries = useMysteries(bookId);
+  if (!book || !read || !allCards || !allMysteries) return null;
+
+  const whole: Target = { type: 'book', id: book.id, name: 'The book as a whole' };
+  const chapters = read.toReversed().map((chapter): Target => {
+    return { type: 'chapter', id: chapter.id, name: chapterHeading(chapter), detail: KIND_NAMES.chapter };
+  });
+  const cardTargets = (cards: readonly Card[]) =>
+    cards.map((card): Target => ({ type: 'card', id: card.id, name: card.name, detail: KIND_NAMES.card }));
+  const mysteries = allMysteries.map((mystery): Target => {
+    return { type: 'mystery', id: mystery.id, name: mystery.question, detail: KIND_NAMES.mystery };
+  });
+
+  const [latest, ...earlier] = chapters;
+  const likely = [
+    whole,
+    ...(latest ? [latest] : []),
+    ...cardTargets(sortCards(allCards, 'main')),
+    ...earlier,
+    ...mysteries,
+  ];
+  const find = (search: string): Target[] => {
+    const words = normalizeText(search).split(' ').filter(Boolean);
+    if (words.length === 0) return likely;
+    const fits = ({ name }: Target) => words.every((word) => normalizeText(name).includes(word));
+    const cards = cardTargets(searchCards(allCards, search));
+    return [...[whole, ...chapters].filter(fits), ...cards, ...mysteries.filter(fits)];
+  };
   return (
-    <SelectField
+    <PickList
       label="Linked to"
-      value={`${value.type}:${value.id}`}
-      onChange={(next) => {
-        const link = parseLink(next);
-        if (link) onChange(link);
+      placeholder="Search"
+      find={find}
+      chosen={likely.filter(({ type, id }) => type === value.type && id === value.id)}
+      onChange={([option]) => {
+        const target = likely.find(({ id }) => id === option?.id);
+        if (target) onChange({ type: target.type, id: target.id });
       }}
-    >
-      {book && <option value={`book:${book.id}`}>The book as a whole</option>}
-      {groups.map(
-        ({ label, type, rows }) =>
-          rows &&
-          rows.length > 0 && (
-            <optgroup key={type} label={label}>
-              {rows.map(([id, name]) => (
-                <option key={id} value={`${type}:${id}`}>
-                  {name}
-                </option>
-              ))}
-            </optgroup>
-          ),
-      )}
-    </SelectField>
+      max={1}
+    />
   );
 };
 
@@ -131,7 +156,7 @@ export const NoteEditor = ({
             )}
           </div>
         ) : (
-          <TargetSelect bookId={bookId} value={link} onChange={(next) => change({ text, link: next })} />
+          <TargetPicker bookId={bookId} value={link} onChange={(next) => change({ text, link: next })} />
         )}
         <Button variant="main" type="submit" icon={CheckIcon} disabled={!text.trim()}>
           Save

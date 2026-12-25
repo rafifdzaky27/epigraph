@@ -393,6 +393,12 @@ const withInterludes = (sections: Described[]): Described[] => {
   });
 };
 
+/** "ACKNOWLEDGMENTS" as an ordinary first line, in books without real headings. */
+const opensAsMatter = ({ blocks }: Section): boolean => {
+  const first = blocks.find((block) => block.text.trim() !== '');
+  return first !== undefined && blocks.length > 1 && classifyLabel(first.text)?.type === 'matter';
+};
+
 const describe = (section: Section): Described => {
   const { mark } = section;
   const headings = takeHeadings(section);
@@ -406,6 +412,7 @@ const describe = (section: Section): Described => {
   if (matterLabel?.type === 'matter') matter = matterLabel.legal ? 'legal' : 'other';
   else if (!label && hasAny(section.types, LEGAL_TYPES)) matter = 'legal';
   else if (!label && hasAny(section.types, MATTER_TYPES)) matter = 'other';
+  else if (!label && headings.length === 0 && opensAsMatter(section)) matter = 'other';
 
   const headed = found.find((entry) => entry.label?.type === 'story')?.label;
   const source = label?.type === 'story' ? label : matter ? undefined : headed;
@@ -450,6 +457,9 @@ const describe = (section: Section): Described => {
   };
 };
 
+/** Fewer words than this between two chapters are the caption of a map or a drawing. */
+const A_CAPTION = 40;
+
 /** Which sections become rows, and which of those count as read material. */
 const select = (sections: Described[], hasChapters: boolean): (boolean | null)[] => {
   const unnamed = (s: Described) => !s.story && !s.matter && !s.divider && s.words > 0;
@@ -472,7 +482,8 @@ const select = (sections: Described[], hasChapters: boolean): (boolean | null)[]
       if (s.matter === 'legal' && s.words < 1500) return null;
     } else {
       const substantial = hasChapters ? i < first && s.words >= 300 : s.words >= 150;
-      included = nothing || substantial || (i > first && i < last);
+      const between = i > first && i < last && !(hasChapters && s.words < A_CAPTION);
+      included = nothing || substantial || between;
     }
     begun ||= included;
     // Short pages before the story only push the chapters down the list.

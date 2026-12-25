@@ -16,23 +16,14 @@ export const Mysteries = () => {
   const gone = (useLocation().state as { gone?: string } | null)?.gone;
   const first = useMysteries(bookId, { view })?.find((mystery) => mystery.id !== gone);
 
+  if (adding) return <AddMystery bookId={bookId} />;
   // Beside the list there is always an open mystery, and the address names it.
-  if (wide && !adding && first) {
+  if (wide && first) {
     return <Navigate replace to={`${paths.mysteryDetail(bookId, first.id)}${query}`} />;
   }
   return (
-    <MysteryPage
-      bookId={bookId}
-      title={adding ? 'New mystery' : 'Mysteries'}
-      back={adding ? { label: 'Mysteries', to: `${paths.mysteries(bookId)}${query}` } : undefined}
-    >
-      {adding ? (
-        <AddMystery bookId={bookId} />
-      ) : wide ? (
-        <EmptyDetail bookId={bookId} />
-      ) : (
-        <MysteryList bookId={bookId} />
-      )}
+    <MysteryPage bookId={bookId} title="Mysteries">
+      {wide ? <EmptyDetail bookId={bookId} /> : <MysteryList bookId={bookId} />}
     </MysteryPage>
   );
 };

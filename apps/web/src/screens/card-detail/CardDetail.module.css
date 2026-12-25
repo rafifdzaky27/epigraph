@@ -3,8 +3,26 @@
   display: contents;
 }
 .spacer {
-  /* The picture ends 406 px from the top, and the top bar stands on it. */
-  height: 356px;
+  /* The top bar, 50 px high, stands on the picture too. */
+  height: 160px;
+}
+/* A phone shows the answer to "Who is this?" on the first screen, so the picture gives it the room. */
+@media (max-width: 767.98px), (max-height: 499.98px) {
+  .hero {
+    --card-picture: calc(var(--safe-top) + 250px);
+  }
+  .hidden > :first-child {
+    min-height: 0;
+    padding-block: 24px 28px;
+  }
+}
+@media (max-width: 767.98px) and (min-height: 780px) {
+  .hero {
+    --card-picture: calc(var(--safe-top) + 330px);
+  }
+  .spacer {
+    height: 230px;
+  }
 }
 .hidden {
   display: flex;

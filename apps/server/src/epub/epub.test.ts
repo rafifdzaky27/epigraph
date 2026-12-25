@@ -551,6 +551,17 @@ describe('ordinary books with typed sections and long headings', () => {
     ]);
   });
 
+  it('leaves out acknowledgments without a heading and the captions of maps', async () => {
+    const pages = {
+      'k.xhtml': `<p>ACKNOWLEDGMENTS</p>${prose('kilo')}`,
+      'a.xhtml': `<h1>Chapter 1</h1>${prose('alpha')}`,
+      'm.xhtml': '<p>Map of the harbour, drawn by the harbour master.</p>',
+      'b.xhtml': `<h1>Chapter 2</h1>${prose('bravo')}`,
+    };
+    const story = (await sample({ pages })).chapters.filter((c) => c.included);
+    expect(story.map((c) => c.number)).toEqual([1, 2]);
+  });
+
   it('finds files whose names keep their escapes inside the archive', async () => {
     const pages = {
       'a%201.xhtml': `<h1>Chapter 1</h1>${prose('alpha')}`,

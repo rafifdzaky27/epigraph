@@ -100,3 +100,13 @@ export const ServerStatus = z.object({
   at: Timestamp,
 });
 export type ServerStatus = z.infer<typeof ServerStatus>;
+
+/** Recaps and what follows them wait from this share of the session limit, so that questions keep some room. */
+const SHARE_FOR_BACKGROUND = 0.8;
+
+/** When recaps continue that wait for the sake of questions, or null when they may run. */
+export const recapsWaitUntil = ({ windows }: Pick<AiStatus, 'windows'>): Timestamp | null => {
+  const session = windows.find(({ name }) => name === 'session');
+  if (!session?.resetsAt || session.used < SHARE_FOR_BACKGROUND) return null;
+  return Date.parse(session.resetsAt) > Date.now() ? session.resetsAt : null;
+};

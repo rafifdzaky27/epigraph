@@ -307,7 +307,7 @@ describe('job queue', () => {
 
   it('keeps the last part of the session limit for questions', async () => {
     const s = setup();
-    const reset = later(30 * MINUTE);
+    const reset = later(30 * MINUTE + 5_000);
     s.engine.now = {
       state: 'ok',
       resetsAt: null,
@@ -329,7 +329,8 @@ describe('job queue', () => {
     expect(s.queue.list(s.ownerId)).toMatchObject([{ state: 'paused', resumesAt: reset, error: null }]);
     expect(aiStatus(s.base)).toMatchObject({ state: 'ok', windows: [{ used: 0.85 }] });
     s.engine.now = { state: 'ok', resetsAt: null, windows: [] };
-    await pass(31 * MINUTE);
+    // Not up to a minute later: the reader was told this time.
+    await pass(30 * MINUTE + 6_000);
     expect(ran).toEqual(['recap', 'question', 'recap']);
     expect(aiStatus(s.base).windows).toEqual([]);
   });

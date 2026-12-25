@@ -18,11 +18,12 @@ import { JobError, type JobHandler, type JobRun } from '../jobs/index';
 import { areTicked } from '../pipeline/evidence';
 import { type PictureWish, pictureWishes } from '../pipeline/wishes';
 import type { Services } from '../services';
-import { cardJobKey, cardsWithoutPicture, cardWishes, leastShown, mainCardsFirst } from './card-wishes';
+import { cardJobKey, cardsWithoutPicture, cardWishes, mainCardsFirst } from './card-wishes';
 import { checkPictures, USABLE_FIT } from './check';
 import { drawCard } from './generate';
 import { removeOrnaments } from './ornaments';
 import { distance } from './prepare';
+import { ENOUGH, MAIN_FACTS, nameIn, pointsOf, recapsOf, spreadPictures } from './recap-pictures';
 import { beginRequest, finishRequest, isRepeated } from './requests';
 import { type FoundPicture, findFanArt, SAME_PICTURE, storeFanArt } from './search';
 import { addToCard, storeImage, storePrepared } from './store';
@@ -32,8 +33,6 @@ const SEARCH_LIMIT = 16;
 const WISH_LIMIT = 6;
 /** As many as one call of the AI checks. */
 const CARD_BATCH = 8;
-/** Pictures that a recap gets when enough can be found. */
-const ENOUGH = 2;
 /** Each card without a stored picture costs a search and a check by the AI. */
 const MAX_CARD_TRIES = 4;
 /** More pictures of one card, so that not every recap shows the same. */
@@ -74,8 +73,8 @@ interface RecapRow {
   chapterId: Id;
 }
 
-/** A picture of the card, or a fitting one of the book that this chapter unlocked. */
-const storedPicture = async (
+/** An illustration of this chapter that shows what the recap wishes. */
+const bookPicture = async (
   services: Services,
   run: JobRun,
   recap: RecapRow,
@@ -83,17 +82,10 @@ const storedPicture = async (
   used: ReadonlySet<Id>,
 ): Promise<Id | null> => {
   const { db, files } = services;
-  const show = (id: Id) => {
-    const image = visibleRow(db, run.ownerId, 'image', id)?.data;
-    return image && !image.blurOnly && !used.has(id) ? image : null;
-  };
-  const card = wish.cardId ? visibleRow(db, run.ownerId, 'card', wish.cardId)?.data : null;
-  const ofCard = card && leastShown(db, run.ownerId, card, (id) => show(id) !== null);
-  if (ofCard) return ofCard;
-
   const ofChapter = (visibleIds(db, run.ownerId, recap.bookId).image ?? [])
-    .flatMap((id) => show(id) ?? [])
+    .flatMap((id) => visibleRow(db, run.ownerId, 'image', id)?.data ?? [])
     .filter((image) => image.origin === 'book' && image.chapterId === recap.chapterId)
+    .filter((image) => !image.blurOnly && !used.has(image.id))
     .slice(0, WISH_LIMIT);
   if (ofChapter.length === 0) return null;
   const path = db.prepare<[Id | null], string>('SELECT sha256 FROM files WHERE id = ?').pluck();
@@ -107,6 +99,32 @@ const storedPicture = async (
   const verdicts = await checkPictures(services, run.ownerId, subject, pictures, { signal: run.signal });
   return ofChapter.find((_, index) => verdicts[index]?.verdict === 'safe')?.id ?? null;
 };
+
+/** The best stored picture of a card that this recap names, with that name. */
+const portraitFor = (db: Db, ownerId: Id, recap: RecapRow, cardId: Id | null, used: ReadonlySet<Id>) => {
+  const all = recapsOf(db, ownerId, recap.bookId);
+  const here = all.recaps.find(({ id }) => id === recap.id);
+  const card = cardId && all.cardOf(cardId);
+  const caption = here && card && nameIn(card, pointsOf(here.body));
+  const picture = caption ? all.pick(card, here) : null;
+  return caption && picture && !used.has(picture.imageId) ? { ...picture, caption } : null;
+};
+
+/** False when a recap nearby shows the picture already. */
+const isFreeFor = (db: Db, ownerId: Id, recap: RecapRow, imageId: Id): boolean => {
+  const all = recapsOf(db, ownerId, recap.bookId);
+  const here = all.recaps.find(({ id }) => id === recap.id);
+  return here !== undefined && all.placesOf(imageId).every((place) => all.isFar(here, place));
+};
+
+/** What stands for a wish. A picture that was searched for it keeps the caption of the wish. */
+interface Found {
+  imageId: Id | null;
+  /** Pictures that may be spoilers. */
+  left: number;
+  caption?: string;
+  isSearched?: boolean;
+}
 
 interface Given {
   imageId: Id;
@@ -183,7 +201,7 @@ const fanArtFor = async (
   run: JobRun,
   recap: RecapRow,
   wish: PictureWish,
-): Promise<{ imageId: Id | null; left: number }> => {
+): Promise<Found> => {
   const { db, config } = services;
   if (!config.pictures.searxngUrl) return { imageId: null, left: 0 };
   const subject = wishSubject(db, run.ownerId, recap, wish);
@@ -200,10 +218,12 @@ const fanArtFor = async (
     const imageId = await storeFanArt(services, run.ownerId, recap.bookId, item);
     stored.push({ imageId, fit: item.fit });
   }
-  const imageId = stored[0]?.imageId;
-  if (!imageId) return { imageId: null, left: found.filter((item) => item.verdict === 'doubtful').length };
+  if (stored.length === 0) {
+    return { imageId: null, left: found.filter((item) => item.verdict === 'doubtful').length };
+  }
   if (cardId) giveToCard(db, run.ownerId, cardId, stored);
-  return { imageId, left: 0 };
+  const free = stored.find(({ imageId }) => isFreeFor(db, run.ownerId, recap, imageId));
+  return { imageId: free?.imageId ?? null, left: 0, isSearched: true };
 };
 
 const BLOCKED_MS = 30 * 60_000;
@@ -212,7 +232,6 @@ const BLOCKED_MS = 30 * 60_000;
 const waitForDrawing = new Set<Id>();
 
 /** What the book says most about has the most fan art, and much of that shows later books. So look further. */
-const MAIN_FACTS = 10;
 const LOOK_AT = { main: 48, other: 16 };
 /** For the main characters the search goes on until a picture is good, for the others until it is usable. */
 const GOOD_FIT = 4;
@@ -269,7 +288,7 @@ const fanArtGivenTo = (db: Db, cardId: Id): Kept[] =>
     )
     .all({ cardId });
 
-/** Takes pictures from a card and shows the best of the others. Recaps that showed them under its name change too. */
+/** Takes pictures from a card and shows the best of the others, also in the recaps. */
 const takeFromCard = (db: Db, ownerId: Id, cardId: Id, imageIds: readonly Id[]): number =>
   transact(db, () => {
     const rev = nextRev(db, ownerId);
@@ -287,22 +306,7 @@ const takeFromCard = (db: Db, ownerId: Id, cardId: Id, imageIds: readonly Id[]):
          WHEN hero_image_id IN (SELECT value FROM json_each(:gone)) THEN :best ELSE hero_image_id END
        WHERE id = :cardId AND owner_id = :ownerId`,
     ).run({ rev, gone: JSON.stringify(imageIds), best: best ?? null, cardId, ownerId });
-    const recaps = db
-      .prepare<[Id, string], { id: Id; body: string }>(
-        `SELECT x.id, x.body FROM recaps x WHERE x.owner_id = ? AND EXISTS (
-           SELECT 1 FROM json_each(x.body, '$.blocks') b
-           WHERE json_extract(b.value, '$.imageId') IN (SELECT value FROM json_each(?)))`,
-      )
-      .all(ownerId, JSON.stringify(imageIds));
-    const save = db.prepare('UPDATE recaps SET body = ?, rev = ? WHERE id = ?');
-    for (const recap of recaps) {
-      const body = JSON.parse(recap.body) as RecapBody;
-      const blocks = body.blocks.filter(
-        (block) => !(block.type === 'picture' && block.cardId === cardId && imageIds.includes(block.imageId)),
-      );
-      if (blocks.length < body.blocks.length) save.run(JSON.stringify({ ...body, blocks }), rev, recap.id);
-    }
-    return rev;
+    return spreadPictures(db, ownerId) ?? rev;
   });
 
 /** Takes away stored fan art that names another character in its own description. Needs no AI. */
@@ -369,7 +373,8 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
     stored.push({ imageId: await storeFanArt(services, run.ownerId, subject.bookId, item), fit: item.fit });
   }
   if (stored.length > 0) {
-    events.publish(run.ownerId, { type: 'sync', rev: giveToCard(db, run.ownerId, cardId, stored) });
+    const rev = giveToCard(db, run.ownerId, cardId, stored);
+    events.publish(run.ownerId, { type: 'sync', rev: spreadPictures(db, run.ownerId) ?? rev });
   }
   const poor = kept.filter(({ fit }) => (fit ?? 0) < USABLE_FIT).map(({ imageId }) => imageId);
   if (poor.length > 0) {
@@ -395,7 +400,7 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
   };
   const imageId = await storePrepared(services, run.ownerId, image, drawn.picture);
   const rev = giveToCard(db, run.ownerId, cardId, [{ imageId, fit: null }]);
-  events.publish(run.ownerId, { type: 'sync', rev });
+  events.publish(run.ownerId, { type: 'sync', rev: spreadPictures(db, run.ownerId) ?? rev });
 };
 
 /** Ornaments above chapters are small, or come back in other chapters. */
@@ -428,6 +433,7 @@ const isWorthWaiting = (error: unknown, run: JobRun): boolean => {
 interface Placed {
   wish: PictureWish;
   imageId: Id;
+  caption: string;
 }
 
 const placePictures = (
@@ -453,11 +459,11 @@ const placePictures = (
       ...placed
         .filter(({ wish }) => wish.afterBlockId === block.id)
         .map(
-          ({ wish, imageId }): PictureBlock => ({
+          ({ wish, imageId, caption }): PictureBlock => ({
             type: 'picture',
             id: wish.blockId,
             imageId,
-            caption: wish.caption,
+            caption,
             cardId: wish.cardId,
           }),
         ),
@@ -501,14 +507,17 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
   /** False when the recap was hidden meanwhile. */
   const fill = async (
     wish: PictureWish,
-    find: (used: ReadonlySet<Id>) => Promise<{ imageId: Id | null; left: number }>,
+    find: (used: ReadonlySet<Id>) => Promise<Found>,
   ): Promise<{ left: number; ended: boolean } | null> => {
     run.signal.throwIfAborted();
     // Without this picture the recap is complete too.
     if (!areTicked(db, run.ownerId, wish.deps)) return { left: 0, ended: false };
     try {
       const found = await find(new Set(placed.map(({ imageId }) => imageId)));
-      if (found.imageId) placed.push({ wish, imageId: found.imageId });
+      if (found.imageId) {
+        placed.push({ wish, imageId: found.imageId, caption: found.caption ?? wish.caption });
+        if (found.isSearched) wish.found = found.imageId;
+      }
       return { left: found.left, ended: true };
     } catch (error) {
       if (error instanceof JobError && error.reason === 'cancelled' && !run.signal.aborted) {
@@ -523,8 +532,13 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
 
   for (const wish of wishes.filter(({ blockId }) => !inPlace.has(blockId))) {
     const result = await fill(wish, async (used) => {
-      const stored = await storedPicture(services, run, recap, wish, used);
-      return stored ? { imageId: stored, left: 0 } : fanArtFor(services, run, recap, wish);
+      const portrait = () => portraitFor(db, run.ownerId, recap, wish.cardId, used);
+      const known = portrait();
+      if (known?.times === 0) return { ...known, left: 0 };
+      const ofBook = await bookPicture(services, run, recap, wish, used);
+      if (ofBook) return { imageId: ofBook, left: 0, isSearched: true };
+      const searched = await fanArtFor(services, run, recap, wish);
+      return searched.imageId ? searched : { imageId: null, ...portrait(), left: searched.left };
     });
     if (!result) return;
     left += result.left;
@@ -547,7 +561,7 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
         search: '',
         deps: [],
       };
-      placed.push({ wish, imageId });
+      placed.push({ wish, imageId, caption: wish.caption });
     }
   }
 
@@ -555,16 +569,16 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
     let searches = 0;
     for (const wish of cardWishes(db, run.ownerId, body, wishes)) {
       if (pictures.length + placed.length >= ENOUGH || room() <= 0) break;
-      const card = wish.cardId ? visibleRow(db, run.ownerId, 'card', wish.cardId)?.data : null;
-      const isClear = (id: Id) =>
-        !isUsed(id) && visibleRow(db, run.ownerId, 'image', id)?.data.blurOnly === false;
-      const imageId = card ? leastShown(db, run.ownerId, card, isClear) : null;
-      if (!imageId) {
+      const used = new Set(placed.map(({ imageId }) => imageId));
+      const known = portraitFor(db, run.ownerId, recap, wish.cardId, used);
+      if (!known) {
         if (!services.config.pictures.searxngUrl || searches >= MAX_CARD_TRIES) continue;
         searches += 1;
       }
       const result = await fill(wish, async () =>
-        imageId ? { imageId, left: 0 } : fanArtFor(services, run, recap, wish),
+        known
+          ? { ...known, left: 0 }
+          : { ...(await fanArtFor(services, run, recap, wish)), isSearched: false },
       );
       if (!result) return;
       // Nobody asked for these, so the reader is not told about the ones that may be spoilers.
@@ -572,7 +586,9 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
     }
   }
   const rev = placePictures(db, run.ownerId, recap.id, placed, wishes, left);
-  if (rev !== null) events.publish(run.ownerId, { type: 'sync', rev });
+  if (rev !== null) {
+    events.publish(run.ownerId, { type: 'sync', rev: spreadPictures(db, run.ownerId) ?? rev });
+  }
   transact(db, () => {
     for (const cardId of cardsWithoutPicture(db, run.ownerId, body?.cardIds ?? [])) {
       jobs.enqueue(run.ownerId, {

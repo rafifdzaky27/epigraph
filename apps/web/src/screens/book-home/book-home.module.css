@@ -7,9 +7,12 @@
   flex-direction: column;
 }
 
-/* The position always stands 421 px below the top, so a long title grows upwards into the picture. */
+/*
+ * The position always stands at the same height, so a long title grows upwards into the picture. On a phone
+ * "Previously on" must begin on the first screen.
+ */
 .withHero .top {
-  min-height: calc(353px - var(--safe-top));
+  min-height: calc(250px - var(--safe-top));
 }
 .window {
   flex: 1;
@@ -21,6 +24,26 @@
 }
 .cover {
   align-self: center;
+}
+@media (max-width: 767px), (max-height: 499px) {
+  .withCover .top {
+    flex-direction: row;
+    align-items: center;
+    gap: 18px;
+    padding-top: 12px;
+  }
+  .withCover .cover {
+    flex: none;
+    max-width: 40%;
+  }
+  .withCover .cover img {
+    height: 138px;
+    margin: 0;
+  }
+  .withCover .names {
+    flex: 1;
+    min-width: 0;
+  }
 }
 .noPicture {
   padding: 44px 0 22px;
@@ -82,8 +105,16 @@
 .banner > * + * {
   border-top: 0;
 }
+.missing {
+  padding-top: 18px;
+}
 .arriving {
   padding-top: 36px;
+}
+
+/* The line with the chapter is 44 px high for the finger, and its text stands close to the paragraph. */
+.chapter > a {
+  margin: -8px 0 -4px;
 }
 
 /* Lifts the name onto the picture, 12 px above its lower edge. */

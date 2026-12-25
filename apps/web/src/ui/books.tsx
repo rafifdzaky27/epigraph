@@ -7,11 +7,13 @@ export interface CardTileProps {
   name: string;
   imageUrl?: string | undefined;
   updated?: boolean;
+  /** For example the other name that a search found. */
+  detail?: string | undefined;
   to: string;
 }
 
 /** A picture and a name. What the book says about them is one tap away. */
-export const CardTile = ({ name, imageUrl, updated, to }: CardTileProps) => (
+export const CardTile = ({ name, imageUrl, updated, detail, to }: CardTileProps) => (
   <Link to={to} className={styles.card}>
     <span className={styles.frame}>
       <Portrait name={name} imageUrl={imageUrl} />
@@ -23,6 +25,7 @@ export const CardTile = ({ name, imageUrl, updated, to }: CardTileProps) => (
           <span className="visually-hidden">Updated</span>
         </span>
       )}
+      {detail && <span className={styles.cardDetail}>{detail}</span>}
     </span>
   </Link>
 );

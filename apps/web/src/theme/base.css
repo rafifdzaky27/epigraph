@@ -18,12 +18,6 @@ html[data-keyboard] {
 /* The strip below the page already clears the home indicator, and continues the lower edge of the page. */
 html[data-strip="bottom"] {
   --safe-bottom: 0px;
-  --fade-nav: linear-gradient(
-    to bottom,
-    var(--color-page-0) 0%,
-    var(--color-page-90) 70%,
-    var(--color-page) 100%
-  );
   background: var(--color-page);
 }
 

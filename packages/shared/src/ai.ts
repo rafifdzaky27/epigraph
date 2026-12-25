@@ -191,6 +191,36 @@ export const AiRecap = z.object({
 });
 export type AiRecap = z.infer<typeof AiRecap>;
 
+/** A look at all cards together, after the recaps. It fills what a chapter alone does not show. */
+export const AiReview = z.object({
+  cards: z.array(
+    z.object({
+      ref: z.string().describe('Key of a known card'),
+      summary: z.string(),
+      name: z.string().nullable().describe('A better main name from its own names, or null'),
+    }),
+  ),
+  relationships: z.array(
+    AiRelationship.extend({ chapter: z.string().describe('Key of the quoted chapter') }),
+  ),
+  terms: z.array(z.string()).describe('At most 16 words of the invented world without a card'),
+  answers: z.array(AiProposedAnswer),
+  duplicates: z.array(z.object({ keep: z.string(), drop: z.string() })).describe('Keys of known mysteries'),
+});
+export type AiReview = z.infer<typeof AiReview>;
+
+export const AiTerms = z.object({
+  cards: z.array(
+    z.object({
+      name: z.string(),
+      kind: CardKind,
+      summary: z.string(),
+      facts: z.array(AiQuote.extend({ text: z.string(), visual: z.boolean() })),
+    }),
+  ),
+});
+export type AiTerms = z.infer<typeof AiTerms>;
+
 export const AUDIT_VERDICTS = ['ok', 'hint', 'leak', 'unsupported'] as const;
 
 /**
@@ -263,6 +293,8 @@ export const AI_SCHEMAS = {
   answer: AiAnswer,
   picture_check: AiPictureCheck,
   visual_facts: AiVisualFacts,
+  review: AiReview,
+  terms: AiTerms,
 } as const;
 
 export type AiTask = keyof typeof AI_SCHEMAS;

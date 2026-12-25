@@ -67,7 +67,7 @@ export const PictureViewer = ({
 
   const percent = (value: number) => `${value * 100}%`;
   return (
-    <Modal onClose={onClose} label={caption} className={styles.viewer}>
+    <Modal onClose={onClose} label={caption || alt || 'Picture'} className={styles.viewer}>
       <div className={styles.bar}>
         <button type="button" onClick={onClose}>
           <XIcon size={20} weight="bold" aria-hidden />
@@ -93,7 +93,7 @@ export const PictureViewer = ({
         </button>
       </div>
       <div className={styles.info}>
-        <p className="t-name">{caption}</p>
+        {caption && <p className="t-name">{caption}</p>}
         {zoom ? (
           <div className={styles.overview}>
             <div style={{ width: OVERVIEW_WIDTH }}>

@@ -1,4 +1,11 @@
-import { api, buildUrl, type Id, type PictureRequest, type PictureTarget } from '@epigraph/shared';
+import {
+  api,
+  buildUrl,
+  type Id,
+  type PictureRequest,
+  type PictureTarget,
+  type ServerStatus,
+} from '@epigraph/shared';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useParams } from 'react-router';
 import {
@@ -20,6 +27,37 @@ import type { BookImport, DataHooks, DeviceRows, Loadable, PicturePicker, Refuse
 import { device, start } from './instance';
 import { uploadBook } from './upload';
 import type { Readable } from './value';
+
+/** A limit ends on its own, also when no news from the server says so. */
+const useCurrentStatus = (status: ServerStatus | undefined): ServerStatus | undefined => {
+  const [time, setTime] = useState(Date.now);
+  const ends = useMemo(
+    () =>
+      [status?.ai.resetsAt, ...(status?.ai.windows ?? []).map(({ resetsAt }) => resetsAt)]
+        .flatMap((at) => (at ? [Date.parse(at)] : []))
+        .sort((a, b) => a - b),
+    [status],
+  );
+  const next = ends.find((at) => at > time);
+  useEffect(() => {
+    if (next === undefined) return;
+    const timer = setTimeout(() => setTime(Date.now()), Math.max(0, next - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [next]);
+  return useMemo(() => {
+    const isOver = (at: string | null) => at !== null && Date.parse(at) <= time;
+    if (!status || !ends.some((at) => at <= time)) return status;
+    const { ai } = status;
+    return {
+      ...status,
+      ai: {
+        ...ai,
+        ...(ai.state === 'usage_limit' && isOver(ai.resetsAt) && { state: 'ok' as const, resetsAt: null }),
+        windows: ai.windows.filter(({ resetsAt }) => !isOver(resetsAt)),
+      },
+    };
+  }, [status, ends, time]);
+};
 
 /** Unfinished picture requests are asked for this often, in case the event stream missed something. */
 const PICTURE_POLL_MS = 10_000;
@@ -205,7 +243,7 @@ export const deviceHooks: DataHooks = {
   useBookImages: (bookId) =>
     useRows(bookId, (rows) => [...rows.image.values()].filter((image) => image.bookId === bookId), [bookId]),
   useSettings: () => useRows(null, (rows) => [...rows.settings.values()][0], []),
-  useStatus: () => useValue(device.info)?.status,
+  useStatus: () => useCurrentStatus(useValue(device.info)?.status),
   useJobs: () => {
     const jobs = useValue(device.info)?.status?.jobs;
     return useMemo(() => jobs && { jobs, retry: retryJob }, [jobs]);

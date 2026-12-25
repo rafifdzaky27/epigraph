@@ -62,6 +62,7 @@ const Tile = ({ imageId, name, onOpen }: { imageId: Id; name: string; onOpen(ima
   return (
     <li>
       <GalleryPicture
+        name={name}
         src={imageSource(image, 'thumb')}
         alt={image.description ?? `Picture of ${name}`}
         source={pictureSource(image)}

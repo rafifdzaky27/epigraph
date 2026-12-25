@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { type ReactElement, useState } from 'react';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
+import { clueLabels } from './clue-labels';
 import {
   ChapterRow,
   ConfirmSheet,
@@ -14,7 +15,6 @@ import {
   StatusBanner,
   Tabs,
 } from './index';
-import { spreadLabels } from './spread-labels';
 
 const show = (element: ReactElement) => render(element, { wrapper: MemoryRouter });
 const nothing = () => undefined;
@@ -46,9 +46,9 @@ it('offers what fits the state of a chapter', () => {
   const { rerender } = show(<ChapterRow chapter={chapter} {...props} />);
   expect(screen.getByRole('checkbox', { name: 'Chapter 7, read' })).not.toBeChecked();
   expect(screen.getByRole('button', { name: 'Show' })).toBeInTheDocument();
-  expect(screen.queryByRole('link', { name: 'Recap' })).toBeNull();
+  expect(screen.queryByRole('link', { name: /Recap$/ })).toBeNull();
   rerender(<ChapterRow chapter={{ ...chapter, read: true, recapState: 'ready' }} {...props} />);
-  expect(screen.getByRole('link', { name: 'Recap' })).toHaveAttribute('href', '/recap');
+  expect(screen.getByRole('link', { name: /Recap$/ })).toHaveAttribute('href', '/recap');
   expect(screen.queryByRole('button', { name: 'Show' })).toBeNull();
   rerender(<ChapterRow chapter={{ ...chapter, read: true, recapState: 'failed' }} {...props} />);
   expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
@@ -132,18 +132,25 @@ it('moves between tabs with the arrow keys', async () => {
   expect(onChange).toHaveBeenCalledWith('solved');
 });
 
-it('spreads labels inside the line and leaves some out when there are too many', () => {
-  expect(spreadLabels([0, 5, 340, 350], 350, 26)).toEqual([13, 39, 311, 337]);
-  const crowded = spreadLabels(
-    Array.from({ length: 40 }, (_, i) => i * 5),
-    200,
-    26,
-  );
-  const shown = crowded.filter((x) => x !== null);
-  expect(shown.length).toBeLessThanOrEqual(7);
-  shown.forEach((x, i) => {
-    expect(x).toBeGreaterThanOrEqual(13);
-    expect(x).toBeLessThanOrEqual(187);
-    if (i > 0) expect(x - (shown[i - 1] as number)).toBeGreaterThanOrEqual(26);
+it('puts the number of a clue above its mark, and joins numbers that have no room', () => {
+  const at = (...xs: number[]) => xs.map((x) => ({ x, text: String(x) }));
+  expect(clueLabels(at(50, 200), 350)).toEqual(at(50, 200));
+  expect(clueLabels(at(28, 40, 45, 200), 350)).toEqual([
+    { x: 36.5, text: '28\u201345' },
+    { x: 200, text: '200' },
+  ]);
+  const crowded = clueLabels(at(...Array.from({ length: 40 }, (_, i) => i * 5)), 200);
+  crowded.forEach(({ x, text }, i) => {
+    const before = crowded[i - 1];
+    if (before) expect(x - before.x).toBeGreaterThan(((text.length + before.text.length) * 9) / 2);
   });
+  const [edge] = clueLabels(at(349), 350);
+  expect(edge?.x).toBeLessThan(350);
+});
+
+it('ticks with a tap on the text where a chapter has no other use for it', async () => {
+  const onToggle = vi.fn();
+  show(<ChapterRow chapter={chapter} onToggle={onToggle} />);
+  await userEvent.click(screen.getByText('Chapter 7'));
+  expect(onToggle).toHaveBeenCalledOnce();
 });

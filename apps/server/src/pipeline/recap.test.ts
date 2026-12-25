@@ -700,7 +700,10 @@ describe('the job', () => {
       { afterBlockId: row?.body?.blocks[0]?.id, cardId: keeper?.id, subject: 'character' },
     ]);
     expect(JSON.stringify(rows)).not.toContain('lighthouse keeper sailcloth mask long coat');
-    expect(services.jobs.added.at(-1)).toMatchObject({ kind: 'recap_pictures', targetId: row?.id });
+    expect(services.jobs.added.findLast((job) => job.kind === 'recap_pictures')).toMatchObject({
+      kind: 'recap_pictures',
+      targetId: row?.id,
+    });
     expect(published.at(-1)?.type).toBe('sync');
   });
 
@@ -1130,5 +1133,96 @@ describe('a skipped chapter that is ticked late', () => {
     await recap(services, ownerId, 2);
     const changed = changedRows(db, ownerId, { bookId: fixtureIds.book, since });
     expect(mysteryNamed(changed, 'Who asks?')?.cardIds).toHaveLength(1);
+  });
+});
+
+describe('the look at all cards of a book', () => {
+  const review = (services: TestServices, ownerId: Id) =>
+    runRecapJob(
+      {
+        id: '019c0000-0002-7000-8000-000000000002',
+        ownerId,
+        kind: 'recap',
+        bookId: fixtureIds.book,
+        chapterId: null,
+        targetId: null,
+        attempt: 1,
+        signal: new AbortController().signal,
+      },
+      services,
+    );
+  const answers = {
+    review: {
+      cards: [
+        { ref: 'Tessa Venn', summary: 'Tessa is a girl of thirteen.', name: null },
+        { ref: 'Odile Venn', summary: 'Odile is a friend of Baron Strangename.', name: null },
+      ],
+      relationships: [
+        { from: 'Odile Venn', to: 'Tessa Venn', type: 'ally', label: 'close to', chapter: 'ch-1' },
+        { from: 'Tessa Venn', to: 'Odile Venn', type: 'enemy', label: 'enemy of', chapter: 'ch-1' },
+      ].map((tie, i) => ({
+        ...tie,
+        quote: i === 0 ? 'It lay open on her grandmother’s desk' : 'These words are not in the book',
+      })),
+      terms: ['Tallow smoke'],
+      answers: [],
+      duplicates: [],
+    },
+    terms: {
+      cards: [
+        {
+          name: 'Tallow smoke',
+          kind: 'term',
+          summary: 'Smoke of a cheap candle.',
+          facts: [
+            { text: 'It smells.', chapter: 'ch-0', quote: 'A smell of tallow smoke came in', visual: false },
+          ],
+        },
+      ],
+    },
+  };
+  const engine: FakeEngineOptions = {
+    answer: ({ task }) => (task === 'review' || task === 'terms' ? answers[task] : undefined),
+  };
+
+  it('fills gaps, with proof only, and hides them again with their chapters', async () => {
+    const { services, db, ownerId } = setup(allOrds(2), engine);
+    for (const ord of allOrds(2)) await recap(services, ownerId, ord);
+    expect(services.jobs.added.filter((job) => job.dedupeKey === `review:${fixtureIds.book}`)).toHaveLength(
+      1,
+    );
+    const odile = dataOf(rowsOf(db, ownerId), 'card').find((card) => card.name === 'Odile Venn')?.summary;
+    const ties = dataOf(rowsOf(db, ownerId), 'relationship').length;
+    await review(services, ownerId);
+
+    const rows = rowsOf(db, ownerId);
+    const cards = dataOf(rows, 'card');
+    expect(cards.find((card) => card.name === 'Tessa Venn')?.summary).toBe('Tessa is a girl of thirteen.');
+    // Nothing in the book has that name, so the text can only come from the memory of the model.
+    expect(cards.find((card) => card.name === 'Odile Venn')?.summary).toBe(odile);
+    expect(cards.find((card) => card.name === 'Tallow smoke')).toMatchObject({
+      kind: 'term',
+      summary: 'Smoke of a cheap candle.',
+    });
+    expect(dataOf(rows, 'relationship')).toHaveLength(ties + 1);
+    const prompts = services.engine.calls.map((call) => call.prompt).join('\n');
+    for (const marker of markersAfter(2)) expect(prompts).not.toContain(marker);
+
+    // The AI saw chapter 2 as well, so nothing that it concluded may stay.
+    untick(db, 2);
+    const left = dataOf(rowsOf(db, ownerId), 'card');
+    expect(left.find((card) => card.name === 'Tessa Venn')?.summary).not.toBe('Tessa is a girl of thirteen.');
+    expect(dataOf(rowsOf(db, ownerId), 'relationship').some((tie) => tie.label === 'close to')).toBe(false);
+  });
+
+  it('keeps everything as it was when the check cannot run', async () => {
+    const { services, db, ownerId } = setup(allOrds(2), {
+      ...engine,
+      fail: ({ task, prompt }) => (task === 'audit' && prompt.includes('<passages>') ? 'usage_limit' : null),
+    });
+    for (const ord of allOrds(2)) await recap(services, ownerId, ord);
+    const before = contentOf(rowsOf(db, ownerId));
+    await expect(review(services, ownerId)).rejects.toThrow('ai_usage_limit');
+    expect(contentOf(rowsOf(db, ownerId))).toEqual(before);
   });
 });

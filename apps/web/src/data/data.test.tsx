@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { applyOp } from './apply-op';
 import { fixtureStore, rowsFrom } from './fixture';
 import * as data from './index';
-import { selectPreviously, selectSuggestion } from './select';
+import { selectCard, selectPreviously, selectRelationships, selectSuggestion } from './select';
 
 const { book } = fixtureIds;
 const rowsAt = (last: number) => rowsFrom(tinyNovelRows({ read: allOrds(last) }));
@@ -123,6 +123,18 @@ describe('selectors', () => {
     expect(selectSuggestion(rows, book)?.toTick.map((chapter) => chapter.ord)).toEqual([5, 6, 7]);
     const after = applyOp(rows, op({ type: 'position.dismiss', payload: { bookId: book } }));
     expect(selectSuggestion(after, book)).toBeNull();
+  });
+
+  it('believe a parent tie over a sibling tie between the same two people', () => {
+    const rows = rowsAt(9);
+    const [parent] = [...rows.relationship.values()].filter(({ type }) => type === 'parent');
+    if (!parent) throw new Error('The fixture has no parent');
+    const guess = { ...parent, id: newId(), type: 'sibling' as const, label: 'may be her brother' };
+    rows.relationship.set(guess.id, { ...guess, fromCardId: parent.toCardId, toCardId: parent.fromCardId });
+    const card = selectCard(rows, parent.toCardId);
+    expect(card?.relationships.map(({ relationship }) => relationship.id)).toContain(parent.id);
+    expect(card?.relationships.map(({ relationship }) => relationship.id)).not.toContain(guess.id);
+    expect(selectRelationships(rows, book).relationships.map(({ id }) => id)).not.toContain(guess.id);
   });
 });
 

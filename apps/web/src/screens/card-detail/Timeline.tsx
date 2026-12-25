@@ -1,7 +1,7 @@
 import { type CardFact, chapterLabel, type Id } from '@epigraph/shared';
 import { useBook, useRecap } from '../../data';
 import { paths } from '../../routes';
-import { ChapterEntry, Section } from '../../ui';
+import { ChapterEntry, Folded, Section } from '../../ui';
 import styles from './CardDetail.module.css';
 
 interface EntryProps {
@@ -34,26 +34,48 @@ const Entry = ({ bookId, chapterId, facts, last }: EntryProps) => {
   );
 };
 
-/** What each chapter added, the newest first. */
-export const Timeline = ({ bookId, facts }: { bookId: Id; facts: CardFact[] }) => {
+const RECENT_CHAPTERS = 3;
+
+interface TimelineProps {
+  bookId: Id;
+  cardId: Id;
+  facts: CardFact[];
+}
+
+/** What each chapter added, the newest first. The older ones wait behind a control. */
+export const Timeline = ({ bookId, cardId, facts }: TimelineProps) => {
   const chapters = new Map<Id, CardFact[]>();
   // Facts come in reading order.
   for (const fact of [...facts].reverse()) {
     chapters.set(fact.chapterId, [fact, ...(chapters.get(fact.chapterId) ?? [])]);
   }
+  if (chapters.size === 0) return null;
+  const list = (entries: [Id, CardFact[]][]) => (
+    <ol>
+      {entries.map(([chapterId, added], index) => (
+        <Entry
+          key={chapterId}
+          bookId={bookId}
+          chapterId={chapterId}
+          facts={added}
+          last={index === entries.length - 1}
+        />
+      ))}
+    </ol>
+  );
+  const recent = [...chapters].slice(0, RECENT_CHAPTERS);
+  const earlier = [...chapters].slice(RECENT_CHAPTERS);
   return (
-    <Section title="By chapter" gap={4}>
-      <ol>
-        {[...chapters].map(([chapterId, entries], index) => (
-          <Entry
-            key={chapterId}
-            bookId={bookId}
-            chapterId={chapterId}
-            facts={entries}
-            last={index === chapters.size - 1}
-          />
-        ))}
-      </ol>
+    <Section title="What happened so far?" gap={4}>
+      {list(recent)}
+      {earlier.length > 0 && (
+        <Folded
+          id={`${cardId}:chapters`}
+          label={`${earlier.length} earlier ${earlier.length === 1 ? 'chapter' : 'chapters'}`}
+        >
+          {list(earlier)}
+        </Folded>
+      )}
     </Section>
   );
 };

@@ -7,11 +7,15 @@ import styles from './page.module.css';
 import { useRouteFrame } from './route-frame';
 import { useScrollMemory } from './scroll-memory';
 import { isTextField } from './typing';
+import { useWayBack } from './way-back';
 
 export interface PageProps {
   /** Title of the window. Never put a hidden chapter title into it. */
   title: string;
-  /** Way back to the parent screen. Left out by itself where the list already stands beside the detail. */
+  /**
+   * Way back to the parent screen, for a direct link. A reader who came from another screen goes back there.
+   * Left out by itself where the list already stands beside the detail.
+   */
   back?: Leading;
   /** For editors and guides. Replaces `back`. */
   close?: Leading;
@@ -37,7 +41,7 @@ const FADE_OVER = 44;
 /** The frame of every screen: top bar, scrolling content, and the parts that stay in place. */
 export const Page = ({
   title,
-  back,
+  back: parent,
   close,
   list,
   listLabel = 'List',
@@ -50,6 +54,7 @@ export const Page = ({
   const phone = useLayout() === 'phone';
   const wide = useIsWide();
   const frame = useRouteFrame();
+  const back = useWayBack(parent);
   const { key, pathname } = useLocation();
   const returning = useNavigationType() === 'POP';
   const main = useRef<HTMLElement>(null);

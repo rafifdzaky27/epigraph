@@ -11,12 +11,14 @@ export const MysteryPage = ({
   currentId,
   title,
   back,
+  dock,
   children,
 }: {
   bookId: Id;
   currentId?: Id | undefined;
   title: string;
   back?: PageProps['back'];
+  dock?: ReactNode;
   children: ReactNode;
 }) => {
   const book = useBook(bookId);
@@ -35,6 +37,7 @@ export const MysteryPage = ({
     <Page
       title={title}
       back={back}
+      dock={dock}
       list={<MysteryColumn bookId={bookId} currentId={currentId} />}
       listLabel="Mysteries"
     >

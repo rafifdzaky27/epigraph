@@ -1,4 +1,11 @@
-import { type AiFailureReason, AiStatus, type JobKind, now, type Timestamp } from '@epigraph/shared';
+import {
+  type AiFailureReason,
+  AiStatus,
+  type JobKind,
+  now,
+  recapsWaitUntil,
+  type Timestamp,
+} from '@epigraph/shared';
 import type { Services } from '../services';
 
 type EngineServices = Pick<Services, 'db' | 'engine'>;
@@ -16,8 +23,6 @@ const NEEDS_PERSON_MS = 60 * MINUTE;
 /** The clocks of the server and of the AI service differ a little. */
 const RESET_MARGIN_MS = 10_000;
 
-/** Recaps and what follows them wait from this share of the session limit, so that questions keep some room. */
-const SHARE_FOR_BACKGROUND = 0.8;
 export const BACKGROUND_KINDS: readonly JobKind[] = ['recap', 'recap_pictures'];
 
 interface Pause {
@@ -69,7 +74,7 @@ export const aiStatus = (services: EngineServices): AiStatus => {
 export class EngineState {
   private readonly services: EngineServices;
   private pause: Pause | null = null;
-  private windows: AiStatus['windows'];
+  windows: AiStatus['windows'];
   /** The login that `pause` and `windows` belong to. A later one can be another account. */
   private knownLogin: number;
 
@@ -107,9 +112,14 @@ export class EngineState {
 
   /** When background jobs continue, or null when they may run. */
   get backgroundHeldUntil(): Timestamp | null {
-    const session = this.windows.find(({ name }) => name === 'session');
-    if (!session?.resetsAt || session.used < SHARE_FOR_BACKGROUND || isPast(session.resetsAt)) return null;
-    return session.resetsAt;
+    return recapsWaitUntil(this);
+  }
+
+  /** When waiting work may go on, or null when nothing waits for a known time. */
+  get continuesAt(): number | null {
+    if (this.pause) return this.pause.probeAt;
+    const until = this.backgroundHeldUntil;
+    return until === null ? null : Date.parse(until);
   }
 
   stop(reason: PauseReason, until: Timestamp | null): void {

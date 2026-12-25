@@ -1,0 +1,29 @@
+.pick legend {
+  padding: 0 0 8px;
+  font-weight: 600;
+  color: var(--color-title);
+}
+.pick > div {
+  padding: 8px 0;
+}
+.pick > div label {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap);
+  gap: 12px;
+  padding: 6px 0;
+  cursor: pointer;
+}
+.pick > div input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  accent-color: var(--color-accent);
+}
+.pick > div span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pick > div span > span {
+  display: block;
+}

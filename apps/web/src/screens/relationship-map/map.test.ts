@@ -1,10 +1,10 @@
 import { type Card, newId, type Relationship } from '@epigraph/shared';
 import { allOrds, fixtureCardId, tinyNovelRows } from '@epigraph/shared/fixtures/tiny-novel';
 import { describe, expect, it } from 'vitest';
-import { overlaps, textSize } from '../../diagrams/geometry';
+import { overlaps, textSize, textWidth } from '../../diagrams/geometry';
 import { pointBoxes } from '../../diagrams/Node';
-import { layoutAround, layoutWhole, type MapDrawing, placePeople } from './map-layout';
-import { familyOf, MAX_ON_MAP, neighbourhood, relationsOf } from './relations';
+import { layoutAround, type MapDrawing } from './map-layout';
+import { familyOf, relationsOf } from './relations';
 import { fit, keepInside, overflows, zoomAt } from './view';
 
 const synced = tinyNovelRows({ read: allOrds() });
@@ -31,7 +31,7 @@ describe('relationsOf', () => {
     expect(labels('Tessa Venn')).toMatchObject({ 'Isolde Venn': ['Mother'], 'Pim Venn': ['Brother'] });
     expect(labels('Isolde Venn')).toMatchObject({ 'Tessa Venn': ['Child'] });
     expect(labels('Tessa Venn')['Odile Venn']).toEqual(['Grandmother']);
-    expect(labels('Odile Venn')['Tessa Venn']).toEqual(['Odile Venn: grandmother']);
+    expect(labels('Odile Venn')['Tessa Venn']).toEqual(['Grandchild']);
   });
 
   it('prefers the word of the book and lists a person once', () => {
@@ -55,17 +55,7 @@ it('builds the family and puts other relatives into words', () => {
     'Tessa Venn',
   ]);
   expect(family.links.every(({ label }) => label === null)).toBe(true);
-  expect(family.rest).toContain('Odile Venn is grandmother to Tessa Venn.');
-});
-
-it('stops before the map gets too full, but keeps every direct relationship', () => {
-  const star = Array.from({ length: 30 }, (_, n) => relate('a', `b${n}`));
-  expect(neighbourhood('a', star)).toMatchObject({ steps: null });
-  const chain = [...star, relate('b1', 'c1')];
-  const near = neighbourhood('a', chain);
-  expect(near.steps).toBe(1);
-  expect(near.ids).toHaveLength(31);
-  expect(neighbourhood('b1', chain).ids.length).toBeLessThanOrEqual(MAX_ON_MAP);
+  expect(family.rest).toContain('Odile Venn is a grandmother of Tessa Venn.');
 });
 
 const expectReadable = ({ nodes, width, height }: MapDrawing) => {
@@ -92,14 +82,14 @@ describe('layouts', () => {
 
   it.each([280, 350, 420])('keeps names apart on a phone with a drawing of %i px', (width) => {
     for (let count = 1; count <= 12; count += 1) {
-      expectReadable(layoutAround({ id: 'me', name: 'Tessa Venn' }, people(count), width));
+      expectReadable(layoutAround({ id: 'me', name: 'Tessa Venn' }, people(count), { width, height: 500 }));
     }
   });
 
   it('leaves room for every word under the names', () => {
     const label = 'Bartholomew Longfellow: wants the hidden machine';
     const list = people(9).map((person) => ({ ...person, label }));
-    const drawing = layoutAround({ id: 'me', name: 'Tessa Venn' }, list, 350);
+    const drawing = layoutAround({ id: 'me', name: 'Tessa Venn' }, list, { width: 350, height: 500 });
     expectReadable(drawing);
     for (const { detail, look } of drawing.nodes.slice(1)) {
       expect(detail).toBe(label);
@@ -107,35 +97,31 @@ describe('layouts', () => {
     }
   });
 
-  it('keeps names apart on the whole map and never moves people for another choice', () => {
-    const list = people(MAX_ON_MAP);
-    const links = list
-      .slice(1)
-      .map(({ id }, n) => ({ from: `p${Math.floor(n / 4)}`, to: id, label: 'ally' }));
-    expectReadable(layoutWhole('p0', list, links));
-    expect(placePeople([...list].reverse(), links)).toEqual(placePeople(list, links));
+  it.each([
+    ['tablet', 635, 496],
+    ['upright tablet', 650, 700],
+    ['laptop', 904, 586],
+  ])('shows everybody on a %s at once', (_, width, height) => {
+    for (let count = 1; count <= 24; count += 1) {
+      const drawing = layoutAround({ id: 'me', name: 'Tessa Venn' }, people(count), { width, height });
+      expectReadable(drawing);
+      expect(drawing.nodes).toHaveLength(count + 1);
+      expect(drawing.width).toBeLessThanOrEqual(width);
+      if (count <= 10) expect(drawing.height).toBeLessThanOrEqual(height);
+    }
   });
-});
 
-it('writes the word on every line of the open person', () => {
-  const people = [...new Set(rows.flatMap((row) => [row.fromCardId, row.toCardId]))].flatMap((id) => {
-    const found = cards.get(id);
-    return found ? [{ id, name: found.name }] : [];
+  it('makes a long name smaller instead of cutting it', () => {
+    const name = 'Bartolomeus Quillfeatherly';
+    const drawing = layoutAround({ id: 'me', name }, [{ id: 'you', name, label: 'Aunt' }], {
+      width: 350,
+      height: 500,
+    });
+    for (const { look } of drawing.nodes) {
+      expect(textSize(name, look.size, look.maxWidth, 9).lines).toBe(2);
+      expect(textWidth('Quillfeatherly', look.size)).toBeLessThanOrEqual(look.maxWidth);
+    }
   });
-  const pairs = new Map(
-    rows.map(({ fromCardId: from, toCardId: to, label }) => [
-      [from, to].sort().join('|'),
-      { from, to, label },
-    ]),
-  );
-  for (const { id } of people) {
-    const { lines } = layoutWhole(id, people, [...pairs.values()]);
-    const own = lines.filter((line) => line.subject);
-    expect(own.filter((line) => line.label === null)).toEqual([]);
-    const lengths = own.flatMap(({ segments }) => segments.map(([a, b]) => Math.hypot(a.x - b.x, a.y - b.y)));
-    expect(Math.min(...lengths)).toBeGreaterThanOrEqual(10);
-    expect(own.every(({ segments }) => segments.length > 0)).toBe(true);
-  }
 });
 
 describe('view', () => {

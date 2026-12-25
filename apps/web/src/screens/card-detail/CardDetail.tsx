@@ -12,10 +12,10 @@ import {
   DiscardButton,
   EmptyState,
   FadingPicture,
+  FoldedRows,
   ListRow,
   Page,
   QuietLine,
-  RowList,
   RowPortrait,
   Section,
   SpoilerCover,
@@ -33,7 +33,7 @@ import { EditCard } from './EditCard';
 import { addChange, type Changes, chaptersOf, draftOf, opsOf, type Problems, problemsOf } from './edit';
 import { CardViewer, Gallery, useReveal } from './Pictures';
 import { Timeline } from './Timeline';
-import { KIND_NAMES, pictureSource, relationshipLine, SUMMARY_HEADINGS } from './words';
+import { KIND_NAMES, pictureSource, relationsFrom, SUMMARY_HEADINGS } from './words';
 
 const HeroPicture = ({ image, name, onFailed }: { image: Image; name: string; onFailed(): void }) => {
   const { reveal, waiting } = useReveal(image.id);
@@ -53,7 +53,7 @@ const HeroPicture = ({ image, name, onFailed }: { image: Image; name: string; on
   return (
     // Errors of the picture inside reach this element while they are captured.
     <div className={styles.hero} onErrorCapture={onFailed}>
-      <FadingPicture src={imageSource(image, 'screen')} alt={alt} variant="card" />
+      <FadingPicture src={imageSource(image, 'screen')} alt={alt} variant="card" focus="50% 10%" />
     </div>
   );
 };
@@ -187,54 +187,45 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
               )}
             </Section>
 
-            <Timeline bookId={bookId} facts={card.facts} />
-
-            <Section title="Relationships">
-              {relationships.length === 0 ? (
-                <p className={styles.soft}>No relationships yet.</p>
-              ) : (
-                <>
-                  <RowList>
-                    {relationships.map(({ relationship, other, direction }) => (
-                      <ListRow
-                        key={relationship.id}
-                        title={other.name}
-                        detail={relationshipLine(relationship, direction, card.name)}
-                        picture={<RowPortrait name={other.name} imageId={other.heroImageId} />}
-                        to={paths.cardDetail(bookId, other.id)}
-                      />
-                    ))}
-                  </RowList>
-                  <div>
-                    <TextLink to={paths.relationshipMap(bookId, card.id)}>Open relationship map</TextLink>
-                  </div>
-                </>
-              )}
-            </Section>
-
-            <Section title="Mysteries">
-              {mysteries.length === 0 ? (
-                <p className={styles.soft}>No mysteries yet.</p>
-              ) : (
-                <RowList>
-                  {mysteries.map((mystery) => (
+            {relationships.length > 0 && (
+              <Section title="Relationships">
+                <FoldedRows id={`${card.id}:relationships`} shown={4} name="relationships">
+                  {relationsFrom(relationships).map(({ other, labels }) => (
                     <ListRow
-                      key={mystery.id}
-                      title={mystery.question}
-                      detail={mystery.status === 'solved' ? 'Solved' : 'Open'}
-                      to={paths.mysteryDetail(bookId, mystery.id)}
+                      key={other.id}
+                      title={other.name}
+                      detail={labels.join(', ')}
+                      picture={<RowPortrait name={other.name} imageId={other.heroImageId} />}
+                      to={paths.cardDetail(bookId, other.id)}
                     />
                   ))}
-                </RowList>
-              )}
-            </Section>
+                </FoldedRows>
+                <div>
+                  <TextLink to={paths.relationshipMap(bookId, card.id)}>Open relationship map</TextLink>
+                </div>
+              </Section>
+            )}
 
-            <Gallery
-              card={card}
-              bookId={bookId}
-              addTile={picture !== null}
-              onOpen={(image) => setViewing(image.id)}
-            />
+            {mysteries.length > 0 && (
+              <Section title="Mysteries">
+                <FoldedRows id={`${card.id}:mysteries`} shown={3} name="mysteries">
+                  {[...mysteries]
+                    .sort((a, b) => Number(a.status === 'solved') - Number(b.status === 'solved'))
+                    .map((mystery) => (
+                      <ListRow
+                        key={mystery.id}
+                        title={mystery.question}
+                        detail={mystery.status === 'solved' ? 'Solved' : 'Open'}
+                        to={paths.mysteryDetail(bookId, mystery.id)}
+                      />
+                    ))}
+                </FoldedRows>
+              </Section>
+            )}
+
+            <Timeline bookId={bookId} cardId={card.id} facts={card.facts} />
+
+            <Gallery card={card} bookId={bookId} addTile={!!hero} onOpen={(image) => setViewing(image.id)} />
 
             <CardNotes bookId={bookId} cardId={card.id} notes={notes} />
 
@@ -243,7 +234,7 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
                 Edit
               </Button>
               <Button variant="outline" icon={ImageIcon} to={paths.imagePicker(bookId, { cardId: card.id })}>
-                {picture ? 'Change picture' : 'Add picture'}
+                {hero ? 'Change picture' : 'Add picture'}
               </Button>
               {picture && !picture.blurOnly && (
                 <Button variant="outline" icon={ArrowsOutIcon} onClick={() => setViewing(picture.id)}>

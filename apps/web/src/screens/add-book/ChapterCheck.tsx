@@ -61,7 +61,9 @@ export const ChapterSummary = ({
         <li key={line.key}>{line.text}</li>
       ))}
     </ul>
-    <QuietLine icon={EyeSlashIcon}>Titles stay hidden until you mark chapters as read.</QuietLine>
+    {chapters.some((chapter) => chapter.titleHidden) && (
+      <QuietLine icon={EyeSlashIcon}>Titles stay hidden until you mark chapters as read.</QuietLine>
+    )}
     <div className={styles.buttons}>
       <Button
         variant="main"

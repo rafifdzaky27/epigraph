@@ -8,6 +8,7 @@ import { Link } from 'react-router';
 import { Button, Tap, type Target } from './buttons';
 import { cx } from './helpers';
 import styles from './pictures.module.css';
+import { Portrait } from './portrait';
 import { ConfirmSheet, SafeAnswers } from './sheet';
 import { safeSource } from './source-link';
 
@@ -83,7 +84,7 @@ export const InlinePicture = ({
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`Open picture: ${alt || caption}`}
+      aria-label={alt || caption ? `Open picture: ${alt || caption}` : 'Open picture'}
       className={kind === 'book' ? styles.bookPicture : styles.scene}
       // An upright picture gets a taller frame, because people in it would lose their heads.
       style={
@@ -93,7 +94,7 @@ export const InlinePicture = ({
       <img src={src} width={width} height={height} alt="" />
     </button>
     <figcaption>
-      <span className={styles.caption}>{caption}</span>
+      {caption && <span className={styles.caption}>{caption}</span>}
       <span className={styles.credit}>{source}</span>
     </figcaption>
   </figure>
@@ -182,6 +183,8 @@ export const TileGrid = ({ children }: { children: ReactNode }) => (
 );
 
 export interface GalleryPictureProps {
+  /** Its first letter stands in for a picture that cannot be loaded. */
+  name: string;
   src: string;
   alt: string;
   source: string;
@@ -191,7 +194,7 @@ export interface GalleryPictureProps {
   onOpen(): void;
 }
 
-export const GalleryPicture = ({ src, alt, source, hidden, onOpen }: GalleryPictureProps) => (
+export const GalleryPicture = ({ name, src, alt, source, hidden, onOpen }: GalleryPictureProps) => (
   <div className={styles.gallery}>
     {hidden ? (
       <SpoilerCover src={src} variant="gallery" onReveal={onOpen} />
@@ -202,7 +205,7 @@ export const GalleryPicture = ({ src, alt, source, hidden, onOpen }: GalleryPict
         aria-label={`Open picture: ${alt}`}
         className={styles.galleryArea}
       >
-        <img src={src} alt="" loading="lazy" />
+        <Portrait name={name} imageUrl={src} className={styles.galleryPicture} />
       </button>
     )}
     <p className="t-small">{hidden ? 'Hidden' : source}</p>

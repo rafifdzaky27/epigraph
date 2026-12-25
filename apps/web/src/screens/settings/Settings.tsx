@@ -1,4 +1,11 @@
-import { type AiStatus, ERRORS, type Job, type JobKind, type ServerStatus } from '@epigraph/shared';
+import {
+  type AiStatus,
+  ERRORS,
+  type Job,
+  type JobKind,
+  recapsWaitUntil,
+  type ServerStatus,
+} from '@epigraph/shared';
 import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
 import { PlugsIcon } from '@phosphor-icons/react/dist/csr/Plugs';
 import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
@@ -80,7 +87,9 @@ const Usage = ({ ai }: { ai: AiStatus }) => {
       name={WINDOW_NAMES[window.name]}
       detail={
         (index === 0 && limit) ||
-        (window.resetsAt ? `Resets at ${formatMoment(window.resetsAt)}` : 'Reset time not known')
+        (window.resetsAt
+          ? `${window.name === 'session' && recapsWaitUntil(ai) ? 'Recaps wait, so that Ask still works. ' : ''}Resets at ${formatMoment(window.resetsAt)}`
+          : 'Reset time not known')
       }
       trailing={`${Math.round(window.used * 100)}%`}
     />
@@ -133,10 +142,16 @@ const Queue = ({ ai }: { ai: AiStatus | undefined }) => {
   const jobs = queue?.jobs ?? [];
   const waiting = jobs.filter((job) => job.state !== 'failed' && job.state !== 'done').length;
   const failed = jobs.filter((job) => job.state === 'failed');
-  const retry = async (job: Job) => {
+  // Ten chapters that failed for one reason are one line and one button.
+  const groups = new Map<string, Job[]>();
+  for (const job of failed) {
+    const reason = `${job.kind} ${job.error}`;
+    groups.set(reason, [...(groups.get(reason) ?? []), job]);
+  }
+  const retry = async (group: readonly Job[]) => {
     setProblem(null);
     try {
-      await queue?.retry(job.id);
+      for (const job of group) await queue?.retry(job.id);
     } catch (error) {
       setProblem(problemText(error));
     }
@@ -153,13 +168,13 @@ const Queue = ({ ai }: { ai: AiStatus | undefined }) => {
         trailing={waiting}
       />
       {problem && <StatusMessage icon={WarningCircleIcon}>{problem}</StatusMessage>}
-      {failed.map((job) => (
+      {[...groups].map(([reason, group]) => (
         <Setting
-          key={job.id}
-          name={`${JOB_NAMES[job.kind]} failed`}
-          detail={ERRORS[job.error ?? 'internal'].message}
+          key={reason}
+          name={`${JOB_NAMES[(group[0] as Job).kind]} failed${group.length > 1 ? ` (${group.length} times)` : ''}`}
+          detail={ERRORS[group[0]?.error ?? 'internal'].message}
           trailing={
-            <Button variant="outline" onClick={() => void retry(job)}>
+            <Button variant="outline" onClick={() => void retry(group)}>
               Try again
             </Button>
           }

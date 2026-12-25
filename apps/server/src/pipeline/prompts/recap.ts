@@ -33,11 +33,12 @@ FIELDS
 - mentions: phrases in your own text that name a card or a mystery. "phrase" must be copied exactly from the text it belongs to. "ref" is the key of a known card or mystery, or the exact name or question of one you create here.
 - cards: characters, places, groups, creatures, objects and terms that this chapter says something new about.
   - Use the key from <known> as "ref" when the card exists, also when the chapter uses another name for it. Use null for a new card.
-  - "name" is the name the reader knows after this chapter. If two known cards turn out to be one person, leave both cards as they are and add the relationship "same_as".
+  - "name" is the name the reader knows after this chapter. Once somebody has a proper name, that is the name, never their job or species. If two known cards turn out to be one person, leave both cards as they are and add the relationship "same_as".
   - "aliases": other names that this chapter uses for the card. The quote must contain the name.
-  - "summary": who or what this is as of this chapter, in one or two sentences.
+  - "summary": who or what this is as of this chapter, in one or two sentences. The first says who they are: role, family or people. Then where things stand now. Never begin with an event. Keep what <known> already says about who they are.
+  - Words of the invented world that the story uses as if everybody knew them get a card of kind "term" as soon as the text shows what they mean: weather, peoples and classes, everyday objects, titles, religion.
   - "facts": only what is new. One plain statement each.
-- relationships: only ties that this chapter states or shows. "from" is the <type> of "to": the parent, the member, the ally. With "serves" and "leads", "from" is the one who serves or leads.
+- relationships: every tie between two cards that this chapter states or shows and <known> does not list: family first, also when it is said in passing, then friends, commanders and groups. Read from "from" to "to". "from" is the <type> of "to": the parent, the member, the ally. With "serves" and "leads", "from" is the one who serves or leads.
 - mysteries: questions the text raises and does not answer.
   - Give clues to a mystery in <known> with its key as "ref". Use null for a new question. Do not open a question that <known> or this chapter already answers, and do not repeat a known one in other words.
   - A new question asks only about what the reader has seen. It must not contain a guess and must not hint at an answer.

@@ -1,5 +1,6 @@
 import {
   allOrds,
+  fixtureCardId,
   fixtureIds,
   fixtureMysteryId,
   LAMP_MYSTERY,
@@ -38,10 +39,29 @@ describe('mysteries', () => {
     const before = mysteries().length;
     const router = open(`${paths.mysteries(book)}?new=1`);
     await userEvent.type(await screen.findByLabelText('Question'), 'Who rang the bell?');
+    const search = screen.getByRole('searchbox', { name: 'Search cards' });
+    await userEvent.type(search, 'tessa{Enter}');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Tessa Venn' }));
+    await userEvent.clear(search);
+    expect(screen.getAllByRole('checkbox')[0]).toBe(screen.getByRole('checkbox', { name: 'Tessa Venn' }));
+    expect(screen.getByRole('checkbox', { name: 'Tessa Venn' })).toBeChecked();
     await click('Add mystery');
     expect(mysteries()).toHaveLength(before + 1);
+    expect(mysteries().find(({ question }) => question === 'Who rang the bell?')?.cardIds).toEqual([
+      fixtureCardId('Tessa Venn'),
+    ]);
     expect(await screen.findByRole('heading', { level: 1, name: 'Who rang the bell?' })).toBeInTheDocument();
     expect(router.state.location.pathname).toMatch(/\/mysteries\/.+/);
+  });
+
+  it('keeps suggested answers behind one row of the list', async () => {
+    open(paths.mysteries(book));
+    const row = await screen.findByRole('button', { name: '1 may be solved' });
+    expect(screen.queryByText(LAMP_MYSTERY)).not.toBeInTheDocument();
+    await userEvent.click(row);
+    expect(
+      screen.getByRole('link', { name: new RegExp(`^${LAMP_MYSTERY.replace('?', '')}`) }),
+    ).toHaveAttribute('href', paths.mysteryDetail(book, lamp));
   });
 
   it('accepts a suggested answer and opens the mystery again', async () => {

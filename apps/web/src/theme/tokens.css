@@ -74,8 +74,9 @@
   --fade-nav: linear-gradient(
     to bottom,
     var(--color-page-0) 0%,
-    color-mix(in srgb, var(--color-page) 38%, transparent) 50%,
-    color-mix(in srgb, var(--color-page) 80%, transparent) 100%
+    color-mix(in srgb, var(--color-page) 70%, transparent) 30%,
+    color-mix(in srgb, var(--color-page) 94%, transparent) 60%,
+    var(--color-page) 100%
   );
   --fade-ask-dock: linear-gradient(to bottom, var(--color-page-0) 0%, var(--color-page-90) 28%);
   --fade-ask-wide: linear-gradient(

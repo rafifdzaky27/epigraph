@@ -1,4 +1,4 @@
-import type { Block, Chapter, Image, Recap } from '@epigraph/shared';
+import { type Block, type Chapter, type Image, newId, type Recap, type RecapBody } from '@epigraph/shared';
 import { allOrds, chapters, fixtureIds, tinyNovelRows } from '@epigraph/shared/fixtures/tiny-novel';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -144,4 +144,48 @@ it('adds, edits and deletes a note, and asks before deleting', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
   await userEvent.click(screen.getByRole('button', { name: 'Delete note' }));
   expect(notes()).toEqual([]);
+});
+
+it('leads to the chapters before and after, but not past the next one to read', () => {
+  const linkTo = (ord: number) => paths.chapterRecap(fixtureIds.book, fixtureIds.chapter(ord));
+  const around = () =>
+    within(screen.getByRole('navigation', { name: 'Previous and next chapter' }))
+      .getAllByRole('link')
+      .map((link) => [link.textContent, link.getAttribute('href')]);
+  const first = open(8);
+  expect(around()).toEqual([
+    ['PreviousInterlude 1', linkTo(7)],
+    ['NextChapter 8', linkTo(9)],
+  ]);
+  first.unmount();
+  const last = open(9);
+  expect(around()[1]).toEqual(['Next, not read yetChapter 9', linkTo(10)]);
+  last.unmount();
+  open(10);
+  expect(around()).toEqual([['PreviousChapter 8', linkTo(9)]]);
+});
+
+it('leaves no empty point for a picture that is not on the device', () => {
+  const recap = recapAt(8);
+  const block = recap.body?.blocks.find(({ type }) => type === 'picture') as Block;
+  const lone = { ...block, id: newId(), imageId: newId() } as Block;
+  const points = () => document.querySelectorAll('.t-recap').length;
+  const { unmount } = open(8);
+  const before = points();
+  unmount();
+  prepare({}, { body: { ...(recap.body as RecapBody), blocks: [lone, ...(recap.body?.blocks ?? [])] } });
+  open(8);
+  expect(points()).toBe(before);
+});
+
+it('shows no caption that says nothing, and no count of pictures that cannot be opened', () => {
+  const body = recapAt(8).body as RecapBody;
+  const blocks = body.blocks.map((block) =>
+    block.type === 'picture' ? { ...block, caption: 'An illustration in this chapter' } : block,
+  );
+  prepare({}, { body: { ...body, blocks, doubtfulPictures: 9 } });
+  open(8);
+  expect(screen.getByRole('button', { name: /^Open picture/ })).toBeInTheDocument();
+  expect(screen.queryByText('An illustration in this chapter')).toBeNull();
+  expect(screen.queryByText(/hidden\./)).toBeNull();
 });

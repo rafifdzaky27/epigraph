@@ -1,7 +1,7 @@
 import {
   ApiError,
   api,
-  type Id,
+  Id,
   MAX_OPS_PER_REQUEST,
   newId,
   now,
@@ -491,6 +491,8 @@ export const createDevice = (options: DeviceOptions) => {
   };
 
   const pull = async (scope: Scope): Promise<Rev | null> => {
+    // An address with a typing error. The server refuses such an id, and that is no lost connection.
+    if (scope !== LIBRARY && !Id.safeParse(scope).success) return null;
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const since = (await withDatabase(storedScopes)).get(scope) ?? 0;
       try {
