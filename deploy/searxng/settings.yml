@@ -6,3 +6,14 @@ server:
 search:
   # The app reads JSON.
   formats: [html, json]
+outgoing:
+  # The default of 3 seconds is too short right after a start, when every connection is new.
+  request_timeout: 8.0
+  max_request_timeout: 10.0
+engines:
+  # Mostly fan art, with the name of the artist.
+  - name: artstation
+    disabled: false
+  # Its answers cannot be read at the moment, so it only costs time.
+  - name: duckduckgo images
+    disabled: true

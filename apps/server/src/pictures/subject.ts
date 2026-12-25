@@ -27,6 +27,8 @@ export interface Subject {
   cardId: Id | null;
   /** Words for the web search. */
   query: string;
+  /** Other words for the same, for when the first ones find nothing. Built from the name and the book only. */
+  otherQueries?: string[];
   /** Ticked chapters that the subject comes from, in reading order. Never empty. */
   chapterIds: Id[];
   /** Chapters behind `name` and `query`. Every picture that these words find or describe needs them. */
@@ -107,12 +109,20 @@ const cardSubject = (db: Db, ownerId: Id, card: Card): Subject => {
     .pluck()
     .get(card.latestChapterId);
   if (!bookId) throw new ApiError('not_found');
+  const names = bookNames(db, ownerId, bookId);
+  const query = queryFor(card.name, names);
+  const words = (...parts: (string | null)[]) => parts.filter(Boolean).join(' ').slice(0, 200);
   return {
     bookId,
     name: card.name,
     kind: card.kind,
     cardId: card.id,
-    query: queryFor(card.name, bookNames(db, ownerId, bookId)),
+    query,
+    otherQueries: [
+      // Sites of artists want all words in the title or the tags, so fewer words find more.
+      words(card.name, names.series ?? names.title),
+      words(card.name, names.title, names.author, 'art'),
+    ].filter((other) => other !== query),
     chapterIds: [...new Set(card.facts.map((fact) => fact.chapterId))],
     nameDeps: card.textDeps.name,
   };

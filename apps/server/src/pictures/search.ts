@@ -16,7 +16,7 @@ const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_STORED = 60;
 const PARALLEL_DOWNLOADS = 4;
 const MIN_SIDE = 200;
-const SAME_PICTURE = 6;
+export const SAME_PICTURE = 6;
 
 /** One result of an image search. */
 const Hit = z.object({
@@ -155,18 +155,26 @@ export const findFanArt = async (
   services: Services,
   ownerId: Id,
   subject: Subject,
-  options: { limit: number; fresh?: boolean; signal?: AbortSignal },
+  options: {
+    limit: number;
+    fresh?: boolean;
+    signal?: AbortSignal;
+    query?: string;
+    /** Pictures that were looked at before. They are left out, and the new ones are added. */
+    seen?: Set<string>;
+  },
 ): Promise<FoundPicture[]> => {
-  const { limit, fresh = false, signal } = options;
+  const { limit, fresh = false, signal, query = subject.query, seen = new Set() } = options;
   const check = () => requireTicked(services.db, ownerId, chaptersOf(subject));
   const search = { fresh, check, ...(signal && { signal }) };
-  const hits = await searchWeb(services, subject.query, search);
+  const hits = (await searchWeb(services, query, search)).filter((hit) => !seen.has(hit.image));
   const waiting = [...new Map(hits.map((hit) => [hit.image, hit])).values()].slice(0, limit * 3);
   const loaded: { hit: Hit; picture: Prepared }[] = [];
   while (waiting.length > 0 && loaded.length < limit) {
     const group = await Promise.all(waiting.splice(0, PARALLEL_DOWNLOADS).map((hit) => loadHit(hit, signal)));
     for (const item of group) {
       if (!item || loaded.length >= limit) continue;
+      seen.add(item.hit.image);
       const isCopy = loaded.some(
         ({ picture }) => distance(picture.phash, item.picture.phash) <= SAME_PICTURE,
       );

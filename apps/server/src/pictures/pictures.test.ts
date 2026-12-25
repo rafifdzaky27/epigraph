@@ -224,6 +224,8 @@ const setUp = (
 };
 
 const tessa = fixtureCardId('Tessa Venn');
+const odile = fixtureCardId('Odile Venn');
+const pim = fixtureCardId('Pim Venn');
 const card: PictureTarget = { type: 'card', cardId: tessa };
 /** The stored picture in the answer to a choice or a link. */
 const imageIn = async (response: Response) =>
@@ -871,6 +873,31 @@ describe('pictures of a recap', () => {
       waitUntil: pictureQuota(full.services, full.ownerId).resetsAt,
     });
     expect(web.forms).toHaveLength(1);
+  });
+
+  it('never gives two cards the same face, and tries other words before it draws', async () => {
+    const work = async (count: number) => {
+      offer(count);
+      const test = setUp({ requestsPerDay: 40 });
+      test.db.prepare('DELETE FROM picture_searches').run();
+      test.db.prepare('UPDATE cards SET hero_image_id = NULL, user_hero_image_id = NULL').run();
+      web.requests.length = 0;
+      const faces: (string | null | undefined)[] = [];
+      for (const targetId of [odile, pim]) {
+        await test.run(runRecapPicturesJob, { kind: 'recap_pictures', targetId });
+        const hero = visibleRow(test.db, test.ownerId, 'card', targetId)?.data.heroImageId;
+        const image = hero && visibleRow(test.db, test.ownerId, 'image', hero)?.data;
+        faces.push(image ? (image.sourceUrl ?? image.origin) : null);
+      }
+      return { faces, words: web.requests.filter((url) => url.startsWith('/search')).length };
+    };
+    // The second picture stays free, because the first card shows the first.
+    expect(await work(2)).toEqual({
+      faces: [`${web.address}/page-0`, `${web.address}/page-1`],
+      words: 2,
+    });
+    // One picture for both: the second card tries all three sets of words, and only then is it drawn.
+    expect(await work(1)).toEqual({ faces: [`${web.address}/page-0`, 'ai'], words: 4 });
   });
 
   it('uses a stored picture of the card without a search', async () => {

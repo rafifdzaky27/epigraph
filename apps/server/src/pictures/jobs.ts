@@ -19,10 +19,11 @@ import type { Services } from '../services';
 import { cardJobKey, cardsWithoutPicture, cardWishes, leastShown } from './card-wishes';
 import { checkPictures } from './check';
 import { drawCard } from './generate';
+import { distance } from './prepare';
 import { beginRequest, finishRequest, isRepeated } from './requests';
-import { findFanArt, storeFanArt } from './search';
+import { type FoundPicture, findFanArt, SAME_PICTURE, storeFanArt } from './search';
 import { addToCard, storeImage, storePrepared } from './store';
-import { subjectOf, wishSubject } from './subject';
+import { type Subject, subjectOf, wishSubject } from './subject';
 
 const SEARCH_LIMIT = 16;
 const WISH_LIMIT = 6;
@@ -114,6 +115,24 @@ const giveToCard = (db: Db, ownerId: Id, cardId: Id, imageIds: readonly Id[]): n
     return rev;
   });
 
+/**
+ * Fan art that can be the face of a card: safe, and not the face of another card already. A group picture would
+ * otherwise stand for everyone in it, and the reader could not tell them apart.
+ */
+const facesFor = (db: Db, ownerId: Id, cardId: Id, found: FoundPicture[]): FoundPicture[] => {
+  const taken = db
+    .prepare<[Id, Id], string>(
+      `SELECT i.phash FROM cards c JOIN images i ON i.id = coalesce(c.user_hero_image_id, c.hero_image_id)
+       WHERE c.owner_id = ? AND c.id <> ? AND i.phash IS NOT NULL AND i.deleted_at IS NULL`,
+    )
+    .pluck()
+    .all(ownerId, cardId);
+  return found.filter(
+    ({ verdict, picture }) =>
+      verdict === 'safe' && !taken.some((phash) => distance(phash, picture.phash) <= SAME_PICTURE),
+  );
+};
+
 /** Safe fan art for one wish. `left` counts pictures that may be spoilers. */
 const fanArtFor = async (
   services: Services,
@@ -126,7 +145,9 @@ const fanArtFor = async (
   const subject = wishSubject(db, run.ownerId, recap, wish);
   const found = await findFanArt(services, run.ownerId, subject, { limit: WISH_LIMIT, signal: run.signal });
   const { cardId } = wish;
-  const safe = found.filter((item) => item.verdict === 'safe').slice(0, cardId ? KEEP_FOR_CARD : 1);
+  const safe = cardId
+    ? facesFor(db, run.ownerId, cardId, found).slice(0, KEEP_FOR_CARD)
+    : found.filter((item) => item.verdict === 'safe').slice(0, 1);
   const stored: Id[] = [];
   for (const item of safe) stored.push(await storeFanArt(services, run.ownerId, recap.bookId, item));
   const [imageId] = stored;
@@ -140,7 +161,35 @@ const BLOCKED_MS = 30 * 60_000;
 /** Cards without fan art that wait for the image service. After a restart they are searched once more. */
 const waitForDrawing = new Set<Id>();
 
-/** The first picture of a card: safe fan art, or one that is drawn from the facts of the card. */
+/** Searches with one set of words after the other until there is fan art that fits the card. */
+const fanArtOfCard = async (
+  run: JobRun,
+  services: Services,
+  subject: Subject,
+  cardId: Id,
+): Promise<FoundPicture[]> => {
+  const seen = new Set<string>();
+  for (const query of [subject.query, ...(subject.otherQueries ?? [])]) {
+    try {
+      const options = { limit: WISH_LIMIT, signal: run.signal, query, seen };
+      const faces = facesFor(
+        services.db,
+        run.ownerId,
+        cardId,
+        await findFanArt(services, run.ownerId, subject, options),
+      );
+      if (faces.length > 0) return faces.slice(0, KEEP_FOR_CARD);
+    } catch (error) {
+      if (!(error instanceof JobError) || error.code !== 'search_blocked') throw error;
+      // Nobody waits for this picture, so it can come whenever the search works again.
+      const waitUntil = new Date(Date.now() + BLOCKED_MS).toISOString();
+      throw new JobError('search_blocked', { waitUntil });
+    }
+  }
+  return [];
+};
+
+/** The first picture of a card: safe fan art, or, only when no search finds any, one drawn from its facts. */
 const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Promise<void> => {
   const { db, events, config } = services;
   const card = visibleRow(db, run.ownerId, 'card', cardId)?.data;
@@ -148,17 +197,10 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
   const subject = subjectOf(db, run.ownerId, { type: 'card', cardId });
   const found =
     config.pictures.searxngUrl && !waitForDrawing.has(cardId)
-      ? await findFanArt(services, run.ownerId, subject, { limit: WISH_LIMIT, signal: run.signal }).catch(
-          (error) => {
-            if (!(error instanceof JobError) || error.code !== 'search_blocked') throw error;
-            // Nobody waits for this picture, so it can come whenever the search works again.
-            const waitUntil = new Date(Date.now() + BLOCKED_MS).toISOString();
-            throw new JobError('search_blocked', { waitUntil });
-          },
-        )
+      ? await fanArtOfCard(run, services, subject, cardId)
       : [];
   const stored: Id[] = [];
-  for (const item of found.filter(({ verdict }) => verdict === 'safe').slice(0, KEEP_FOR_CARD)) {
+  for (const item of found) {
     stored.push(await storeFanArt(services, run.ownerId, subject.bookId, item));
   }
   if (stored.length === 0) {
