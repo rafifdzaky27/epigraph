@@ -1,0 +1,12 @@
+node_modules
+dist
+.env*
+!.env.example
+/data/
+/apps/server/data/
+*.epub
+*.db*
+coverage
+test-results
+playwright-report
+.vite

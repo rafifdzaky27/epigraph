@@ -1,0 +1,193 @@
+import type {
+  Book,
+  BookDraft,
+  Card,
+  CardKind,
+  Chapter,
+  ConfirmBook,
+  EntityMap,
+  Id,
+  Image,
+  ImageVariant,
+  Mystery,
+  Note,
+  OpInput,
+  PictureRequest,
+  PictureTarget,
+  Question,
+  ReadingPosition,
+  Recap,
+  Relationship,
+  Series,
+  ServerStatus,
+  Session,
+  Settings,
+  SyncType,
+} from '@epigraph/shared';
+
+/**
+ * What every screen may use. Screens import only from `src/data` and never call `fetch` or Dexie.
+ *
+ * Reading hooks answer from the device. `undefined` means that the device has not answered yet, which takes
+ * a few milliseconds, so screens show nothing for it. `null` means that there is no such row for the reader.
+ */
+export type Loadable<T> = T | undefined;
+
+export interface LibraryView {
+  books: Book[];
+  series: Series[];
+}
+
+export interface RecapView {
+  chapter: Chapter;
+  /** Null while it is not ready. `chapter.recapState` says why. */
+  recap: Recap | null;
+}
+
+/** One line of "Previously on", from the summaries of the latest recaps in reading order. */
+export interface PreviouslyItem {
+  chapter: Chapter;
+  summary: string;
+}
+
+export interface CardFilter {
+  kind?: CardKind;
+  /** Matches names and aliases. */
+  search?: string;
+}
+
+export interface CardView {
+  card: Card;
+  /** `same_as` links are included, so that the screen can lead from a mask to the person. */
+  relationships: { relationship: Relationship; other: Card; direction: 'from' | 'to' }[];
+  mysteries: Mystery[];
+  notes: Note[];
+}
+
+export interface MysteryFilter {
+  view?: 'open' | 'solved' | 'mine';
+}
+
+export interface MysteryView {
+  mystery: Mystery;
+  cards: Card[];
+  notes: Note[];
+}
+
+export interface NoteView {
+  note: Note;
+  /** Null when the target is hidden or gone. Then the note is shown without a link. */
+  target: { label: string; to: string } | null;
+}
+
+export interface NoteFilter {
+  targetId?: Id;
+  search?: string;
+}
+
+export interface AskView {
+  /** Oldest first. */
+  questions: Question[];
+  /** From `scopeLabel`. Null when nothing is read, and then asking is not possible. */
+  scope: string | null;
+  suggestions: string[];
+  /** Sends the question. Resolves when the server has stored it, not when it is answered. */
+  ask(text: string): Promise<Question>;
+}
+
+export interface Suggestion {
+  position: ReadingPosition;
+  /** The chapter the other app is in. */
+  chapter: Chapter;
+  /** What `Update` ticks. Never empty: without anything to tick there is no suggestion. */
+  toTick: Chapter[];
+}
+
+/** Changes made on the device. Applied at once and sent in the background, also after a restart. */
+export interface Ops {
+  dispatch(op: OpInput): void;
+  /** Operations that the server has not confirmed yet. */
+  pending: number;
+}
+
+/** `login` means that the reader has to sign in again. All stored data stays readable. */
+export type ConnectionState = 'online' | 'offline' | 'login';
+
+export interface Connection {
+  state: ConnectionState;
+  syncing: boolean;
+  lastSyncAt: string | null;
+  retry(): void;
+  /** Opens `/auth/renew` and returns to the current screen. */
+  signIn(): void;
+}
+
+export interface PicturePicker {
+  /** The newest search and the newest generation for the target. */
+  search: Loadable<PictureRequest | null>;
+  generation: Loadable<PictureRequest | null>;
+  startSearch(options?: { fresh?: boolean }): Promise<void>;
+  generate(options?: { anotherAngle?: boolean }): Promise<void>;
+  reveal(candidateId: Id): Promise<void>;
+  choose(candidateId: Id, as: 'hero' | 'gallery'): Promise<Image>;
+  pasteLink(url: string, artist: string | null): Promise<Image>;
+}
+
+/** Everything of Add book. These calls need the network and throw `ApiError`. */
+export interface BookImport {
+  upload(file: File, onProgress: (share: number) => void, signal?: AbortSignal): Promise<BookDraft>;
+  loadDraft(bookId: Id): Promise<BookDraft>;
+  discard(bookId: Id): Promise<void>;
+  confirm(bookId: Id, input: ConfirmBook): Promise<void>;
+  series(): Promise<(Series & { nextNumber: number })[]>;
+}
+
+/**
+ * The hooks behind `src/data`. `fixture/` implements them with the invented novel. The real version reads
+ * Dexie. Both have to keep these signatures.
+ */
+export interface DataHooks {
+  useSession(): Loadable<Session | null>;
+  useLibrary(): Loadable<LibraryView>;
+  useBook(bookId: Id): Loadable<Book | null>;
+  /** In reading order. */
+  useChapters(bookId: Id): Loadable<Chapter[]>;
+  useRecap(chapterId: Id): Loadable<RecapView | null>;
+  /** The latest three read chapters with a recap, oldest first. */
+  usePreviously(bookId: Id): Loadable<PreviouslyItem[]>;
+  /** By name. */
+  useCards(bookId: Id, filter?: CardFilter): Loadable<Card[]>;
+  /** Cards that changed since the reader last opened them, newest first. */
+  useUpdatedCards(bookId: Id, limit: number): Loadable<Card[]>;
+  useCard(cardId: Id): Loadable<CardView | null>;
+  useRelationships(bookId: Id): Loadable<{ cards: Card[]; relationships: Relationship[] }>;
+  /** The ones touched last come first. */
+  useMysteries(bookId: Id, filter?: MysteryFilter): Loadable<Mystery[]>;
+  useMystery(mysteryId: Id): Loadable<MysteryView | null>;
+  /** Changed last comes first. */
+  useNotes(bookId: Id, filter?: NoteFilter): Loadable<NoteView[]>;
+  useAsk(bookId: Id): Loadable<AskView>;
+  /** What another reading app suggests, or null. */
+  useSuggestion(bookId: Id): Loadable<Suggestion | null>;
+  useImage(imageId: Id | null): Loadable<Image | null>;
+  /** Pictures of a book that may become its hero picture. */
+  useBookImages(bookId: Id): Loadable<Image[]>;
+  useSettings(): Loadable<Settings>;
+  useStatus(): Loadable<ServerStatus>;
+  /** Unfinished and failed jobs, and `Try again`. */
+  useJobs(): Loadable<{ jobs: ServerStatus['jobs']; retry(jobId: Id): Promise<void> }>;
+  useOps(): Ops;
+  useConnection(): Connection;
+  usePicturePicker(target: PictureTarget): PicturePicker;
+  useBookImport(): BookImport;
+  /** Asks for one hidden title. The chapter row changes when it arrives. */
+  useRevealTitle(): (chapterId: Id) => Promise<void>;
+  /** Makes a new key for reading apps. It is shown once. */
+  useCreateKosyncKey(): () => Promise<{ serverUrl: string; username: string; password: string }>;
+}
+
+/** Address of a stored picture. A picture that may be a spoiler always gives its blurred copy. */
+export type ImageSource = (image: Pick<Image, 'files'>, variant: ImageVariant) => string;
+
+/** All rows of one book on the device, by type and id. */
+export type DeviceRows = { [T in SyncType]: Map<Id, EntityMap[T]> };

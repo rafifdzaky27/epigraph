@@ -1,0 +1,100 @@
+import { z } from 'zod';
+import { ErrorCode } from './errors';
+import { Id, Timestamp } from './ids';
+
+export const JOB_KINDS = [
+  'question',
+  'picture_search',
+  'picture_generate',
+  'recap',
+  'recap_pictures',
+  'book_images',
+] as const;
+export const JobKind = z.enum(JOB_KINDS);
+export type JobKind = z.infer<typeof JobKind>;
+
+/** Lower runs first. Jobs of equal priority run in reading order, then in order of creation. */
+export const JOB_PRIORITY = {
+  question: 0,
+  picture_search: 10,
+  picture_generate: 10,
+  recap: 20,
+  recap_pictures: 30,
+  book_images: 40,
+} as const satisfies Record<JobKind, number>;
+
+/** Kinds that need Claude. They wait while the limit is reached or the login has expired. */
+export const AI_JOB_KINDS: readonly JobKind[] = [
+  'question',
+  'recap',
+  'recap_pictures',
+  'picture_search',
+  'picture_generate',
+];
+
+/** `paused` jobs continue on their own at `resumesAt`. `failed` jobs wait for "Try again". */
+export const JobState = z.enum(['queued', 'running', 'paused', 'failed', 'done']);
+export type JobState = z.infer<typeof JobState>;
+
+export const JOB_MAX_ATTEMPTS = 3;
+
+export const Job = z.object({
+  id: Id,
+  kind: JobKind,
+  state: JobState,
+  bookId: Id.nullable(),
+  /** Set for recap jobs, so the interface can name the chapter from its own data. */
+  chapterId: Id.nullable(),
+  /** The question or picture request the job works for. */
+  targetId: Id.nullable(),
+  attempts: z.int().min(0),
+  error: ErrorCode.nullable(),
+  resumesAt: Timestamp.nullable(),
+  createdAt: Timestamp,
+});
+export type Job = z.infer<typeof Job>;
+
+export const AiStatus = z.object({
+  state: z.enum(['ok', 'usage_limit', 'login_required', 'access_denied', 'unavailable']),
+  /** When the limit resets. Null when it is unknown or not reached. */
+  resetsAt: Timestamp.nullable(),
+  /** Used share of each limit window, 0 to 1, as last reported by the engine. */
+  windows: z.array(
+    z.object({
+      name: z.enum(['session', 'week', 'other']),
+      used: z.number().min(0),
+      resetsAt: Timestamp.nullable(),
+    }),
+  ),
+  checkedAt: Timestamp.nullable(),
+});
+export type AiStatus = z.infer<typeof AiStatus>;
+
+export const PictureQuota = z.object({
+  /** Requests, not pictures. One request makes four pictures. */
+  used: z.int().min(0),
+  limit: z.int().min(0),
+  resetsAt: Timestamp,
+});
+export type PictureQuota = z.infer<typeof PictureQuota>;
+
+export const KosyncStatus = z.object({
+  configured: z.boolean(),
+  username: z.string().nullable(),
+  lastSeenAt: Timestamp.nullable(),
+  lastDevice: z.string().nullable(),
+  /** Documents that were sent but do not belong to a book in the library. */
+  unmatchedDocuments: z.int().min(0),
+});
+export type KosyncStatus = z.infer<typeof KosyncStatus>;
+
+/** Everything that is about the server and not about a book. The device stores the latest copy. */
+export const ServerStatus = z.object({
+  ai: AiStatus,
+  pictures: PictureQuota,
+  kosync: KosyncStatus,
+  /** Unfinished and failed jobs in the order they will run, at most 100. */
+  jobs: z.array(Job).max(100),
+  at: Timestamp,
+});
+export type ServerStatus = z.infer<typeof ServerStatus>;

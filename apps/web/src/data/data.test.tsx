@@ -1,0 +1,136 @@
+import { newId, now, type Op, type OpInput } from '@epigraph/shared';
+import {
+  allOrds,
+  fixtureCardId,
+  fixtureIds,
+  fixtureMysteryId,
+  KNOCK_MYSTERY,
+  LAMP_MYSTERY,
+  tinyNovelRows,
+} from '@epigraph/shared/fixtures/tiny-novel';
+import { act, renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { applyOp } from './apply-op';
+import { fixtureStore, rowsFrom } from './fixture';
+import * as data from './index';
+import { selectPreviously, selectSuggestion } from './select';
+
+const { book } = fixtureIds;
+const rowsAt = (last: number) => rowsFrom(tinyNovelRows({ read: allOrds(last) }));
+const op = (input: OpInput) => ({ opId: newId(), at: now(), ...input }) as Op;
+
+beforeEach(() => fixtureStore.reset(rowsAt(9)));
+
+describe('applyOp', () => {
+  it('hides everything of an unticked chapter at once', () => {
+    const before = rowsAt(10);
+    const after = applyOp(
+      before,
+      op({ type: 'read.untick', payload: { bookId: book, chapterIds: [fixtureIds.chapter(10)] } }),
+    );
+    const lamp = after.mystery.get(fixtureMysteryId(LAMP_MYSTERY));
+    expect(before.mystery.get(fixtureMysteryId(LAMP_MYSTERY))?.answers).toHaveLength(1);
+    expect(lamp?.answers).toEqual([]);
+    expect(after.recap.has(fixtureIds.recap(10))).toBe(false);
+    expect([...after.relationship.values()].some((row) => row.type === 'same_as')).toBe(false);
+    expect(JSON.stringify([...after.card.values()])).not.toContain('did not drown');
+    expect(after.chapter.get(fixtureIds.chapter(10))).toMatchObject({
+      read: false,
+      title: null,
+      titleHidden: true,
+    });
+    expect(after.book.get(book)).toMatchObject({
+      chaptersRead: 10,
+      furthestChapterId: fixtureIds.chapter(9),
+    });
+  });
+
+  it('keeps notes of hidden targets', () => {
+    const target = fixtureCardId('Slackwater');
+    const note = op({
+      type: 'note.add',
+      payload: { noteId: newId(), bookId: book, targetType: 'card', targetId: target, text: 'Check this' },
+    });
+    const untick = op({
+      type: 'read.untick',
+      payload: { bookId: book, chapterIds: [fixtureIds.chapter(9)] },
+    });
+    const after = [note, untick].reduce(applyOp, rowsAt(9));
+    expect(after.card.has(target)).toBe(false);
+    expect(after.note.size).toBe(1);
+  });
+});
+
+describe('hooks', () => {
+  it('show new content after a tick and hide it after unticking', () => {
+    const { result } = renderHook(() => ({
+      ops: data.useOps(),
+      cards: data.useCards(book, { search: 'isolde' }),
+    }));
+    const summary = () => result.current.cards?.[0]?.summary;
+    const first = summary();
+    const chapterIds = [fixtureIds.chapter(10)];
+    act(() => result.current.ops.dispatch({ type: 'read.tick', payload: { bookId: book, chapterIds } }));
+    expect(summary()).toContain('did not drown');
+    act(() => result.current.ops.dispatch({ type: 'read.untick', payload: { bookId: book, chapterIds } }));
+    expect(summary()).toBe(first);
+  });
+
+  it('keep the text of the reader through ticks', () => {
+    const cardId = fixtureCardId('Isolde Venn');
+    const { result } = renderHook(() => ({ ops: data.useOps(), view: data.useCard(cardId) }));
+    act(() =>
+      result.current.ops.dispatch({ type: 'card.edit_summary', payload: { cardId, summary: 'My words' } }),
+    );
+    act(() =>
+      result.current.ops.dispatch({
+        type: 'read.tick',
+        payload: { bookId: book, chapterIds: [fixtureIds.chapter(10)] },
+      }),
+    );
+    expect(result.current.view?.card).toMatchObject({ summary: 'My words', edited: { summary: true } });
+  });
+
+  it('answer null for rows the reader may not see', () => {
+    expect(renderHook(() => data.useCard(newId())).result.current).toBeNull();
+    const { result } = renderHook(() => data.useMysteries(book, { view: 'open' }));
+    expect(result.current?.map((mystery) => mystery.question).sort()).toEqual([KNOCK_MYSTERY, LAMP_MYSTERY]);
+  });
+
+  it('gives only the blurred copy of a doubtful picture', () => {
+    const image = rowsAt(9).image.get(fixtureIds.image('tessa'));
+    expect(image?.blurOnly).toBe(true);
+    if (image) expect(data.imageSource(image, 'original')).toBe(data.imageSource(image, 'blur'));
+  });
+});
+
+describe('selectors', () => {
+  it('tell the latest three chapters in reading order', () => {
+    expect(selectPreviously(rowsAt(9), book).map((item) => item.chapter.ord)).toEqual([7, 8, 9]);
+  });
+
+  it('suggest ticks for the position of another app until it is dismissed', () => {
+    const rows = rowsAt(4);
+    rows.position.set(book, {
+      id: book,
+      bookId: book,
+      chapterId: fixtureIds.chapter(8),
+      percentage: 0.5,
+      device: 'Reader',
+      at: now(),
+      dismissed: false,
+    });
+    expect(selectSuggestion(rows, book)?.toTick.map((chapter) => chapter.ord)).toEqual([5, 6, 7]);
+    const after = applyOp(rows, op({ type: 'position.dismiss', payload: { bookId: book } }));
+    expect(selectSuggestion(after, book)).toBeNull();
+  });
+});
+
+it('uses a chosen picture for a book at once and returns to the cover', () => {
+  const rows = rowsAt(9);
+  const imageId = fixtureIds.image('bird');
+  const chosen = applyOp(rows, op({ type: 'book.set_hero', payload: { bookId: book, imageId } }));
+  expect(chosen.book.get(book)?.hero).toMatchObject({ imageId, width: 480 });
+  const back = applyOp(chosen, op({ type: 'book.set_hero', payload: { bookId: book, imageId: null } }));
+  expect(back.book.get(book)).toMatchObject({ hero: null, cover: { imageId: fixtureIds.image('cover') } });
+});

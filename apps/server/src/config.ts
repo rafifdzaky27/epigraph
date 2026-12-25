@@ -1,0 +1,89 @@
+import { resolve } from 'node:path';
+import { z } from 'zod';
+
+const empty = (value: unknown) => (value === '' ? undefined : value);
+const optional = z.preprocess(empty, z.string().optional());
+
+const Env = z
+  .object({
+    AUTH_MODE: z.enum(['dev', 'access']).default('dev'),
+    PORT: z.coerce.number().int().min(0).max(65_535).default(8080),
+    DATA_DIR: z.string().min(1).default('./data'),
+    AI_ENGINE: z.enum(['fake', 'cli']).default('fake'),
+    CLAUDE_CONFIG_DIR: optional,
+    ACCESS_TEAM_DOMAIN: optional,
+    ACCESS_AUDIENCE: optional,
+    PUBLIC_URL: z.preprocess(empty, z.url().default('http://localhost:5173')),
+    SEARXNG_URL: z.preprocess(empty, z.url().optional()),
+    CLOUDFLARE_ACCOUNT_ID: optional,
+    CLOUDFLARE_AI_TOKEN: optional,
+    PICTURE_REQUESTS_PER_DAY: z.coerce.number().int().min(0).default(20),
+    GIT_SHA: z.string().default('dev'),
+  })
+  .superRefine((env, context) => {
+    const need = (name: keyof typeof env, reason: string) => {
+      if (!env[name]) context.addIssue({ code: 'custom', path: [name], message: `is needed for ${reason}` });
+    };
+    if (env.AUTH_MODE === 'access') {
+      need('ACCESS_TEAM_DOMAIN', 'AUTH_MODE=access');
+      need('ACCESS_AUDIENCE', 'AUTH_MODE=access');
+    }
+    // Otherwise a missing variable would show fixture content to a real reader.
+    if (env.AUTH_MODE === 'access' && env.AI_ENGINE === 'fake') {
+      context.addIssue({ code: 'custom', path: ['AI_ENGINE'], message: 'fake is only for AUTH_MODE=dev' });
+    }
+    if (env.AI_ENGINE === 'cli') need('CLAUDE_CONFIG_DIR', 'AI_ENGINE=cli');
+  });
+
+export interface Config {
+  auth: { mode: 'dev' } | { mode: 'access'; teamDomain: string; audience: string };
+  host: string;
+  port: number;
+  dataDir: string;
+  publicUrl: string;
+  ai: { engine: 'fake' | 'cli'; claudeConfigDir: string | null };
+  pictures: {
+    searxngUrl: string | null;
+    cloudflare: { accountId: string; token: string } | null;
+    requestsPerDay: number;
+  };
+  version: string;
+}
+
+/** Reads the environment once at start. Error messages name variables and never their values. */
+export const loadConfig = (source: Record<string, string | undefined> = process.env): Config => {
+  const parsed = Env.safeParse(source);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`);
+    throw new Error(`Invalid configuration\n${problems.join('\n')}`);
+  }
+  const env = parsed.data;
+  return {
+    auth:
+      env.AUTH_MODE === 'access'
+        ? {
+            mode: 'access',
+            teamDomain: env.ACCESS_TEAM_DOMAIN as string,
+            audience: env.ACCESS_AUDIENCE as string,
+          }
+        : { mode: 'dev' },
+    // Development mode has no login, so it must not be reachable from the network.
+    host: env.AUTH_MODE === 'dev' ? '127.0.0.1' : '0.0.0.0',
+    port: env.PORT,
+    dataDir: resolve(env.DATA_DIR),
+    publicUrl: env.PUBLIC_URL,
+    ai: {
+      engine: env.AI_ENGINE,
+      claudeConfigDir: env.CLAUDE_CONFIG_DIR ? resolve(env.CLAUDE_CONFIG_DIR) : null,
+    },
+    pictures: {
+      searxngUrl: env.SEARXNG_URL ?? null,
+      cloudflare:
+        env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_AI_TOKEN
+          ? { accountId: env.CLOUDFLARE_ACCOUNT_ID, token: env.CLOUDFLARE_AI_TOKEN }
+          : null,
+      requestsPerDay: env.PICTURE_REQUESTS_PER_DAY,
+    },
+    version: env.GIT_SHA,
+  };
+};

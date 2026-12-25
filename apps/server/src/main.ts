@@ -1,0 +1,56 @@
+import { join } from 'node:path';
+import type { JobKind } from '@epigraph/shared';
+import { serve } from '@hono/node-server';
+import { createEngine } from './ai/index';
+import { createApp } from './app';
+import { loadConfig } from './config';
+import { migrate, openDb } from './db/index';
+import { createEventBus } from './events/index';
+import { createFileStore } from './files/index';
+import { createJobQueue, type JobHandler } from './jobs/index';
+import { runBookImagesJob, runGenerateJob, runRecapPicturesJob, runSearchJob } from './pictures/index';
+import { runQuestionJob, runRecapJob } from './pipeline/index';
+import type { Services } from './services';
+import { serveWeb } from './web';
+
+const handlers: Record<JobKind, JobHandler> = {
+  question: runQuestionJob,
+  recap: runRecapJob,
+  recap_pictures: runRecapPicturesJob,
+  picture_search: runSearchJob,
+  picture_generate: runGenerateJob,
+  book_images: runBookImagesJob,
+};
+
+const config = loadConfig();
+const db = openDb(join(config.dataDir, 'epigraph.db'));
+const applied = migrate(db);
+if (applied.length > 0) console.log(`Applied ${applied.join(', ')}`);
+
+const base = {
+  config,
+  db,
+  engine: createEngine(config.ai),
+  events: createEventBus(),
+  files: createFileStore(config.dataDir),
+};
+const services: Services = { ...base, jobs: createJobQueue(base) };
+const app = createApp(services);
+serveWeb(app);
+services.jobs.start(handlers);
+
+const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (address) => {
+  console.log(`Epigraph ${config.version} on http://${config.host}:${address.port}`);
+});
+
+let stopping = false;
+const stop = async () => {
+  if (stopping) return;
+  stopping = true;
+  server.close();
+  await services.jobs.stop();
+  db.close();
+  process.exit(0);
+};
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);

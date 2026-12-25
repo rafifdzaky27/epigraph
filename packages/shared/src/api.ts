@@ -1,0 +1,334 @@
+import { z } from 'zod';
+import { BookPicture, Chapter, Image, ImageFiles, Question, Series } from './entities';
+import { ChapterKind, ImageOrigin, type ImageVariant } from './enums';
+import { ErrorCode } from './errors';
+import { Id, Timestamp } from './ids';
+import { OpsRequest, OpsResponse } from './ops';
+import { Job, ServerStatus } from './status';
+import { SyncQuery, SyncResponse } from './sync';
+
+/**
+ * Every HTTP route of the server. The server registers handlers with `route(app, api.x, handler)` and the
+ * web app calls them with `request(api.x, { params, query, body })`. Both sides validate with these schemas.
+ *
+ * `/kosync/*` follows the KOReader protocol and is described in the kosync module instead.
+ */
+
+export interface RouteDef {
+  method: 'GET' | 'POST' | 'DELETE';
+  path: string;
+  params?: z.ZodType;
+  query?: z.ZodType;
+  /** JSON body. */
+  body?: z.ZodType;
+  /** `json` unless stated. The other kinds are not validated. */
+  kind?: 'json' | 'binary' | 'events' | 'redirect';
+  /** 200 unless stated. 202 means that a job does the work and the answer names it in `jobId`. */
+  status?: 200 | 202;
+  /** `raw` when the request body is a file and not JSON. */
+  upload?: 'raw';
+  response: z.ZodType;
+}
+
+const define = <const R extends RouteDef>(route: R): R => route;
+const ById = z.object({ id: Id });
+const Ok = z.object({ ok: z.literal(true) });
+
+export const Session = z.object({
+  user: z.object({ id: Id, name: z.string(), email: z.string() }),
+  authMode: z.enum(['dev', 'access']),
+  /** A demo account cannot ask freely or upload. The interface explains it instead of hiding it. */
+  features: z.object({ ask: z.boolean(), upload: z.boolean(), generatePictures: z.boolean() }),
+  version: z.string(),
+});
+export type Session = z.infer<typeof Session>;
+
+/** A chapter as found in the uploaded file, before the reader confirmed the list. */
+export const DraftChapter = Chapter.pick({
+  id: true,
+  ord: true,
+  kind: true,
+  number: true,
+  title: true,
+  titleHidden: true,
+  part: true,
+  partTitle: true,
+  partTitleHidden: true,
+}).extend({
+  words: z.int().min(0),
+  /** False for title pages, notes and similar parts. The reader can switch it. */
+  included: z.boolean(),
+});
+export type DraftChapter = z.infer<typeof DraftChapter>;
+
+/** The answer to an upload. The book stays a draft and off every device until it is confirmed. */
+export const BookDraft = z.object({
+  id: Id,
+  title: z.string(),
+  author: z.string().nullable(),
+  cover: BookPicture.nullable(),
+  /** From the metadata of the file, when it names a series. */
+  suggestedSeries: z.object({ name: z.string(), number: z.int().min(1).nullable() }).nullable(),
+  chapters: z.array(DraftChapter).min(1),
+});
+export type BookDraft = z.infer<typeof BookDraft>;
+
+export const SeriesChoice = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('none') }),
+  z.object({ kind: z.literal('existing'), seriesId: Id, number: z.int().min(1) }),
+  z.object({ kind: z.literal('new'), name: z.string().trim().min(1).max(200), number: z.int().min(1) }),
+]);
+export type SeriesChoice = z.infer<typeof SeriesChoice>;
+
+export const ConfirmBook = z.object({
+  title: z.string().trim().min(1).max(500),
+  author: z.string().trim().max(500).nullable(),
+  series: SeriesChoice,
+  /** Only the chapters the reader corrected. */
+  corrections: z.array(
+    z.object({
+      chapterId: Id,
+      kind: ChapterKind.optional(),
+      number: z.int().min(0).nullable().optional(),
+      included: z.boolean().optional(),
+    }),
+  ),
+  /** "Where are you now?" Empty for "I have not started yet". Single chapters may be missing. */
+  readChapterIds: z.array(Id),
+});
+export type ConfirmBook = z.infer<typeof ConfirmBook>;
+
+export const PictureTarget = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('card'), cardId: Id }),
+  z.object({ type: z.literal('book'), bookId: Id }),
+  /** Replaces one picture in a recap. */
+  z.object({ type: z.literal('recap_block'), recapId: Id, blockId: Id }),
+]);
+export type PictureTarget = z.infer<typeof PictureTarget>;
+
+export const PictureCandidate = z.object({
+  id: Id,
+  origin: ImageOrigin,
+  /** See `Image.blurOnly`. */
+  blurOnly: z.boolean(),
+  files: ImageFiles,
+  description: z.string().nullable(),
+  artist: z.string().nullable(),
+  sourceName: z.string().nullable(),
+  sourceUrl: z.url().nullable(),
+  width: z.int().min(1),
+  height: z.int().min(1),
+  closeToReference: z.boolean(),
+  /** Set after the candidate was chosen and stored. */
+  imageId: Id.nullable(),
+});
+export type PictureCandidate = z.infer<typeof PictureCandidate>;
+
+/** One visit to the picker: a search, or one generation with four pictures. */
+export const PictureRequest = z.object({
+  id: Id,
+  bookId: Id,
+  kind: z.enum(['search', 'generate']),
+  target: PictureTarget,
+  state: z.enum(['queued', 'running', 'done', 'failed']),
+  error: ErrorCode.nullable(),
+  resumesAt: Timestamp.nullable(),
+  jobId: Id.nullable(),
+  candidates: z.array(PictureCandidate),
+  /** Fan art the generated pictures are based on. Empty means "Made from the book text only". */
+  references: z.array(Image),
+  createdAt: Timestamp,
+});
+export type PictureRequest = z.infer<typeof PictureRequest>;
+
+export const GENERATED_PER_REQUEST = 4;
+
+export const api = {
+  health: define({
+    method: 'GET',
+    path: '/healthz',
+    /** Answers once the database is open and migrated. Never calls the AI or the internet. */
+    response: z.object({ version: z.string() }),
+  }),
+  /** Behind Cloudflare Access, so opening it signs in again and then returns to a local path. */
+  renewSession: define({
+    method: 'GET',
+    path: '/auth/renew',
+    query: z.object({
+      next: z
+        .string()
+        .regex(/^\/(?![/\\])/)
+        .max(500),
+    }),
+    kind: 'redirect',
+    response: z.unknown(),
+  }),
+  session: define({ method: 'GET', path: '/api/session', response: Session }),
+
+  sync: define({ method: 'GET', path: '/api/sync', query: SyncQuery, response: SyncResponse }),
+  ops: define({ method: 'POST', path: '/api/ops', body: OpsRequest, response: OpsResponse }),
+  /** Server-sent events, see `ServerEvent`. */
+  events: define({ method: 'GET', path: '/api/events', kind: 'events', response: z.unknown() }),
+  status: define({ method: 'GET', path: '/api/status', response: ServerStatus }),
+
+  /**
+   * The body is the EPUB itself. The header `x-file-name` holds the URI-encoded file name.
+   * Fails with book_exists, epub_drm, epub_invalid, epub_no_chapters or file_too_large.
+   */
+  uploadBook: define({ method: 'POST', path: '/api/books', upload: 'raw', response: BookDraft }),
+  /** For returning to a draft after a reload. */
+  bookDraft: define({ method: 'GET', path: '/api/books/:id/draft', params: ById, response: BookDraft }),
+  confirmBook: define({
+    method: 'POST',
+    path: '/api/books/:id/confirm',
+    params: ById,
+    body: ConfirmBook,
+    response: z.object({ bookId: Id }),
+  }),
+  /** Only for drafts. A confirmed book answers with conflict. */
+  discardDraft: define({ method: 'DELETE', path: '/api/books/:id/draft', params: ById, response: Ok }),
+  listSeries: define({
+    method: 'GET',
+    path: '/api/series',
+    /** `nextNumber` is the suggested position for one more book. */
+    response: z.object({ series: z.array(Series.extend({ nextNumber: z.int().min(1) })) }),
+  }),
+  /** Shows the title of one chapter, also in a draft, and remembers the choice. */
+  revealTitle: define({
+    method: 'POST',
+    path: '/api/chapters/:id/reveal-title',
+    params: ById,
+    response: z.object({
+      chapterId: Id,
+      title: z.string().nullable(),
+      partTitle: z.string().nullable(),
+    }),
+  }),
+
+  /** The device creates the id, so a repeated request does not ask twice. Fails with nothing_read. */
+  ask: define({
+    method: 'POST',
+    path: '/api/questions',
+    status: 202,
+    body: z.object({ id: Id, bookId: Id, text: z.string().trim().min(1).max(1000) }),
+    response: Question,
+  }),
+  /** Runs a failed job again. */
+  retryJob: define({ method: 'POST', path: '/api/jobs/:id/retry', status: 202, params: ById, response: Job }),
+
+  /** Starts a search, or answers with the stored result of the same search unless `fresh` is set. */
+  searchPictures: define({
+    method: 'POST',
+    path: '/api/pictures/search',
+    status: 202,
+    body: z.object({ target: PictureTarget, fresh: z.boolean() }),
+    response: PictureRequest,
+  }),
+  /** Uses one request of the daily quota and makes four pictures. */
+  generatePictures: define({
+    method: 'POST',
+    path: '/api/pictures/generate',
+    status: 202,
+    body: z.object({
+      target: PictureTarget,
+      /** Set for `Try another angle`: the request whose result should be varied. */
+      anotherAngleOf: Id.nullable(),
+    }),
+    response: PictureRequest,
+  }),
+  pictureRequest: define({
+    method: 'GET',
+    path: '/api/pictures/requests/:id',
+    params: ById,
+    response: PictureRequest,
+  }),
+  /** The newest request for a target, so that the picker opens where it was left. */
+  latestPictureRequest: define({
+    method: 'POST',
+    path: '/api/pictures/latest',
+    body: z.object({ target: PictureTarget, kind: z.enum(['search', 'generate']) }),
+    response: z.object({ request: PictureRequest.nullable() }),
+  }),
+  revealCandidate: define({
+    method: 'POST',
+    path: '/api/pictures/candidates/:id/reveal',
+    params: ById,
+    response: PictureCandidate,
+  }),
+  /** Stores a copy of the candidate and uses it for the target of its request. */
+  chooseCandidate: define({
+    method: 'POST',
+    path: '/api/pictures/candidates/:id/choose',
+    params: ById,
+    /**
+     * `hero` makes it the main picture and `gallery` only adds it to the card. For a recap block both
+     * replace the picture of that block.
+     */
+    body: z.object({ as: z.enum(['hero', 'gallery']) }),
+    response: z.object({ image: Image }),
+  }),
+  /** Stores a copy of a picture from a web address given by the reader. */
+  pasteLink: define({
+    method: 'POST',
+    path: '/api/pictures/link',
+    body: z.object({
+      target: PictureTarget,
+      url: z.url({ protocol: /^https?$/ }).max(2000),
+      artist: z.string().trim().max(200).nullable(),
+    }),
+    response: z.object({ image: Image }),
+  }),
+  /** One stored file of a picture. Private and immutable. Files of hidden pictures answer not_found. */
+  imageFile: define({
+    method: 'GET',
+    path: '/img/:id',
+    params: ById,
+    kind: 'binary',
+    response: z.unknown(),
+  }),
+
+  /** Makes a new sync key for reading apps. The key is shown once and only its hash is stored. */
+  createKosyncKey: define({
+    method: 'POST',
+    path: '/api/kosync/key',
+    response: z.object({ serverUrl: z.string(), username: z.string(), password: z.string() }),
+  }),
+} as const;
+
+export type Api = typeof api;
+export type ApiRoute = Api[keyof Api];
+
+type Out<S> = S extends z.ZodType ? z.output<S> : undefined;
+type In<S> = S extends z.ZodType ? z.input<S> : undefined;
+type Field<R, K extends string> = R extends { [P in K]: infer S } ? S : undefined;
+
+export type RouteParams<R extends RouteDef> = Out<Field<R, 'params'>>;
+export type RouteQuery<R extends RouteDef> = Out<Field<R, 'query'>>;
+export type RouteBody<R extends RouteDef> = Out<Field<R, 'body'>>;
+export type RouteResponse<R extends RouteDef> = z.output<R['response']>;
+
+/** What a caller passes. Only the parts that the route has are required. */
+export type RouteInput<R extends RouteDef> = {
+  [K in 'params' | 'query' | 'body' as Field<R, K> extends z.ZodType ? K : never]: In<Field<R, K>>;
+};
+
+/** Fills `:name` parts and appends the query. */
+export const buildUrl = (
+  route: RouteDef,
+  input: { params?: Record<string, unknown>; query?: Record<string, unknown> } = {},
+): string => {
+  const path = route.path.replace(/:(\w+)/g, (_, name: string) => {
+    const value = input.params?.[name];
+    if (value === undefined) throw new Error(`Missing "${name}" for ${route.path}`);
+    return encodeURIComponent(String(value));
+  });
+  const query = Object.entries(input.query ?? {})
+    .filter(([, value]) => value !== undefined && value !== null)
+    .map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`)
+    .join('&');
+  return query ? `${path}?${query}` : path;
+};
+
+/** The address of a picture, or of its blurred copy when nothing else may be shown. */
+export const imageUrl = (image: { files: ImageFiles }, variant: ImageVariant): string =>
+  buildUrl(api.imageFile, { params: { id: image.files[variant] ?? image.files.blur } });

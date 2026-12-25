@@ -1,0 +1,17 @@
+/* Starting values. The design specification replaces them, the names stay. */
+:root {
+  --color-background: #0e1116;
+  --color-glow: #1d2836;
+  --color-accent: #e3b873;
+  --color-text: #f2efe9;
+  --color-text-muted: #b4b2ad;
+  --color-line: #ffffff24;
+  --color-glass: #ffffff14;
+  --color-danger: #f0958a;
+  --backdrop: none;
+
+  --font-body: "Hanken Grotesk Variable", system-ui, sans-serif;
+  --space: 4px;
+  --radius: 12px;
+  --tap: 44px;
+}

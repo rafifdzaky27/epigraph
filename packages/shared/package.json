@@ -1,0 +1,18 @@
+{
+  "name": "@epigraph/shared",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./fixtures/tiny-novel": "./fixtures/tiny-novel/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "uuidv7": "^1.2.1",
+    "zod": "^4.6.7"
+  }
+}

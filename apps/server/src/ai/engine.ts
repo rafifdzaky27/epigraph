@@ -1,0 +1,51 @@
+import type { AiFailureReason, AiStatus, AiTask, Timestamp } from '@epigraph/shared';
+import type { ZodType } from 'zod';
+
+export interface ImageInput {
+  /** The key that the prompt uses for this picture. */
+  key: string;
+  mime: 'image/jpeg' | 'image/png' | 'image/webp';
+  data: Uint8Array;
+}
+
+export interface AiRequest<T> {
+  /** For the log, for usage and for the fake engine. Not sent to the AI. */
+  task: AiTask;
+  /** The chapter key of a recap or audit, or the text of a question. Not sent to the AI. */
+  subject: string;
+  system: string;
+  prompt: string;
+  images?: ImageInput[];
+  schema: ZodType<T>;
+  /** `main` writes recaps and answers. `light` is a smaller model for checks. */
+  tier: 'main' | 'light';
+  signal?: AbortSignal;
+  timeoutMs: number;
+}
+
+export interface Usage {
+  inputTokens: number;
+  outputTokens: number;
+  durationMs: number;
+}
+
+export type AiResult<T> =
+  | { ok: true; data: T; usage: Usage }
+  | {
+      ok: false;
+      reason: AiFailureReason;
+      /** Only for `usage_limit`, and null when the engine did not say. */
+      resetsAt: Timestamp | null;
+      /** For the log. Never contains the prompt or the answer. */
+      message: string;
+    };
+
+export type EngineStatus = Omit<AiStatus, 'checkedAt'>;
+
+/** The only way to the AI. Calls never throw: every failure is an `AiResult`. */
+export interface AiEngine {
+  readonly name: string;
+  run<T>(request: AiRequest<T>): Promise<AiResult<T>>;
+  /** What the engine last learned about its limits and login. Does not call the AI. */
+  status(): EngineStatus;
+}

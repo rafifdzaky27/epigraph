@@ -1,0 +1,325 @@
+import { type Card, type Chapter, furthestRead, type Id, type Mystery, type Op } from '@epigraph/shared';
+import type { DeviceRows } from './types';
+
+/**
+ * The local effect of one operation, before the server has seen it. The server's rows replace the result
+ * with the next sync. Returns new maps for the types that changed and leaves `rows` as it was.
+ *
+ * Not everything can be shown early: ticking a chapter does not bring back hidden rows, and revealed or
+ * restored content comes from the server.
+ */
+export const applyOp = (rows: DeviceRows, op: Op): DeviceRows => {
+  const next: DeviceRows = { ...rows };
+  const patch = <T extends keyof DeviceRows>(
+    type: T,
+    id: Id,
+    change: (row: DeviceRows[T] extends Map<Id, infer R> ? R : never) => object,
+  ) => {
+    const row = next[type].get(id);
+    if (!row) return;
+    const copy = new Map(next[type] as Map<Id, unknown>);
+    copy.set(id, { ...row, ...change(row as never) });
+    next[type] = copy as DeviceRows[T];
+  };
+  const put = <T extends keyof DeviceRows>(
+    type: T,
+    row: DeviceRows[T] extends Map<Id, infer R> ? R : never,
+  ) => {
+    const copy = new Map(next[type] as Map<Id, unknown>);
+    copy.set((row as { id: Id }).id, row);
+    next[type] = copy as DeviceRows[T];
+  };
+  const remove = (type: keyof DeviceRows, id: Id) => {
+    const copy = new Map(next[type] as Map<Id, unknown>);
+    copy.delete(id);
+    next[type] = copy as never;
+  };
+  const scopeOf = (bookId: Id) => {
+    const seriesId = next.book.get(bookId)?.seriesId ?? null;
+    return { seriesId, bookId: seriesId ? null : bookId };
+  };
+  const chaptersOf = (bookId: Id) => [...next.chapter.values()].filter((row) => row.bookId === bookId);
+  const setRead = (bookId: Id, ids: Id[], read: boolean) => {
+    for (const id of ids) {
+      patch('chapter', id, (chapter: Chapter) =>
+        chapter.read === read
+          ? {}
+          : {
+              read,
+              readAt: read ? op.at : null,
+              recapState: read ? 'queued' : 'none',
+              ...(read ? {} : hideTitle(chapter)),
+            },
+      );
+    }
+    const chapters = chaptersOf(bookId);
+    patch('book', bookId, () => ({
+      chaptersRead: chapters.filter((chapter) => chapter.read).length,
+      furthestChapterId: furthestRead(chapters)?.id ?? null,
+    }));
+    if (!read) hideDependents(next, new Set(ids));
+  };
+  const hideTitle = (chapter: Chapter) => {
+    const settings = [...next.settings.values()][0];
+    return settings?.showUnreadTitles || chapter.title === null ? {} : { title: null, titleHidden: true };
+  };
+
+  switch (op.type) {
+    case 'read.tick':
+      setRead(op.payload.bookId, op.payload.chapterIds, true);
+      break;
+    case 'read.untick':
+      setRead(op.payload.bookId, op.payload.chapterIds, false);
+      break;
+    case 'read.tick_up_to': {
+      const target = next.chapter.get(op.payload.chapterId);
+      const ids = chaptersOf(op.payload.bookId)
+        .filter((chapter) => target && !chapter.read && chapter.ord <= target.ord)
+        .map((chapter) => chapter.id);
+      setRead(op.payload.bookId, ids, true);
+      break;
+    }
+    case 'card.edit_summary': {
+      const { cardId, summary } = op.payload;
+      // Null brings back the book's text, which only the server has.
+      patch('card', cardId, (card: Card) => ({
+        summary: summary ?? card.summary,
+        edited: { ...card.edited, summary: summary !== null },
+      }));
+      break;
+    }
+    case 'card.edit_name': {
+      const { cardId, name } = op.payload;
+      patch('card', cardId, (card: Card) => ({
+        name: name ?? card.name,
+        edited: { ...card.edited, name: name !== null },
+      }));
+      break;
+    }
+    case 'card.edit_aliases': {
+      const { cardId, aliases } = op.payload;
+      patch('card', cardId, (card: Card) => ({
+        aliases: aliases ?? card.aliases,
+        edited: { ...card.edited, aliases: aliases !== null },
+      }));
+      break;
+    }
+    case 'card.set_hero':
+      patch('card', op.payload.cardId, () => ({ heroImageId: op.payload.imageId }));
+      break;
+    case 'book.set_hero': {
+      const { bookId, imageId } = op.payload;
+      // Only the server can make the new background picture. The colours are known already.
+      const image = imageId ? next.image.get(imageId) : undefined;
+      const colours = image ?? next.image.get(next.book.get(bookId)?.cover?.imageId ?? '');
+      patch('book', bookId, (book) => ({
+        hero: image
+          ? { imageId: image.id, files: image.files, width: image.width, height: image.height }
+          : null,
+        palette: colours?.palette ?? book.palette,
+      }));
+      break;
+    }
+    case 'note.add': {
+      const { noteId, ...note } = op.payload;
+      put('note', { id: noteId, ...note, createdAt: op.at, updatedAt: op.at });
+      break;
+    }
+    case 'note.edit':
+      patch('note', op.payload.noteId, () => ({ text: op.payload.text, updatedAt: op.at }));
+      break;
+    case 'note.delete':
+      remove('note', op.payload.noteId);
+      break;
+    case 'mystery.add': {
+      const { mysteryId, bookId, question, cardIds } = op.payload;
+      put('mystery', newMystery(mysteryId, question, op.at, { ...scopeOf(bookId), cardIds }));
+      break;
+    }
+    case 'mystery.edit_question':
+      patch('mystery', op.payload.mysteryId, () => ({ question: op.payload.question, updatedAt: op.at }));
+      break;
+    case 'mystery.delete':
+      remove('mystery', op.payload.mysteryId);
+      break;
+    case 'mystery.write_theory':
+      patch('mystery', op.payload.mysteryId, () => ({ theory: op.payload.theory, updatedAt: op.at }));
+      break;
+    case 'mystery.set_status': {
+      const { mysteryId, status, answer } = op.payload;
+      patch('mystery', mysteryId, () => ({
+        status,
+        statusSetByReader: status,
+        readerAnswer: status === 'solved' ? answer : null,
+        updatedAt: op.at,
+      }));
+      break;
+    }
+    case 'mystery.accept_answer':
+      patch('mystery', op.payload.mysteryId, (mystery: Mystery) => ({
+        status: 'solved',
+        statusSetByReader: null,
+        answers: mystery.answers.map((answer) =>
+          answer.id === op.payload.answerId ? { ...answer, state: 'accepted' as const } : answer,
+        ),
+      }));
+      break;
+    case 'mystery.reject_answer':
+      patch('mystery', op.payload.mysteryId, (mystery: Mystery) => {
+        const answers = mystery.answers.filter((answer) => answer.id !== op.payload.answerId);
+        const solved = answers.some((answer) => answer.state === 'accepted');
+        return { answers, status: mystery.statusSetByReader ?? (solved ? 'solved' : 'open') };
+      });
+      break;
+    case 'clue.add': {
+      const { clueId, mysteryId, ...clue } = op.payload;
+      patch('mystery', mysteryId, (mystery: Mystery) => ({
+        clues: sortClues(next, [
+          ...mystery.clues,
+          { id: clueId, ...clue, deps: [], origin: 'user', addedAt: op.at },
+        ]),
+        updatedAt: op.at,
+      }));
+      break;
+    }
+    case 'clue.delete':
+      patch('mystery', op.payload.mysteryId, (mystery: Mystery) => ({
+        clues: mystery.clues.filter((clue) => clue.id !== op.payload.clueId),
+      }));
+      break;
+    case 'question.save_as_mystery': {
+      const { questionId, mysteryId, clueIds } = op.payload;
+      const question = next.question.get(questionId);
+      if (!question) break;
+      const clues = question.answer?.kind === 'not_revealed' ? question.answer.clues : [];
+      put('mystery', {
+        ...newMystery(mysteryId, question.text, op.at, { ...scopeOf(question.bookId), cardIds: [] }),
+        clues: sortClues(
+          next,
+          clues.flatMap(({ chapterId, quote }, index) => {
+            const id = clueIds[index];
+            return id
+              ? [
+                  {
+                    id,
+                    chapterId,
+                    deps: [chapterId],
+                    text: quote,
+                    quote,
+                    origin: 'ai' as const,
+                    addedAt: op.at,
+                  },
+                ]
+              : [];
+          }),
+        ),
+      });
+      patch('question', questionId, () => ({ mysteryId }));
+      break;
+    }
+    case 'recap.remove_picture':
+      patch('recap', op.payload.recapId, (recap) =>
+        recap.body
+          ? {
+              body: {
+                ...recap.body,
+                blocks: recap.body.blocks.filter((block) => block.id !== op.payload.blockId),
+              },
+            }
+          : {},
+      );
+      break;
+    case 'recap.set_picture': {
+      const { recapId, blockId, imageId } = op.payload;
+      patch('recap', recapId, (recap) =>
+        recap.body
+          ? {
+              body: {
+                ...recap.body,
+                blocks: recap.body.blocks.map((block) =>
+                  block.id === blockId && block.type === 'picture' ? { ...block, imageId } : block,
+                ),
+              },
+            }
+          : {},
+      );
+      break;
+    }
+    case 'seen.mark': {
+      const { targetType, targetIds } = op.payload;
+      for (const id of targetIds) patch(targetType, id, () => ({ seenAt: op.at }));
+      break;
+    }
+    case 'position.dismiss':
+      for (const row of next.position.values()) {
+        if (row.bookId === op.payload.bookId) patch('position', row.id, () => ({ dismissed: true }));
+      }
+      break;
+    case 'settings.update':
+      for (const id of next.settings.keys()) patch('settings', id, () => op.payload);
+      break;
+    case 'recap.restore_picture':
+    case 'held.reveal':
+      break;
+  }
+  return next;
+};
+
+const newMystery = (
+  id: Id,
+  question: string,
+  at: string,
+  scope: Pick<Mystery, 'seriesId' | 'bookId' | 'cardIds'>,
+): Mystery => ({
+  id,
+  ...scope,
+  question,
+  origin: 'user',
+  deps: [],
+  status: 'open',
+  statusSetByReader: null,
+  readerAnswer: null,
+  theory: null,
+  clues: [],
+  answers: [],
+  createdAt: at,
+  updatedAt: at,
+  seenAt: at,
+});
+
+const sortClues = (rows: DeviceRows, clues: Mystery['clues']): Mystery['clues'] => {
+  const ord = (chapterId: Id) => rows.chapter.get(chapterId)?.ord ?? Number.MAX_SAFE_INTEGER;
+  return [...clues].sort((a, b) => ord(a.chapterId) - ord(b.chapterId));
+};
+
+/** Hides everything that needs one of the unticked chapters. */
+const hideDependents = (rows: DeviceRows, unticked: ReadonlySet<Id>): void => {
+  const stays = ({ deps }: { deps: Id[] }) => !deps.some((id) => unticked.has(id));
+  rows.recap = new Map([...rows.recap].filter(([, row]) => stays(row)));
+  rows.relationship = new Map([...rows.relationship].filter(([, row]) => stays(row)));
+  rows.image = new Map([...rows.image].filter(([, row]) => stays(row)));
+  rows.question = new Map(
+    [...rows.question].map(([id, row]) => [id, stays(row) ? row : { ...row, state: 'hidden', answer: null }]),
+  );
+  rows.card = new Map(
+    [...rows.card].flatMap(([id, card]): [Id, Card][] => {
+      const facts = card.facts.filter(stays);
+      const latest = facts.at(-1);
+      if (!latest) return [];
+      if (facts.length === card.facts.length) return [[id, card]];
+      // The older summary and names are on the server. Until they arrive, no text is better than a spoiler.
+      const summary = card.edited.summary ? card.summary : '';
+      const aliases = card.edited.aliases ? card.aliases : [];
+      return [[id, { ...card, facts, summary, aliases, latestChapterId: latest.chapterId }]];
+    }),
+  );
+  rows.mystery = new Map(
+    [...rows.mystery].flatMap(([id, mystery]): [Id, Mystery][] => {
+      if (!stays(mystery)) return [];
+      const answers = mystery.answers.filter(stays);
+      const solved = answers.some((answer) => answer.state === 'accepted');
+      const status = mystery.statusSetByReader ?? (solved ? 'solved' : 'open');
+      return [[id, { ...mystery, clues: mystery.clues.filter(stays), answers, status }]];
+    }),
+  );
+};
