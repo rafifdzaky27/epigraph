@@ -859,20 +859,24 @@ describe('pictures of a recap', () => {
     });
 
     web.search.status = 200;
-    web.search.body = { results: [] };
+    // A result that cannot be loaded is remembered like any other, so the words are sent only once.
+    web.search.body = { results: [{ url: `${web.address}/gone`, img_src: `${web.address}/gone.png` }] };
     const drawn = setUp({ requestsPerDay: 40 });
     drawn.db.prepare('DELETE FROM picture_searches').run();
     expect(await work(drawn)).toMatchObject({ origin: 'ai', blurOnly: false });
     expect(web.forms).toHaveLength(1);
     expect(pictureQuota(drawn.services, drawn.ownerId).used).toBe(1);
 
-    // The last ones of a day belong to the reader.
-    const full = setUp({ requestsPerDay: 20 });
-    await expect(work(full)).rejects.toMatchObject({
+    // One request pays for four pictures, and half of the requests belong to the reader.
+    drawn.db.prepare('DELETE FROM card_images').run();
+    for (let n = 0; n < 3; n += 1) expect(await work(drawn)).toMatchObject({ origin: 'ai' });
+    expect(pictureQuota(drawn.services, drawn.ownerId).used).toBe(1);
+    drawn.services.config.pictures.requestsPerDay = 2;
+    await expect(work(drawn)).rejects.toMatchObject({
       code: 'picture_quota',
-      waitUntil: pictureQuota(full.services, full.ownerId).resetsAt,
+      waitUntil: pictureQuota(drawn.services, drawn.ownerId).resetsAt,
     });
-    expect(web.forms).toHaveLength(1);
+    expect(web.forms).toHaveLength(4);
   });
 
   it('never gives two cards the same face, and tries other words before it draws', async () => {
@@ -898,6 +902,24 @@ describe('pictures of a recap', () => {
     });
     // One picture for both: the second card tries all three sets of words, and only then is it drawn.
     expect(await work(1)).toEqual({ faces: [`${web.address}/page-0`, 'ai'], words: 4 });
+  });
+
+  it('looks past the first results when those may be spoilers', async () => {
+    offer(12);
+    let checked = 0;
+    const check = () => {
+      checked += 1;
+      return checked <= 9 ? { verdict: 'doubtful' as const } : {};
+    };
+    const test = setUp({ check });
+    test.db.prepare('DELETE FROM picture_searches').run();
+    test.db.prepare('UPDATE cards SET hero_image_id = NULL, user_hero_image_id = NULL').run();
+    await test.run(runRecapPicturesJob, { kind: 'recap_pictures', targetId: odile });
+    const hero = visibleRow(test.db, test.ownerId, 'card', odile)?.data.heroImageId;
+    expect(hero && visibleRow(test.db, test.ownerId, 'image', hero)?.data).toMatchObject({
+      origin: 'fanart',
+    });
+    expect(web.forms).toHaveLength(0);
   });
 
   it('uses a stored picture of the card without a search', async () => {

@@ -16,7 +16,7 @@ export interface JobInput {
   chapterId?: Id;
   /** The question or picture request the job works for. */
   targetId?: Id;
-  /** Reading order, for recaps. */
+  /** Reading order for recaps. Pictures of cards get theirs from `mainCardsFirst`. */
   ord?: number;
   /** While a job with the same key is unfinished, `enqueue` returns that job. */
   dedupeKey: string;

@@ -160,7 +160,7 @@ export const findFanArt = async (
     fresh?: boolean;
     signal?: AbortSignal;
     query?: string;
-    /** Pictures that were looked at before. They are left out, and the new ones are added. */
+    /** Addresses that were tried before. They are left out, and the new ones are added. */
     seen?: Set<string>;
   },
 ): Promise<FoundPicture[]> => {
@@ -171,10 +171,11 @@ export const findFanArt = async (
   const waiting = [...new Map(hits.map((hit) => [hit.image, hit])).values()].slice(0, limit * 3);
   const loaded: { hit: Hit; picture: Prepared }[] = [];
   while (waiting.length > 0 && loaded.length < limit) {
-    const group = await Promise.all(waiting.splice(0, PARALLEL_DOWNLOADS).map((hit) => loadHit(hit, signal)));
+    const next = waiting.splice(0, PARALLEL_DOWNLOADS);
+    for (const hit of next) seen.add(hit.image);
+    const group = await Promise.all(next.map((hit) => loadHit(hit, signal)));
     for (const item of group) {
       if (!item || loaded.length >= limit) continue;
-      seen.add(item.hit.image);
       const isCopy = loaded.some(
         ({ picture }) => distance(picture.phash, item.picture.phash) <= SAME_PICTURE,
       );

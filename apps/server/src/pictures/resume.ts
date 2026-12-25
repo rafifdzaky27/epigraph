@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import type { Id } from '@epigraph/shared';
 import { type Db, nextRev, transact } from '../db/index';
 import type { Services } from '../services';
+import { mainCardsFirst } from './card-wishes';
 import { paletteOfCopy } from './prepare';
 
 /** Gives every picture without colours new ones, and passes them on to the books that show it. */
@@ -53,8 +54,18 @@ const searchAgain = ({ db, jobs }: { db: Db; jobs: Services['jobs'] }): void => 
   });
 };
 
+/** A new version may search better or have more quota, so cards that waited to be drawn start over. */
+const releaseWaiting = (db: Db): void => {
+  db.prepare(
+    `UPDATE jobs SET run_after = NULL, error = NULL
+     WHERE kind = 'recap_pictures' AND state = 'queued' AND error = 'picture_quota'`,
+  ).run();
+};
+
 /** Picture work that an update or an earlier stop left open. Call it once at the start, before the queue. */
 export const resumePictureWork = async (services: Services): Promise<void> => {
   await fillPalettes(services);
   searchAgain(services);
+  releaseWaiting(services.db);
+  mainCardsFirst(services.db);
 };

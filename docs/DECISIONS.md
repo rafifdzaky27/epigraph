@@ -70,10 +70,11 @@ These win over the design specification and the research notes when they disagre
 | Pictures in a recap | Every recap looks for up to three. First what the AI asked for, then illustrations that the book has in the chapter, then cards that the recap names, the ones shown least often first |
 | First picture of a card | Every card except a term gets one: safe fan art, or else one drawn from the facts of the card. Each is a job of the kind `recap_pictures` whose target is the card |
 | Fan art before drawing | A card is searched with three sets of words, one after the other. It is drawn only when none of them finds safe fan art. A refused search waits and never leads to a drawing |
+| Order | Characters first, and those with the most facts before the others. For a card with 10 facts or more up to 48 results of each search are looked at, for others 16 |
 | One face for one card | A picture that is the face of a card already, or looks almost like it, is not the first picture of another. A group picture would stand for everyone in it |
-| Daily quota | Automatic drawing leaves 20 requests a day to the reader. Without quota the job waits for the reset at midnight UTC and goes on by itself |
+| Daily quota | 20 requests a day make 80 pictures. Half of them are kept for the reader, so at most 40 cards a day are drawn. Without quota the job waits for the reset at midnight UTC and goes on by itself |
 | Blocked image search | The job of a card waits half an hour and searches again, as often as needed |
 | Until there is a picture | The first letter of the name stands in its place. A picture that may be a spoiler is never shown as a portrait |
-| Cards screen | Picture and name only. The text is on the card. Whoever the book says most about comes first |
+| Cards screen | Picture and name only. The text is on the card. Characters come first, and among them whoever the book says most about |
 | Marks for news | Left out while more than half of the cards or mysteries are new, because then they say nothing |
 | Colours of a book | The page takes the average hue of the cover, the accent its most vivid part. A cover without colour gives gold |

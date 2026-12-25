@@ -16,7 +16,7 @@ import { JobError, type JobHandler, type JobRun } from '../jobs/index';
 import { areTicked } from '../pipeline/evidence';
 import { type PictureWish, pictureWishes } from '../pipeline/wishes';
 import type { Services } from '../services';
-import { cardJobKey, cardsWithoutPicture, cardWishes, leastShown } from './card-wishes';
+import { cardJobKey, cardsWithoutPicture, cardWishes, leastShown, mainCardsFirst } from './card-wishes';
 import { checkPictures } from './check';
 import { drawCard } from './generate';
 import { distance } from './prepare';
@@ -27,6 +27,8 @@ import { type Subject, subjectOf, wishSubject } from './subject';
 
 const SEARCH_LIMIT = 16;
 const WISH_LIMIT = 6;
+/** As many as one call of the AI checks. */
+const CARD_BATCH = 8;
 /** Pictures that a recap gets when enough can be found. */
 const ENOUGH = 2;
 /** Each card without a stored picture costs a search and a check by the AI. */
@@ -161,24 +163,30 @@ const BLOCKED_MS = 30 * 60_000;
 /** Cards without fan art that wait for the image service. After a restart they are searched once more. */
 const waitForDrawing = new Set<Id>();
 
-/** Searches with one set of words after the other until there is fan art that fits the card. */
+/** What the book says most about has the most fan art, and much of that shows later books. So look further. */
+const MAIN_FACTS = 10;
+const LOOK_AT = { main: 48, other: 16 };
+
+/** Goes through the results of one set of words after the other until there is fan art that fits the card. */
 const fanArtOfCard = async (
   run: JobRun,
   services: Services,
   subject: Subject,
   cardId: Id,
+  factCount: number,
 ): Promise<FoundPicture[]> => {
+  const lookAt = factCount >= MAIN_FACTS ? LOOK_AT.main : LOOK_AT.other;
   const seen = new Set<string>();
   for (const query of [subject.query, ...(subject.otherQueries ?? [])]) {
     try {
-      const options = { limit: WISH_LIMIT, signal: run.signal, query, seen };
-      const faces = facesFor(
-        services.db,
-        run.ownerId,
-        cardId,
-        await findFanArt(services, run.ownerId, subject, options),
-      );
-      if (faces.length > 0) return faces.slice(0, KEEP_FOR_CARD);
+      const options = { limit: CARD_BATCH, signal: run.signal, query, seen };
+      for (let looked = 0; looked < lookAt; looked += CARD_BATCH) {
+        const before = seen.size;
+        const found = await findFanArt(services, run.ownerId, subject, options);
+        const faces = facesFor(services.db, run.ownerId, cardId, found);
+        if (faces.length > 0) return faces.slice(0, KEEP_FOR_CARD);
+        if (seen.size === before) break;
+      }
     } catch (error) {
       if (!(error instanceof JobError) || error.code !== 'search_blocked') throw error;
       // Nobody waits for this picture, so it can come whenever the search works again.
@@ -197,7 +205,7 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
   const subject = subjectOf(db, run.ownerId, { type: 'card', cardId });
   const found =
     config.pictures.searxngUrl && !waitForDrawing.has(cardId)
-      ? await fanArtOfCard(run, services, subject, cardId)
+      ? await fanArtOfCard(run, services, subject, cardId, card.facts.length)
       : [];
   const stored: Id[] = [];
   for (const item of found) {
@@ -410,6 +418,7 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
         dedupeKey: cardJobKey(cardId),
       });
     }
+    mainCardsFirst(db);
   });
   jobs.wake();
 };

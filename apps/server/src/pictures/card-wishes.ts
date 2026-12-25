@@ -33,6 +33,18 @@ export const timesShown = (db: Db, ownerId: Id): Map<Id, number> =>
 /** The jobs of a card are found again by this key. */
 export const cardJobKey = (cardId: Id): string => `card_picture:${cardId}`;
 
+/**
+ * Puts the waiting jobs of cards in order: characters first, and those with the most facts before the others.
+ * All of them come before the recaps, which can then show what was found.
+ */
+export const mainCardsFirst = (db: Db): void => {
+  db.prepare(
+    `UPDATE jobs SET ord = -(SELECT iif(c.kind = 'character', 1000, 0) + count(f.id) FROM cards c
+       LEFT JOIN card_facts f ON f.card_id = c.id WHERE c.id = jobs.target_id)
+     WHERE kind = 'recap_pictures' AND state = 'queued' AND target_id IN (SELECT id FROM cards)`,
+  ).run();
+};
+
 /** Cards for which a search has ended already. */
 const searchedCards = (db: Db, ownerId: Id): Set<Id> =>
   new Set(
