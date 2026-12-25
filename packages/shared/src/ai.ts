@@ -38,6 +38,16 @@ export const AiText = z.object({
 });
 export type AiText = z.infer<typeof AiText>;
 
+/** The quotes come before the answer, so that the answer is written from them and not from memory. */
+const AiExplained = z.object({
+  title: z.string(),
+  quotes: Quotes.describe(
+    'The words of the text that hold the answer. For a rule: the words that state the rule',
+  ),
+  text: z.string(),
+  mentions: z.array(AiMention),
+});
+
 const nodeId = z.string().describe('Short id, unique in this diagram');
 const cardRef = z.string().nullable().describe('Key of a known card or exact name of a card in this output');
 const unknown = z.array(z.string()).describe('What the text leaves open. Never guess it in the diagram');
@@ -187,7 +197,7 @@ export const AiRecap = z.object({
   points: z
     .array(AiText.extend({ title: z.string(), visual: AiVisual.nullable() }))
     .describe('The chapter explained in four to seven parts, most of them with a visual'),
-  explained: z.array(AiText.extend({ title: z.string() })).describe('Two to five things that can confuse'),
+  explained: z.array(AiExplained).describe('Two to five things that can confuse'),
   missed: z.array(AiText).describe('Two to four things the reader might have missed'),
   scenes: z.array(AiText.extend({ title: z.string() })),
   cards: z.array(AiCardUpdate),

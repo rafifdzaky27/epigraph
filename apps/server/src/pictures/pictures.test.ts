@@ -1037,6 +1037,23 @@ describe('pictures of a recap', () => {
     expect(services.jobs.added.filter((job) => job.targetId === odile)).toEqual([]);
   });
 
+  it('takes a sheet with many views away from a card without asking the AI', async () => {
+    offer(2);
+    const test = setUp({ requestsPerDay: 40 });
+    const { db, ownerId, services } = test;
+    db.prepare('DELETE FROM card_images').run();
+    db.prepare('UPDATE cards SET hero_image_id = NULL, user_hero_image_id = NULL').run();
+    await test.run(runRecapPicturesJob, { kind: 'recap_pictures', targetId: odile });
+    const cardNow = () => visibleRow(db, ownerId, 'card', odile)?.data;
+    const sheet = cardNow()?.heroImageId;
+    db.prepare("UPDATE images SET description = 'A character sheet titled Odile Venn' WHERE id = ?").run(
+      sheet,
+    );
+    await resumePictureWork(services);
+    expect(cardNow()?.images).toHaveLength(1);
+    expect(cardNow()?.heroImageId).not.toBe(sheet);
+  });
+
   it('looks past the first results when those may be spoilers', async () => {
     offer(12);
     let checked = 0;

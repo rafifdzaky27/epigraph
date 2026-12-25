@@ -65,12 +65,13 @@ const releaseWaiting = (db: Db): void => {
   ).run();
 };
 
-/** Fan art that cards got before anybody asked whether it is a good picture of them. */
+/** Fan art that cards got before anybody asked whether it is a good picture of them, or under looser rules. */
 const judgeAgain = ({ db, jobs }: { db: Db; jobs: Services['jobs'] }): void => {
   const cards = db
-    .prepare<[], { id: Id; ownerId: Id; bookId: Id; chapterId: Id }>(
-      `SELECT c.id, c.owner_id AS ownerId, ch.book_id AS bookId, ch.id AS chapterId, min(ch.ord) FROM cards c
-       JOIN card_images x ON x.card_id = c.id AND x.role = 'gallery' AND x.fit IS NULL
+    .prepare<[], { id: Id; ownerId: Id; bookId: Id; chapterId: Id; isOpen: 0 | 1 }>(
+      `SELECT c.id, c.owner_id AS ownerId, ch.book_id AS bookId, ch.id AS chapterId, min(ch.ord),
+         max(x.fit IS NULL) AS isOpen FROM cards c
+       JOIN card_images x ON x.card_id = c.id AND x.role = 'gallery'
        JOIN images i ON i.id = x.image_id AND i.origin = 'fanart' AND i.deleted_at IS NULL
        JOIN card_facts f ON f.card_id = c.id
        JOIN chapters ch ON ch.id = f.chapter_id
@@ -81,9 +82,10 @@ const judgeAgain = ({ db, jobs }: { db: Db; jobs: Services['jobs'] }): void => {
     )
     .all();
   transact(db, () => {
-    for (const { id, ownerId, bookId, chapterId } of cards) {
+    for (const { id, ownerId, bookId, chapterId, isOpen } of cards) {
       // The AI may have to wait for its limit, and a wrong face is worse than none.
-      removeMistaken(db, ownerId, id);
+      const isChanged = removeMistaken(db, ownerId, id);
+      if (!isChanged && isOpen === 0) continue;
       const dedupeKey = cardJobKey(id);
       jobs.enqueue(ownerId, { kind: 'recap_pictures', bookId, chapterId, targetId: id, dedupeKey });
     }

@@ -176,11 +176,12 @@ const describesAnother = (db: Db, ownerId: Id, cardId: Id, description: string |
   return kind === 'character' && !isNamed(true) && isNamed(false);
 };
 
-/** Shops photograph their prints in a room, and then the picture is mostly wall and furniture. */
-const PRODUCT = /\b(framed|posters?|art prints?|stickers?|mugs?|t-shirts?|product photo|mock-?up)\b/i;
+/** Prints that a shop photographed in a room, sheets with many small views, and maps. None shows a card clearly. */
+const NO_PORTRAIT =
+  /\b(framed|posters?|art prints?|stickers?|mugs?|t-shirts?|product photo|mock-?up|(character|model|reference) sheet|a map of)\b/i;
 
 const isMistaken = (db: Db, ownerId: Id, cardId: Id, description: string | null): boolean =>
-  PRODUCT.test(description ?? '') || describesAnother(db, ownerId, cardId, description);
+  NO_PORTRAIT.test(description ?? '') || describesAnother(db, ownerId, cardId, description);
 
 /**
  * Fan art that can be the face of a card, best first: safe, surely the subject, pleasant to look at, and not the
@@ -319,13 +320,14 @@ const takeFromCard = (db: Db, ownerId: Id, cardId: Id, imageIds: readonly Id[]):
     return spreadPictures(db, ownerId) ?? rev;
   });
 
-/** Takes away stored fan art whose own description names another character or an article of a shop. Needs no AI. */
-export const removeMistaken = (db: Db, ownerId: Id, cardId: Id): void => {
+/** Takes away stored fan art whose own description names another character or a kind of picture that is no portrait. Needs no AI. True when any was. */
+export const removeMistaken = (db: Db, ownerId: Id, cardId: Id): boolean => {
   const description = db.prepare<[Id], string | null>('SELECT description FROM images WHERE id = ?').pluck();
   const wrong = fanArtGivenTo(db, cardId)
     .filter(({ imageId }) => isMistaken(db, ownerId, cardId, description.get(imageId) ?? null))
     .map(({ imageId }) => imageId);
   if (wrong.length > 0) takeFromCard(db, ownerId, cardId, wrong);
+  return wrong.length > 0;
 };
 
 /** Judges the fan art that a card got before its fit was asked, and takes away what shows somebody else. */
