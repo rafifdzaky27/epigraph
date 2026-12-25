@@ -24,6 +24,9 @@ export const pictureSource = (image: Image): string => {
   return image.artist ?? image.sourceName ?? 'Pasted picture';
 };
 
+/** Labels come from the AI or the book and start with a small letter most of the time. */
+export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 const MUTUAL: readonly RelationshipType[] = ['sibling', 'spouse', 'relative'];
 
 /** A label reads from `from` to `to`, so on the page of `from` it has to say whom it describes. */
@@ -33,6 +36,6 @@ export const relationshipLine = (
   name: string,
 ): string => {
   if (relationship.type === 'same_as') return 'Same person';
-  if (direction === 'to' || MUTUAL.includes(relationship.type)) return relationship.label;
-  return `${relationship.label}, said of ${name}`;
+  if (direction === 'to' || MUTUAL.includes(relationship.type)) return capital(relationship.label);
+  return `${capital(relationship.label)}, said of ${name}`;
 };

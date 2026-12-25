@@ -32,18 +32,18 @@ const EMPTY: Record<MysteryViewName, { title: string; detail: string }> = {
   },
 };
 
+const queryOf = (view: MysteryViewName) => (view === 'open' ? '' : `?view=${view}`);
+
 /** The filter lives in the address, so that it survives opening a mystery and coming back. */
 export const useViewParam = () => {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const given = params.get('view');
   const view: MysteryViewName = given === 'solved' || given === 'mine' ? given : 'open';
-  const query = view === 'open' ? '' : `?view=${view}`;
   return {
     view,
-    query,
-    setView: (next: MysteryViewName) =>
-      navigate({ search: next === 'open' ? '' : `?view=${next}` }, { replace: true }),
+    query: queryOf(view),
+    setView: (next: MysteryViewName) => navigate({ search: queryOf(next) }, { replace: true }),
   };
 };
 
@@ -167,8 +167,20 @@ export const MysteryList = ({ bookId }: { bookId: Id }) => {
 
 /** The list column beside an open mystery. */
 export const MysteryColumn = ({ bookId, currentId }: { bookId: Id; currentId?: Id | undefined }) => {
-  const { view, query, setView } = useViewParam();
-  const mysteries = useMysteries(bookId, { view });
+  const { view, query } = useViewParam();
+  const navigate = useNavigate();
+  const lists = {
+    open: useMysteries(bookId, { view: 'open' }),
+    solved: useMysteries(bookId, { view: 'solved' }),
+    mine: useMysteries(bookId, { view: 'mine' }),
+  };
+  // The open mystery always belongs to the filter. Without any, the page says that it is empty.
+  const setView = (next: MysteryViewName) => {
+    const list = lists[next] ?? [];
+    const shown = list.find((mystery) => mystery.id === currentId) ?? list[0];
+    const address = shown ? paths.mysteryDetail(bookId, shown.id) : paths.mysteries(bookId);
+    navigate(`${address}${queryOf(next)}`, { replace: true });
+  };
   return (
     <>
       <div className={styles.columnHead}>
@@ -180,7 +192,7 @@ export const MysteryColumn = ({ bookId, currentId }: { bookId: Id; currentId?: I
           </Button>
         </div>
       </div>
-      {mysteries?.map((mystery) => (
+      {lists[view]?.map((mystery) => (
         <ColumnRow
           key={mystery.id}
           mystery={mystery}

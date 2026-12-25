@@ -11,12 +11,13 @@ import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
 import { NotePencilIcon } from '@phosphor-icons/react/dist/csr/NotePencil';
 import { QuestionIcon } from '@phosphor-icons/react/dist/csr/Question';
 import { XIcon } from '@phosphor-icons/react/dist/csr/X';
-import { useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { type CSSProperties, type MouseEvent, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useBook, useLibrary, useNotes, useStatus } from '../data';
 import { paths } from '../routes';
 import { Tap, type Target } from './buttons';
 import { cx } from './helpers';
+import { useLens } from './lens';
 import styles from './navigation.module.css';
 import type { Tab } from './route-frame';
 import { Modal } from './sheet';
@@ -35,32 +36,76 @@ export interface NavProps {
   bookId: Id;
 }
 
-const NavTabs = ({ active, bookId, size }: NavProps & { size: number }) =>
-  TABS.map(({ tab, label, icon: Glyph, to }) => (
-    <Link
-      key={tab}
-      to={to(bookId)}
-      className={cx(styles.tab, tab === active && styles.active)}
-      aria-current={tab === active ? 'page' : undefined}
-    >
-      <Glyph size={size} weight={tab === active ? 'fill' : 'bold'} aria-hidden />
-      <span>{label}</span>
-    </Link>
-  ));
+const opensHere = (event: MouseEvent) =>
+  event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
-/** Phone. Fixed to the bottom of the window. */
+/** A bar of glass with a lens on the open tab. The lens can be dragged to another one. */
+const NavBar = ({
+  active,
+  bookId,
+  size,
+  axis,
+  className,
+}: NavProps & { size: number; axis: 'x' | 'y'; className: string | undefined }) => {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const index = TABS.findIndex(({ tab }) => tab === active);
+  const { bar, lens, handlers, goTo } = useLens({
+    count: TABS.length,
+    active: index < 0 ? null : index,
+    axis,
+    onOpen: (chosen) => {
+      const address = TABS[chosen]?.to(bookId);
+      if (address && address !== pathname) navigate(address);
+    },
+  });
+  return (
+    <div
+      ref={bar}
+      className={cx(styles.bar, className)}
+      style={{ '--tabs': TABS.length } as CSSProperties}
+      {...handlers}
+    >
+      {/* Beside the lens, not around it: a glass element inside another one sees only its parent. */}
+      <span className={cx(styles.material, styles.body)} aria-hidden />
+      <span ref={lens} className={styles.lens} aria-hidden>
+        <span className={styles.gleam} />
+      </span>
+      {TABS.map(({ tab, label, icon: Glyph, to }, at) => (
+        <Link
+          key={tab}
+          to={to(bookId)}
+          className={styles.tab}
+          aria-current={tab === active ? 'page' : undefined}
+          draggable={false}
+          data-tab
+          onClick={(event) => opensHere(event) && goTo(at)}
+        >
+          <span className={styles.face}>
+            <Glyph size={size} weight="bold" aria-hidden />
+            <span>{label}</span>
+          </span>
+          <span className={cx(styles.face, styles.lit)} aria-hidden>
+            <Glyph size={size} weight="fill" />
+            <span>{label}</span>
+          </span>
+        </Link>
+      ))}
+    </div>
+  );
+};
+
+/** Phone. Fixed to the bottom of the window, and away while the keyboard is open. */
 export const BottomNav = (props: NavProps) => (
   <nav className={styles.bottom} aria-label="Book" data-bottom-nav>
-    <div className={cx('glass', styles.bottomBar)}>
-      <NavTabs {...props} size={23} />
-    </div>
+    <NavBar {...props} size={23} axis="x" className={styles.bottomBar} />
   </nav>
 );
 
 /** Tablet and laptop. Fixed to the left side. */
 export const SideNav = (props: NavProps) => (
-  <nav className={cx('glass', styles.side)} aria-label="Book">
-    <NavTabs {...props} size={24} />
+  <nav className={styles.side} aria-label="Book">
+    <NavBar {...props} size={24} axis="y" className={styles.sideBar} />
   </nav>
 );
 
@@ -86,7 +131,7 @@ export const MenuButton = ({ items }: { items: readonly MenuItem[] }) => {
       <button
         ref={button}
         type="button"
-        className={cx('glass', styles.menuButton)}
+        className={cx(styles.material, styles.menuButton)}
         aria-haspopup="dialog"
         aria-expanded={corner !== null}
         onClick={open}
@@ -95,7 +140,7 @@ export const MenuButton = ({ items }: { items: readonly MenuItem[] }) => {
         <ListIcon size={20} weight="bold" aria-hidden />
       </button>
       {corner && (
-        <Modal onClose={close} label="Menu" className={cx('glass', styles.panel)} style={corner}>
+        <Modal onClose={close} label="Menu" className={cx(styles.material, styles.panel)} style={corner}>
           <button type="button" className={styles.panelHead} onClick={close}>
             Close
             <XIcon size={20} weight="bold" aria-hidden />

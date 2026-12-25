@@ -141,6 +141,14 @@
   }
 }
 
+/* The way back stands lower here than on a phone, and has to be readable on a white picture too. */
+@media (min-width: 768px) and (max-width: 1023.98px) and (min-height: 500px) {
+  .cardPicture::after {
+    height: 220px;
+    background: linear-gradient(#000000a6 130px, transparent);
+  }
+}
+
 @media (min-width: 1024px) and (min-height: 500px) {
   .homePicture,
   .cardPicture {

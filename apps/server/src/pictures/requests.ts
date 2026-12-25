@@ -84,7 +84,8 @@ const toCandidate = (row: CandidateRow): PictureCandidate => {
       original: clear(row.original_file_id),
     },
     description: clear(row.description),
-    artist: row.artist,
+    // It can be a piece of the title of the web page.
+    artist: clear(row.artist),
     sourceName: row.source_name,
     // Web addresses often contain the title of a picture.
     sourceUrl: clear(row.source_url),

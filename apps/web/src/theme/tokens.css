@@ -5,6 +5,8 @@
   --color-page: #16110c;
   --color-page-0: #16110c00;
   --color-page-90: #16110ce6;
+  /* What the page shows along its upper edge. The status bar continues it. */
+  --color-edge: #16110c;
   --color-text: #f5f0e8;
   --color-text-soft: #d0c6b9;
   --color-accent: #b1cbe3;
@@ -72,22 +74,23 @@
   --fade-nav: linear-gradient(
     to bottom,
     var(--color-page-0) 0%,
-    var(--color-page-90) 40%,
-    var(--color-page) 62%
+    color-mix(in srgb, var(--color-page) 38%, transparent) 50%,
+    color-mix(in srgb, var(--color-page) 80%, transparent) 100%
   );
-  --fade-ask-dock: linear-gradient(
-    to bottom,
-    var(--color-page-0) 0%,
-    var(--color-page-90) 24%,
-    var(--color-page) 40%
-  );
+  --fade-ask-dock: linear-gradient(to bottom, var(--color-page-0) 0%, var(--color-page-90) 28%);
   --fade-ask-wide: linear-gradient(
     to bottom,
     var(--color-page-0) 0%,
     var(--color-page-90) 42%,
     var(--color-page) 70%
   );
-  --fade-scroll-top: linear-gradient(to bottom, var(--color-page) 42%, var(--color-page-0) 100%);
+  --fade-scroll-top: linear-gradient(
+    to bottom,
+    var(--color-edge) 0%,
+    color-mix(in srgb, var(--color-edge) 94%, transparent) 40%,
+    color-mix(in srgb, var(--color-edge) 55%, transparent) 72%,
+    transparent 100%
+  );
   --fade-hero-top: linear-gradient(to bottom, #000000a6 0%, #00000000 100%);
   --fade-hidden-hero: linear-gradient(to bottom, #00000099 0%, #00000099 60%, #00000000 100%);
 
@@ -96,6 +99,10 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+
+  /* Set by `watchViewport` while the keyboard is open */
+  --keyboard: 0px;
+  --view-top: 0px;
 
   /* Grid of the page. Screens may use these to line up with it. */
   --page-pad: 20px;

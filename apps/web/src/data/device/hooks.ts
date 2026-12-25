@@ -16,7 +16,7 @@ import {
   selectSuggestion,
   selectUpdatedCards,
 } from '../select';
-import type { BookImport, DataHooks, DeviceRows, Loadable, PicturePicker } from '../types';
+import type { BookImport, DataHooks, DeviceRows, Loadable, PicturePicker, RefusedText } from '../types';
 import { device, start } from './instance';
 import { uploadBook } from './upload';
 import type { Readable } from './value';
@@ -158,6 +158,7 @@ const createKosyncKey = async () => {
   return key;
 };
 const dispatch: ReturnType<DataHooks['useOps']>['dispatch'] = (op) => void device.dispatch(op);
+const NO_TEXTS: RefusedText[] = [];
 const retry = () => void device.sync();
 const signIn = () => {
   const next = location.pathname + location.search;
@@ -212,6 +213,10 @@ export const deviceHooks: DataHooks = {
   useOps: () => {
     const pending = useValue(device.info)?.pending ?? 0;
     return useMemo(() => ({ dispatch, pending }), [pending]);
+  },
+  useRefusedTexts: () => {
+    const texts = useValue(device.info)?.refused ?? NO_TEXTS;
+    return useMemo(() => ({ texts, forget: device.forgetRefused }), [texts]);
   },
   useConnection: () => {
     const link = useValue(device.link);

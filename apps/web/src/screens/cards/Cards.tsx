@@ -155,7 +155,7 @@ const Grid = ({ bookId }: { bookId: Id }) => {
         )}
       </div>
       {progress}
-      <UpdatedLine cards={all.filter(isUpdated)} chapters={chapters} />
+      {found.length > 0 && <UpdatedLine cards={all.filter(isUpdated)} chapters={chapters} />}
       {found.length > 0 ? (
         <ul className={styles.grid}>
           {sortCards(found, view.sort).map((card) => (

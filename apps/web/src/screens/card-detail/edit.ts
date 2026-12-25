@@ -15,6 +15,28 @@ export const draftOf = (card: Card): Draft => ({
   summary: card.summary,
 });
 
+/** Every chapter whose content is on the card. */
+export const chaptersOf = ({ facts, textDeps }: Card): Id[] => [
+  ...facts.flatMap((fact) => fact.deps),
+  ...Object.values(textDeps).flat(),
+];
+
+/** What the reader changed. The other fields follow the card. */
+export type Changes = Partial<Draft>;
+
+const FIELDS = ['name', 'aliases', 'summary'] as const;
+
+/** Adds one change, and drops what is the same as on the card again. */
+export const addChange = (changes: Changes, next: Changes, card: Draft): Changes => {
+  const all = { ...changes, ...next };
+  return Object.fromEntries(
+    FIELDS.flatMap((field) => {
+      const text = all[field];
+      return text === undefined || text === card[field] ? [] : [[field, text]];
+    }),
+  );
+};
+
 const lines = (text: string) =>
   text
     .split('\n')
@@ -31,8 +53,11 @@ export const problemsOf = (draft: Draft, before: Draft): Problems => {
   return problems;
 };
 
-/** Only what the reader changed, so that the other fields keep following the book. */
-export const changesOf = (cardId: Id, draft: Draft, before: Draft): OpInput[] => {
+/**
+ * Only what the reader changed, so that the other fields keep following the book. `chapterIds` are the
+ * chapters behind the text that the reader began with.
+ */
+export const opsOf = (cardId: Id, draft: Draft, before: Draft, chapterIds: Id[]): OpInput[] => {
   const ops: OpInput[] = [];
   const name = draft.name.trim();
   if (name !== before.name) ops.push({ type: 'card.edit_name', payload: { cardId, name } });
@@ -42,7 +67,7 @@ export const changesOf = (cardId: Id, draft: Draft, before: Draft): OpInput[] =>
   }
   const summary = draft.summary.trim();
   if (summary && summary !== before.summary) {
-    ops.push({ type: 'card.edit_summary', payload: { cardId, summary } });
+    ops.push({ type: 'card.edit_summary', payload: { cardId, summary, chapterIds } });
   }
   return ops;
 };

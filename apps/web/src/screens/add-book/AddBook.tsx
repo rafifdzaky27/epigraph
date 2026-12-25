@@ -9,9 +9,10 @@ import { LockSimpleIcon } from '@phosphor-icons/react/dist/csr/LockSimple';
 import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
 import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
 import { WifiSlashIcon } from '@phosphor-icons/react/dist/csr/WifiSlash';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useBookImport, useConnection, useLibrary, useRevealTitle, useSession } from '../../data';
+import { holdUpdates } from '../../pwa/busy';
 import { paths } from '../../routes';
 import {
   Button,
@@ -21,6 +22,7 @@ import {
   SkeletonLines,
   StatusMessage,
   type StatusMessageProps,
+  useDraft,
   useLayout,
 } from '../../ui';
 import styles from './AddBook.module.css';
@@ -184,10 +186,20 @@ const Upload = ({ onDraft }: { onDraft(draft: BookDraft): void }) => {
   );
 };
 
-type Step = 'check' | 'correct' | 'series' | 'position';
+interface Choices {
+  step: 'check' | 'correct' | 'series' | 'position';
+  corrections: Corrections;
+  series: SeriesInput | null;
+  ticked: Id[];
+}
+
+const NOTHING_CHOSEN: Choices = { step: 'check', corrections: {}, series: null, ticked: [] };
+
+/** They wait on the device, because the reader looks up the chapter in another app and the page may end. */
+const useChoices = (draftId: Id) => useDraft<Choices>(`book.${draftId}`);
 
 /** Steps 2 to 4, for one uploaded book that is not in the library yet. */
-const Draft = ({ initial, step, onStep }: { initial: BookDraft; step: Step; onStep(step: Step): void }) => {
+const Draft = ({ initial }: { initial: BookDraft }) => {
   // Kept from the first render, so that effects do not run again for a new object with the same calls.
   const [books] = useState(useBookImport());
   const reveal = useRevealTitle();
@@ -196,10 +208,11 @@ const Draft = ({ initial, step, onStep }: { initial: BookDraft; step: Step; onSt
   /** Without ticks: only the titles the reader asked for. */
   const [base, setBase] = useState(initial);
   const [titled, setTitled] = useState(initial);
-  const [corrections, setCorrections] = useState<Corrections>({});
+  const choices = useChoices(initial.id);
+  const { step, corrections, series: choice, ticked: tickedIds } = choices.value ?? NOTHING_CHOSEN;
+  const ticked = useMemo(() => new Set(tickedIds), [tickedIds]);
+  const choose = (next: Partial<Choices>) => choices.save({ ...(choices.value ?? NOTHING_CHOSEN), ...next });
   const [series, setSeries] = useState<KnownSeries[] | null>(null);
-  const [choice, setChoice] = useState<SeriesInput | null>(null);
-  const [ticked, setTicked] = useState<Set<Id>>(new Set());
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const request = useRef(0);
@@ -235,8 +248,14 @@ const Draft = ({ initial, step, onStep }: { initial: BookDraft; step: Step; onSt
     [books, initial],
   );
 
+  // The titles of what was ticked before the page was loaded again.
+  const before = useRef(ticked);
+  useEffect(() => {
+    if (before.current.size > 0) void loadTitles(before.current);
+  }, [loadTitles]);
+
   const tick = (next: Set<Id>) => {
-    setTicked(next);
+    choose({ ticked: [...next] });
     void loadTitles(next);
   };
 
@@ -256,6 +275,7 @@ const Draft = ({ initial, step, onStep }: { initial: BookDraft; step: Step; onSt
     if (!chosen || saving) return;
     setSaving(true);
     setProblem(null);
+    const release = holdUpdates();
     try {
       await books.confirm(initial.id, {
         title: initial.title,
@@ -264,11 +284,14 @@ const Draft = ({ initial, step, onStep }: { initial: BookDraft; step: Step; onSt
         corrections: changes(initial.chapters, corrections),
         readChapterIds: read.map((chapter) => chapter.id),
       });
+      choices.clear();
       navigate(paths.bookHome(initial.id), { replace: true });
     } catch (error) {
       const { code, message } = asApiError(error);
       setProblem(code === 'offline' ? 'No connection to the server. Your choices are still here.' : message);
       setSaving(false);
+    } finally {
+      release();
     }
   };
 
@@ -294,12 +317,16 @@ const Draft = ({ initial, step, onStep }: { initial: BookDraft; step: Step; onSt
       {step === 'check' && (
         <ChapterSummary
           chapters={chapters}
-          onContinue={() => onStep('series')}
-          onCorrect={() => onStep('correct')}
+          onContinue={() => choose({ step: 'series' })}
+          onCorrect={() => choose({ step: 'correct' })}
         />
       )}
       {step === 'correct' && (
-        <ChapterCorrection chapters={chapters} onChange={setCorrections} onDone={() => onStep('check')} />
+        <ChapterCorrection
+          chapters={chapters}
+          onChange={(change) => choose({ corrections: change(corrections) })}
+          onDone={() => choose({ step: 'check' })}
+        />
       )}
       {step === 'series' &&
         (series ? (
@@ -307,11 +334,13 @@ const Draft = ({ initial, step, onStep }: { initial: BookDraft; step: Step; onSt
             suggested={initial.suggestedSeries}
             series={series}
             value={choice ?? firstChoice(initial.suggestedSeries, series)}
-            onChange={setChoice}
-            onContinue={() => {
-              setChoice(choice ?? firstChoice(initial.suggestedSeries, series));
-              onStep('position');
-            }}
+            onChange={(next) => choose({ series: next })}
+            onContinue={() =>
+              choose({
+                series: choice ?? firstChoice(initial.suggestedSeries, series),
+                step: 'position',
+              })
+            }
           />
         ) : (
           <SkeletonLines />
@@ -355,9 +384,9 @@ export const AddBook = () => {
   const [params, setParams] = useSearchParams();
   const draftId = params.get('draft');
   const [draft, setDraft] = useState<BookDraft | null>(null);
-  const [step, setStep] = useState<Step>('check');
   const [failed, setFailed] = useState<ApiError | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const choices = useChoices(draftId ?? '');
   const loaded = draft && draft.id === draftId;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` loads the draft once more.
@@ -374,16 +403,18 @@ export const AddBook = () => {
     };
   }, [books, draftId, loaded, attempt]);
 
-  // The draft stays in the address, so that a reload returns to the chapter check.
+  // The draft stays in the address, so that a reload returns to it.
   const open = (answer: BookDraft) => {
     setDraft(answer);
-    setStep('check');
     setParams({ draft: answer.id }, { replace: true });
   };
 
-  if (draft && loaded) return <Draft key={draft.id} initial={draft} step={step} onStep={setStep} />;
+  const gone = failed !== null && (failed.code === 'not_found' || failed.code === 'conflict');
+  useEffect(() => {
+    if (gone && choices.value) choices.clear();
+  }, [gone, choices]);
+  if (draft && loaded) return <Draft key={draft.id} initial={draft} />;
 
-  const gone = failed && (failed.code === 'not_found' || failed.code === 'conflict');
   return (
     <AddBookPage step={draftId ? 2 : 1}>
       {!draftId ? (

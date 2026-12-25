@@ -2,6 +2,7 @@ import { type ComponentType, lazy, Suspense } from 'react';
 import { createBrowserRouter, Navigate, type RouteObject, RouterProvider } from 'react-router';
 import { patterns, type ScreenName } from './routes';
 import { AppShell } from './shell/AppShell';
+import { ScreenError } from './shell/ScreenError';
 
 const screens: Record<ScreenName, () => Promise<{ default: ComponentType }>> = {
   library: () => import('./screens/library'),
@@ -26,6 +27,7 @@ const Gallery = import.meta.env.DEV ? lazy(() => import('./shell/dev/Gallery')) 
 export const routes: RouteObject[] = [
   {
     element: <AppShell />,
+    errorElement: <ScreenError />,
     children: (Object.keys(patterns) as ScreenName[]).map((name) => {
       const Screen = lazy(screens[name]);
       return {
@@ -35,6 +37,8 @@ export const routes: RouteObject[] = [
             <Screen />
           </Suspense>
         ),
+        // Here too, so that the navigation stays when one screen fails.
+        errorElement: <ScreenError />,
       };
     }),
   },

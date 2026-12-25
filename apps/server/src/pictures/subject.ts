@@ -10,9 +10,13 @@ import {
   type PictureSubject,
   type PictureTarget,
 } from '@epigraph/shared';
+import { holdsName } from '../db/holds-name';
 import type { Db } from '../db/index';
-import { type PromptContext, promptContext, visibleRow } from '../db/visible';
-import { pictureWishes } from '../pipeline/wishes';
+import { type PromptContext, promptContext, readChapterTexts, visibleRow } from '../db/visible';
+import { JobError } from '../jobs/index';
+import { areTicked } from '../pipeline/evidence';
+import { createNameSources, namesOfCards } from '../pipeline/names';
+import { type PictureWish, pictureWishes } from '../pipeline/wishes';
 
 /** What a picture should show. Built from visible rows only. */
 export interface Subject {
@@ -25,7 +29,20 @@ export interface Subject {
   query: string;
   /** Ticked chapters that the subject comes from, in reading order. Never empty. */
   chapterIds: Id[];
+  /** Chapters behind `name` and `query`. Every picture that these words find or describe needs them. */
+  nameDeps: Id[];
 }
+
+/** Every chapter behind the words of a subject. */
+export const chaptersOf = (subject: Subject): Id[] => [...subject.chapterIds, ...subject.nameDeps];
+
+/**
+ * Stops a job whose chapters are not all ticked any more. Call it directly before words of the book leave the
+ * server, because the reader can untick a chapter while a job waits for pictures or for the AI.
+ */
+export const requireTicked = (db: Db, ownerId: Id, chapterIds: Id[]): void => {
+  if (!areTicked(db, ownerId, chapterIds)) throw new JobError('ai_cancelled', { reason: 'cancelled' });
+};
 
 export interface ReadChapter {
   id: Id;
@@ -97,6 +114,7 @@ const cardSubject = (db: Db, ownerId: Id, card: Card): Subject => {
     cardId: card.id,
     query: queryFor(card.name, bookNames(db, ownerId, bookId)),
     chapterIds: [...new Set(card.facts.map((fact) => fact.chapterId))],
+    nameDeps: card.textDeps.name,
   };
 };
 
@@ -104,16 +122,26 @@ const cardSubject = (db: Db, ownerId: Id, card: Card): Subject => {
 export const wishSubject = (
   db: Db,
   ownerId: Id,
-  recap: { bookId: Id; chapterId: Id },
-  wish: { subject: PictureSubject; caption: string; search: string; cardId: Id | null },
-): Subject => ({
-  bookId: recap.bookId,
-  name: wish.caption,
-  kind: wish.subject,
-  cardId: wish.cardId,
-  query: queryFor(wish.search, bookNames(db, ownerId, recap.bookId)),
-  chapterIds: [recap.chapterId],
-});
+  recap: { id: Id; bookId: Id; chapterId: Id },
+  wish: Pick<PictureWish, 'subject' | 'caption' | 'search' | 'cardId' | 'deps'>,
+): Subject => {
+  const visible = visibleRow(db, ownerId, 'recap', recap.id)?.data;
+  if (!visible) throw new JobError('ai_cancelled', { reason: 'cancelled' });
+  return {
+    bookId: recap.bookId,
+    name: wish.caption,
+    kind: wish.subject,
+    cardId: wish.cardId,
+    query: queryFor(wish.search, bookNames(db, ownerId, recap.bookId)),
+    chapterIds: [recap.chapterId],
+    nameDeps: [
+      ...visible.deps,
+      ...wish.deps,
+      // The search words come from the prompt too, which gave the card its name of that time.
+      ...((wish.cardId && visibleRow(db, ownerId, 'card', wish.cardId)?.data.textDeps.name) || []),
+    ],
+  };
+};
 
 /** Throws not_found when the reader cannot see the target, and nothing_read for a book without a tick. */
 export const subjectOf = (db: Db, ownerId: Id, target: PictureTarget): Subject => {
@@ -141,17 +169,21 @@ export const subjectOf = (db: Db, ownerId: Id, target: PictureTarget): Subject =
       query: `${names.title} ${names.author ?? ''} fan art`.replace(/\s+/g, ' '),
       // The latest chapters show where the reader is now.
       chapterIds: own.slice(-3),
+      nameDeps: [],
     };
   }
   const recap = visibleRow(db, ownerId, 'recap', target.recapId)?.data;
   const block = recap?.body?.blocks.find((item) => item.id === target.blockId);
   if (!recap || block?.type !== 'picture') throw new ApiError('not_found');
-  const wish = pictureWishes(db, ownerId, recap.id).find((item) => item.blockId === block.id);
+  const wish = pictureWishes(db, ownerId, recap.id).find(
+    (item) => item.blockId === block.id && areTicked(db, ownerId, item.deps),
+  );
   return wishSubject(db, ownerId, recap, {
     subject: wish?.subject ?? 'scene',
     caption: block.caption,
     search: wish?.search ?? block.caption,
     cardId: block.cardId,
+    deps: wish?.deps ?? [],
   });
 };
 
@@ -160,8 +192,10 @@ const MAX_KNOWN_CHARS = 24_000;
 export interface Known {
   /** Facts of the read chapters as `<chapter>` elements, those of the subject first when space is short. */
   text: string;
-  /** The chapters in `text` by the key it uses. */
-  chapters: Map<string, Id>;
+  /** By the key of a chapter in `text`: every chapter that its lines need, because of a fact or a name. */
+  chapters: Map<string, Id[]>;
+  /** The chapters behind the names in a text that `chapterIds` do not explain. */
+  depsOfNames(text: string, chapterIds: Id[]): Id[];
 }
 
 export const inElement = (text: string): string =>
@@ -178,21 +212,35 @@ export const knownFacts = (db: Db, ownerId: Id, subject: Subject): Known => {
     ` ${normalizeText(subject.name)} `.includes(` ${normalizeText(card.name)} `);
   const cards = [...context.cards].sort((a, b) => Number(isOwn(b)) - Number(isOwn(a)));
   const lines = new Map<Id, string[]>();
+  const needed = new Map<Id, Set<Id>>();
   let room = MAX_KNOWN_CHARS;
-  const add = (chapterId: Id, line: string) => {
+  const add = (chapterId: Id, line: string, deps: Id[]) => {
     if (line.length > room) return;
     room -= line.length;
     lines.set(chapterId, [...(lines.get(chapterId) ?? []), inElement(line)]);
+    needed.set(chapterId, new Set([...(needed.get(chapterId) ?? []), ...deps]));
   };
   // The chapters of the subject are always there, so that a picture always has a chapter to depend on.
   for (const id of subject.chapterIds) lines.set(id, []);
   for (const recap of context.recaps) {
-    if (subject.chapterIds.includes(recap.chapterId) && recap.body) add(recap.chapterId, recap.body.summary);
+    if (subject.chapterIds.includes(recap.chapterId) && recap.body) {
+      add(recap.chapterId, recap.body.summary, recap.deps);
+    }
   }
   for (const card of cards) {
-    for (const fact of card.facts) add(fact.chapterId, `${card.name}: ${fact.text}`);
+    for (const fact of card.facts) {
+      add(fact.chapterId, `${card.name}: ${fact.text}`, [...fact.deps, ...card.textDeps.name]);
+    }
   }
   const shown = read.filter((chapter) => lines.has(chapter.id));
+  const sourcesOfNames = createNameSources(
+    readChapterTexts(
+      db,
+      ownerId,
+      read.map((chapter) => chapter.id),
+    ),
+    namesOfCards(context.cards),
+  );
   return {
     text: shown
       .map(({ id, key, label }) => {
@@ -200,7 +248,14 @@ export const knownFacts = (db: Db, ownerId: Id, subject: Subject): Known => {
         return `<chapter key="${key}" label="${label}">\n${facts}\n</chapter>`;
       })
       .join('\n'),
-    chapters: new Map(shown.map(({ id, key }) => [key, id])),
+    chapters: new Map(shown.map(({ id, key }) => [key, [id, ...(needed.get(id) ?? [])]])),
+    depsOfNames: (text, chapterIds) => [
+      ...sourcesOfNames(text, chapterIds),
+      ...cards.flatMap((card) => [
+        ...(holdsName(text, card.name) ? card.textDeps.name : []),
+        ...(card.aliases.some((alias) => holdsName(text, alias)) ? card.textDeps.aliases : []),
+      ]),
+    ],
   };
 };
 

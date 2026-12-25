@@ -1,34 +1,58 @@
 import { type Book, type Chapter, furthestRead, nextToRead } from '@epigraph/shared';
+import { ArrowUpIcon } from '@phosphor-icons/react/dist/csr/ArrowUp';
 import { BookBookmarkIcon } from '@phosphor-icons/react/dist/csr/BookBookmark';
 import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
 import { ImageIcon } from '@phosphor-icons/react/dist/csr/Image';
-import { useState } from 'react';
-import { useNavigate } from 'react-router';
-import { imageSource, useAsk, useLibrary, useOps, useSession, useSuggestion } from '../../data';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { imageSource, useLibrary, useOps, useSession, useSuggestion } from '../../data';
 import { paths } from '../../routes';
-import { Button, CoverPicture, cx, QuestionField, ReadingLine, StatusMessage } from '../../ui';
+import { Button, CoverPicture, cx, openKeyboard, ReadingLine, StatusMessage } from '../../ui';
+import { useQuestionDraft } from '../ask/storage';
 import styles from './book-home.module.css';
 import { ChangePicture } from './ChangePicture';
 import { chapterInSentence, positionLabel } from './position';
 
-/** Longer titles get smaller letters, so that they are never cut. */
-const titleSize = (title: string) =>
-  title.length <= 20 ? undefined : title.length <= 42 ? styles.long : styles.longest;
+/** A title that needs two or three lines gets smaller letters. It is never cut. */
+const useTitleSize = (title: string) => {
+  const ref = useRef<HTMLHeadingElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another title has other lines.
+  useLayoutEffect(() => {
+    const heading = ref.current;
+    if (!heading) return;
+    const lines = () =>
+      Math.round(heading.offsetHeight / Number.parseFloat(getComputedStyle(heading).lineHeight));
+    const measure = () => {
+      delete heading.dataset.size;
+      if (!(lines() >= 2)) return;
+      heading.dataset.size = 'long';
+      if (lines() > 2) heading.dataset.size = 'longest';
+    };
+    measure();
+    // The first measure can happen before the font is there.
+    document.fonts?.ready.then(measure);
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [title]);
+  return ref;
+};
 
-const Question = ({ book, label }: { book: Book; label: string }) => {
-  const asking = useAsk(book.id);
-  const navigate = useNavigate();
-  const send = async (text: string) => {
-    if (!asking) return navigate(paths.ask(book.id, text));
-    try {
-      await asking.ask(text);
-      navigate(paths.ask(book.id));
-    } catch {
-      // Ask says why it failed, and the question waits there in the field.
-      navigate(paths.ask(book.id, text));
-    }
-  };
-  return <QuestionField placeholder={`Ask about anything up to ${label}`} onSubmit={send} />;
+/** Looks like the question field and opens Ask, where the field is. */
+const AskLink = ({ book, chapters, label }: { book: Book; chapters: readonly Chapter[]; label: string }) => {
+  const draft = useQuestionDraft(book.id, chapters);
+  return (
+    <Link
+      to={paths.ask(book.id)}
+      className={styles.ask}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        openKeyboard(draft.value ?? '', (text) => (text ? draft.save(text, draft.deps) : draft.clear()));
+      }}
+    >
+      {`Ask about anything up to ${label}`}
+      <ArrowUpIcon size={21} weight="bold" aria-hidden />
+    </Link>
+  );
 };
 
 const NextStep = ({ book, chapters }: { book: Book; chapters: readonly Chapter[] }) => {
@@ -68,6 +92,7 @@ const NextStep = ({ book, chapters }: { book: Book; chapters: readonly Chapter[]
 /** Picture, title, position, and the two things a reader comes for: ticking a chapter and asking. */
 export const BookBlock = ({ book, chapters }: { book: Book; chapters: readonly Chapter[] }) => {
   const [choosing, setChoosing] = useState(false);
+  const title = useTitleSize(book.title);
   const library = useLibrary();
   const session = useSession();
   const series = library?.series.find((item) => item.id === book.seriesId);
@@ -95,7 +120,9 @@ export const BookBlock = ({ book, chapters }: { book: Book; chapters: readonly C
             </Button>
           </div>
         )}
-        <h1 className={cx('t-title', titleSize(book.title))}>{book.title}</h1>
+        <h1 ref={title} className={cx('t-title', styles.title)}>
+          {book.title}
+        </h1>
         {book.author && <p className={styles.author}>{book.author}</p>}
         {series && (
           <p className={styles.series}>
@@ -110,7 +137,7 @@ export const BookBlock = ({ book, chapters }: { book: Book; chapters: readonly C
           <div className={styles.actions}>
             <NextStep book={book} chapters={chapters} />
             {last && session?.features.ask !== false && (
-              <Question book={book} label={chapterInSentence(last)} />
+              <AskLink book={book} chapters={chapters} label={chapterInSentence(last)} />
             )}
           </div>
         </>

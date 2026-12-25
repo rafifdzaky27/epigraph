@@ -109,6 +109,24 @@ export interface StatusBannerProps {
  * connection nothing else can be known.
  */
 export const StatusBanner = ({ connection, ai, settingsTo = paths.settings() }: StatusBannerProps) => {
+  // First, because without storage the promises of the other messages are wrong.
+  if (connection.storage === 'memory') {
+    const signIn = connection.state === 'login';
+    return (
+      <StatusMessage
+        icon={WarningCircleIcon}
+        primary={
+          signIn
+            ? { label: 'Sign in', onClick: connection.signIn }
+            : { label: 'Load again', onClick: () => window.location.reload() }
+        }
+      >
+        {connection.state === 'online'
+          ? 'This browser cannot save anything right now. Changes may be lost when you close the page.'
+          : `${signIn ? 'Your session has ended' : 'No internet'}, and this browser cannot save anything right now. What you write now is lost when you close the page.`}
+      </StatusMessage>
+    );
+  }
   if (connection.state === 'login') {
     return (
       <StatusMessage icon={UserCircleIcon} primary={{ label: 'Sign in', onClick: connection.signIn }}>
@@ -120,16 +138,6 @@ export const StatusBanner = ({ connection, ai, settingsTo = paths.settings() }: 
     return (
       <StatusMessage icon={WifiSlashIcon} primary={{ label: 'Try again', onClick: connection.retry }}>
         No internet. Everything already saved stays readable.
-      </StatusMessage>
-    );
-  }
-  if (connection.storage === 'memory') {
-    return (
-      <StatusMessage
-        icon={WarningCircleIcon}
-        primary={{ label: 'Load again', onClick: () => window.location.reload() }}
-      >
-        This browser cannot save anything right now. Changes may be lost when you close the page.
       </StatusMessage>
     );
   }

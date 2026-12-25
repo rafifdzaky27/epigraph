@@ -12,7 +12,8 @@ import {
   type SyncType,
 } from '@epigraph/shared';
 import { allOrds, chapters, fixtureIds } from '@epigraph/shared/fixtures/tiny-novel';
-import { afterAll, describe, expect, it } from 'vitest';
+import Database from 'better-sqlite3';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { currentRev, nextRev } from '../db/index';
 import { changedRows, setDeps, visibleIds, visibleRow } from '../db/visible';
 import { insertRow, storeTinyNovel } from '../db/visible-fixture';
@@ -74,6 +75,21 @@ const addQuestion = (
   return id;
 };
 
+/** One more text of a card from the book, known only from Chapter `ord`. */
+const addText = (
+  { db, ownerId }: ReturnType<typeof novel>,
+  cardId: Id,
+  text: { name: string; role?: 'name' | 'alias' } | { summary: string },
+  ord: number,
+): void => {
+  const row = { id: newId(), owner_id: ownerId, card_id: cardId, created_at: AT };
+  if ('name' in text) insertRow(db, 'card_names', { ...row, name: text.name, role: text.role ?? 'name' });
+  else insertRow(db, 'card_summaries', { ...row, text: text.summary });
+  setDeps(db, 'name' in text ? 'card_name' : 'card_summary', row.id, [chapterId(ord)]);
+};
+
+const later = (hour: number) => `2026-02-01T${hour}:00:00.000Z`;
+
 describe('ticks', () => {
   it('queue a recap in reading order only for chapters without one', () => {
     const { db, send, row, services } = novel(2);
@@ -119,6 +135,30 @@ describe('ticks', () => {
     ]);
   });
 
+  it('follow a later untick when an older tick arrives, and an untick always', () => {
+    const { send, row, db, ownerId } = novel(5);
+    const chapterIds = [chapterId(4), chapterId(5)];
+    send({ type: 'read.untick', payload: { bookId, chapterIds: [chapterId(5)] } }, newId(), later(12));
+    expect(send({ type: 'read.tick', payload: { bookId, chapterIds } }, newId(), later(11))).toBeNull();
+    const upTo: OpInput = { type: 'read.tick_up_to', payload: { bookId, chapterId: chapterId(6) } };
+    expect(send(upTo, newId(), later(11))).toBeNull();
+    expect([4, 5, 6].map((ord) => row('chapter', chapterId(ord))?.read)).toEqual([true, false, true]);
+
+    // The device that sent the tick has to hear that it does not count.
+    const before = currentRev(db, ownerId);
+    send(upTo, newId(), later(11));
+    expect(visibleRow(db, ownerId, 'chapter', chapterId(5))?.rev).toBeGreaterThan(before);
+
+    // Chapter 6 was ticked at 11. The clock of the other device can be slow.
+    send({ type: 'read.untick', payload: { bookId, chapterIds: [chapterId(6)] } }, newId(), later(10));
+    expect(row('chapter', chapterId(6))?.read).toBe(false);
+    send(upTo, newId(), later(13));
+    expect([5, 6].map((ord) => row('chapter', chapterId(ord))?.read)).toEqual([true, true]);
+    // Older than the last untick, which was at 12.
+    send({ type: 'read.untick', payload: { bookId, chapterIds: [chapterId(5)] } }, newId(), later(11));
+    expect(row('chapter', chapterId(5))?.read).toBe(false);
+  });
+
   it('refuse chapters that are not in the book', () => {
     const { send, db, row } = novel(0);
     const chapterIds = [chapterId(1), newId()];
@@ -147,6 +187,87 @@ describe('cards', () => {
     send({ type: 'card.edit_summary', payload: { cardId, summary: null } });
     send({ type: 'card.edit_aliases', payload: { cardId, aliases: null } });
     expect(row('card', cardId)).toEqual(before);
+  });
+
+  it('hide a name from the book that the reader saved again, until its chapter is ticked', () => {
+    const at = novel();
+    const { send, row, first } = at;
+    const { id: cardId, name: older } = first('card', (card) => !card.textDeps.name.includes(chapterId(6)));
+    addText(at, cardId, { name: 'Zephyrine' }, 6);
+    addText(at, cardId, { name: 'The Grey Hand', role: 'alias' }, 6);
+    const shown = row('card', cardId);
+    expect(shown).toMatchObject({ name: 'Zephyrine', textDeps: { name: [chapterId(6)] } });
+    // The form sends the whole list, and a name with one word more.
+    const aliases = [...(shown?.aliases ?? []), 'Auntie'];
+    expect(aliases).toEqual(expect.arrayContaining([older, 'The Grey Hand']));
+    send({ type: 'card.edit_aliases', payload: { cardId, aliases } });
+    send({ type: 'card.edit_name', payload: { cardId, name: 'Old zephyrine' } });
+    const saved = row('card', cardId);
+    expect(saved).toMatchObject({ name: 'Old zephyrine', aliases });
+    expect(saved?.textDeps.name).toEqual([chapterId(6)]);
+    expect(saved?.textDeps.aliases).toContain(chapterId(6));
+
+    const six = { bookId, chapterIds: [chapterId(6)] };
+    send({ type: 'read.untick', payload: six });
+    const hidden = row('card', cardId);
+    expect(hidden).toMatchObject({ name: older, edited: { name: false, aliases: true } });
+    expect(hidden?.aliases).toEqual(aliases.filter((alias) => alias !== 'The Grey Hand'));
+    expect(JSON.stringify(hidden)).not.toMatch(/zephyrine|Grey Hand/i);
+
+    // A change made meanwhile does not remove what the reader could not see.
+    send({ type: 'card.edit_aliases', payload: { cardId, aliases: ['Auntie', 'Nan'] } });
+    expect(row('card', cardId)?.aliases).toEqual(['Auntie', 'Nan']);
+    send({ type: 'read.tick', payload: six });
+    expect(row('card', cardId)).toMatchObject({
+      name: 'Old zephyrine',
+      aliases: ['Auntie', 'Nan', 'The Grey Hand'],
+    });
+  });
+
+  it('disappear when the only name left is hidden', () => {
+    const at = novel();
+    const { db, send, row, first } = at;
+    const { id: cardId } = first('card', (card) => card.facts.every((f) => f.chapterId !== chapterId(6)));
+    db.prepare('DELETE FROM card_names WHERE card_id = ?').run(cardId);
+    addText(at, cardId, { name: 'Zephyrine' }, 6);
+    send({ type: 'card.edit_name', payload: { cardId, name: 'Zephyrine the Elder' } });
+    expect(row('card', cardId)?.name).toBe('Zephyrine the Elder');
+    send({ type: 'read.untick', payload: { bookId, chapterIds: [chapterId(6)] } });
+    expect(row('card', cardId)).toBeNull();
+    // A name of its own gives nothing away.
+    send({ type: 'card.edit_name', payload: { cardId, name: 'Auntie' } });
+    expect(row('card', cardId)?.name).toBe('Auntie');
+  });
+
+  it('hide a summary of the reader with the chapters of the text it was made from', () => {
+    const at = novel();
+    const { send, row, first } = at;
+    const card = first('card', (item) => !item.textDeps.summary.includes(chapterId(6)));
+    const cardId = card.id;
+    addText(at, cardId, { summary: 'She lit the lamp.' }, 6);
+    const chapterIds = row('card', cardId)?.textDeps.summary;
+    expect(chapterIds).toEqual([chapterId(6)]);
+    const write = (summary: string | null, from?: Id[]) =>
+      send({ type: 'card.edit_summary', payload: { cardId, summary, ...(from && { chapterIds: from }) } });
+    write('She lit the lamp, I am sure.', chapterIds);
+    expect(row('card', cardId)).toMatchObject({
+      summary: 'She lit the lamp, I am sure.',
+      textDeps: { summary: chapterIds },
+    });
+    expect(row('card', cardId)?.updatedAt).toBe(first('card', (item) => item.id === cardId).updatedAt);
+
+    const six = { bookId, chapterIds: [chapterId(6)] };
+    send({ type: 'read.untick', payload: six });
+    expect(row('card', cardId)).toMatchObject({ summary: card.summary, edited: { summary: false } });
+    write('My text for now.', card.textDeps.summary);
+    expect(row('card', cardId)).toMatchObject({ summary: 'My text for now.', edited: { summary: true } });
+    // An offline device that still showed Chapter 6 sends its change now.
+    write('She lit it herself.', chapterIds);
+    expect(row('card', cardId)?.summary).not.toContain('lit it herself');
+    send({ type: 'read.tick', payload: six });
+    expect(row('card', cardId)?.summary).toBe('She lit it herself.');
+    write(null);
+    expect(row('card', cardId)).toMatchObject({ summary: 'She lit the lamp.', edited: { summary: false } });
   });
 
   it('bring their relationships along when a name from the reader makes them appear', () => {
@@ -226,6 +347,94 @@ describe('notes', () => {
     expect(send({ type: 'note.delete', payload: { noteId } })).toBeNull();
     expect(row('note', noteId)).toBeNull();
     expect(send({ type: 'note.edit', payload: { noteId, text: 'Too late' } })).toBe('not_found');
+  });
+
+  it('of a card keep the last change when an older one arrives later', () => {
+    const { send, row, first } = novel();
+    const cardId = first('card').id;
+    const write = (text: string, at: string) => {
+      const inputs: OpInput[] = [
+        { type: 'card.edit_name', payload: { cardId, name: text } },
+        { type: 'card.edit_aliases', payload: { cardId, aliases: [text] } },
+        { type: 'card.edit_summary', payload: { cardId, summary: text, chapterIds: [] } },
+      ];
+      for (const input of inputs) expect(send(input, newId(), at)).toBeNull();
+    };
+    write('Newer', later(12));
+    write('Older', later(11));
+    expect(row('card', cardId)).toMatchObject({ name: 'Newer', aliases: ['Newer'], summary: 'Newer' });
+    write('Newest', later(12));
+    expect(row('card', cardId)?.name).toBe('Newest');
+  });
+
+  describe('changed on two devices', () => {
+    const start = () => {
+      const at = novel();
+      const [noteId, mysteryId] = [newId(), at.first('mystery').id];
+      at.send({
+        type: 'note.add',
+        payload: { noteId, bookId, targetType: 'book', targetId: bookId, text: 'First' },
+      });
+      at.send({ type: 'mystery.write_theory', payload: { mysteryId, theory: 'First' } });
+      const write = (text: string, hour: number, was?: string) => {
+        const from = was === undefined ? {} : { was };
+        const note: OpInput = { type: 'note.edit', payload: { noteId, text, ...from } };
+        const theory: OpInput = {
+          type: 'mystery.write_theory',
+          payload: { mysteryId, theory: text, ...from },
+        };
+        for (const input of [note, theory]) expect(at.send(input, newId(), later(hour))).toBeNull();
+      };
+      const shown = () => [at.row('note', noteId)?.text, at.row('mystery', mysteryId)?.theory];
+      const kept = (targetType: 'book' | 'mystery') =>
+        (visibleIds(at.db, at.ownerId, bookId).note ?? [])
+          .flatMap((id) => at.row('note', id) ?? [])
+          .filter((note) => note.id !== noteId && note.targetType === targetType)
+          .map((note) => note.text)
+          .sort();
+      return { ...at, write, shown, kept, mysteryId };
+    };
+
+    it('keep an older text that arrives later as a note of its own', () => {
+      for (const was of ['First', undefined]) {
+        const { write, shown, kept, row, db, ownerId, mysteryId } = start();
+        write('Newer', 12, 'First');
+        write('Older', 11, was);
+        expect(shown()).toEqual(['Newer', 'Newer']);
+        expect([kept('book'), kept('mystery')]).toEqual([['Older'], ['Older']]);
+        const added = (visibleIds(db, ownerId, bookId).note ?? []).flatMap((id) => row('note', id) ?? []);
+        expect(added.find((note) => note.targetType === 'mystery')?.targetId).toBe(mysteryId);
+      }
+    });
+
+    it('keep the text that a newer one replaces without having seen it', () => {
+      const { write, shown, kept } = start();
+      write('Laptop', 11, 'First');
+      write('Tablet', 12, 'First');
+      expect(shown()).toEqual(['Tablet', 'Tablet']);
+      expect([kept('book'), kept('mystery')]).toEqual([['Laptop'], ['Laptop']]);
+    });
+
+    it('replace a text that the editor started from, whatever the clocks say', () => {
+      const { write, shown, kept } = start();
+      write('Second', 12, 'First');
+      write('Third', 11, 'Second ');
+      write('Third', 10, 'First');
+      expect(shown()).toEqual(['Third', 'Third']);
+      expect([kept('book'), kept('mystery')]).toEqual([[], []]);
+    });
+
+    it('keep a theory that was removed elsewhere before it was seen', () => {
+      const { send, row, write, kept, mysteryId } = start();
+      write('Laptop', 11, 'First');
+      const remove: OpInput = {
+        type: 'mystery.write_theory',
+        payload: { mysteryId, theory: null, was: 'First' },
+      };
+      send(remove, newId(), later(12));
+      expect(row('mystery', mysteryId)?.theory).toBeNull();
+      expect(kept('mystery')).toEqual(['Laptop']);
+    });
   });
 });
 
@@ -328,6 +537,34 @@ describe('mysteries', () => {
     expect(save(addQuestion(at, 'queued'), newId(), [])).toBe('bad_request');
     expect(save(addQuestion(at, 'held', [1]), newId(), [newId()])).toBe('content_hidden');
   });
+});
+
+it('a question can be saved again when the mystery it was linked to is hidden', () => {
+  const at = novel();
+  const { db, ownerId, send, row } = at;
+  const hiddenId = newId();
+  insertRow(db, 'mysteries', {
+    id: hiddenId,
+    owner_id: ownerId,
+    series_id: fixtureIds.series,
+    question: 'Who lit it?',
+    origin: 'ai',
+    rev: nextRev(db, ownerId),
+    created_at: AT,
+  });
+  setDeps(db, 'mystery', hiddenId, [chapterId(3)]);
+  const questionId = addQuestion(at, 'done');
+  db.prepare('UPDATE questions SET mystery_id = ? WHERE id = ?').run(hiddenId, questionId);
+  const save = (mysteryId: Id) =>
+    send({
+      type: 'question.save_as_mystery',
+      payload: { questionId, mysteryId, clueIds: [newId(), newId()] },
+    });
+  expect(save(newId())).toBe('conflict');
+  send({ type: 'read.untick', payload: { bookId, chapterIds: [chapterId(3)] } });
+  const mysteryId = newId();
+  expect(save(mysteryId)).toBeNull();
+  expect(row('question', questionId)?.mysteryId).toBe(mysteryId);
 });
 
 describe('recaps', () => {
@@ -449,22 +686,54 @@ describe('POST /api/ops', () => {
     expect(published).toHaveLength(1);
   });
 
-  it('rolls back and reports a fault of the server, so that the device sends it again', () => {
-    const { db, services, ownerId } = novel(0);
-    const op = {
+  /** One operation that fails between two good ones. */
+  const failing = (error: Error) => {
+    const at = novel(0);
+    const tick = (ord: number) => ({
       opId: newId(),
       type: 'read.tick',
-      payload: { bookId, chapterIds: [chapterId(1)] },
+      payload: { bookId, chapterIds: [chapterId(ord)] },
       at: AT,
+    });
+    at.db.prepare('DELETE FROM recaps').run();
+    const { enqueue } = at.services.jobs;
+    at.services.jobs.enqueue = (owner, input) => {
+      if (input.chapterId === chapterId(2)) throw error;
+      return enqueue.call(at.services.jobs, owner, input);
     };
-    db.prepare('DELETE FROM recaps WHERE chapter_id = ?').run(chapterId(1));
-    const { enqueue } = services.jobs;
-    services.jobs.enqueue = () => {
-      throw new Error('disk full');
-    };
-    expect(() => applyOps(services, ownerId, [op])).toThrow('disk full');
-    expect(db.prepare('SELECT count(*) FROM reads WHERE chapter_id = ?').pluck().get(chapterId(1))).toBe(0);
-    services.jobs.enqueue = enqueue;
-    expect(applyOps(services, ownerId, [op]).results[0]).toMatchObject({ status: 'applied', error: null });
+    const ops = [tick(1), tick(2), tick(3)];
+    const send = () => applyOps(at.services, at.ownerId, ops);
+    const read = () => [1, 2, 3].map((ord) => at.row('chapter', chapterId(ord))?.read);
+    const repair = () => Object.assign(at.services.jobs, { enqueue });
+    return { send, read, repair };
+  };
+
+  it('refuses the one operation that the server fails on, and logs it without its content', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { send, read } = failing(new Error('SECRET words of the reader'));
+      const { results } = send();
+      expect(results.map(({ status, error }) => [status, error])).toEqual([
+        ['applied', null],
+        ['rejected', 'internal'],
+        ['applied', null],
+      ]);
+      expect(read()).toEqual([true, false, true]);
+      expect(send().results).toEqual(results);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(String(log.mock.calls)).toContain('Operation read.tick failed: Error at ');
+      expect(String(log.mock.calls)).not.toContain('SECRET');
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('refuses nothing while the database cannot write, so that the device sends it again', () => {
+    const { send, read, repair } = failing(new Database.SqliteError('full', 'SQLITE_FULL'));
+    expect(send).toThrow('full');
+    expect(read()).toEqual([true, false, false]);
+    repair();
+    expect(send().results.map((item) => item.status)).toEqual(['applied', 'applied', 'applied']);
+    expect(read()).toEqual([true, true, true]);
   });
 });

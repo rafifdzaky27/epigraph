@@ -1,6 +1,7 @@
 import {
   type AiAnswer,
   type AiAudit,
+  type AiSearch,
   type Id,
   newId,
   notRevealedSentence,
@@ -31,6 +32,7 @@ interface Replies {
   /** One output per call. The last one repeats. */
   answers?: AiAnswer[];
   audits?: AiAudit['items'][];
+  search?: AiSearch;
   /** Runs before each reply. `nth` counts the calls of that task from 0. */
   before?: (task: AiRequest<unknown>['task'], nth: number) => void;
 }
@@ -41,6 +43,7 @@ const setup = (read: number[], replies: Replies = {}, text?: (ord: number) => st
   const test = createTestServices({
     engine: {
       answer: ({ task }) => {
+        if (task === 'search') return replies.search;
         replies.before?.(task, task === 'answer' ? count.answer : count.audit);
         if (task === 'answer') return pick(replies.answers, count.answer++);
         const items = pick(replies.audits, count.audit++);
@@ -312,6 +315,55 @@ describe('what the prompt contains', () => {
     expectNoMarkers(prompt, allOrds(13));
     await ask('Tell me about chapter 12 and chapter 5.');
     expect(prompts('answer')[1]).toContain('one tarred rope');
+  });
+});
+
+describe('a book that is too long to send whole', () => {
+  const filler = 'The tide came in and the tide went out again over the grey stones. '.repeat(150);
+  const long = (ord: number) => `${chapterText(chapters[ord] as (typeof chapters)[number])}\n\n${filler}`;
+  // "Who lit the lamp after the funeral?" The book has none of these words.
+  const INDONESIAN = 'Siapa yang menyalakan pelita setelah pemakaman?';
+  const QUOTE = 'That night the lamp burned all the same';
+
+  it('finds the passage for a question in another language through the words of the AI', async () => {
+    const without = setup(allOrds(9), {}, long);
+    await without.ask(INDONESIAN);
+    expect(without.prompts('answer')[0]).not.toContain(QUOTE);
+
+    const { ask, prompts } = setup(allOrds(9), { search: { names: [], words: ['lamp', 'funeral'] } }, long);
+    await ask(INDONESIAN);
+    expect(prompts('answer')[0]).toContain(QUOTE);
+  });
+
+  it('adds the card that the reader only described', async () => {
+    const { ask, prompts } = setup(allOrds(9), { search: { names: ['Odile Venn'], words: [] } }, long);
+    await ask('Siapa nenek itu?');
+    expect(prompts('answer')[0]).toContain('name="Odile Venn"');
+  });
+
+  it('sends nothing of an unread chapter with the search and answers when the search fails', async () => {
+    const test = createTestServices({
+      engine: { fail: ({ task }) => (task === 'search' ? 'temporary' : null) },
+    });
+    seedNovel(test.db, test.ownerId, allOrds(9), long);
+    const id = newId();
+    askQuestion(test.services, test.ownerId, { id, bookId: fixtureIds.book, text: LAMP });
+    await runQuestionJob(
+      {
+        id: newId(),
+        ownerId: test.ownerId,
+        kind: 'question',
+        bookId: fixtureIds.book,
+        chapterId: null,
+        targetId: id,
+        attempt: 1,
+        signal: new AbortController().signal,
+      },
+      test.services,
+    );
+    expect(getQuestion(test.services, test.ownerId, id).state).toBe('done');
+    const [search] = test.services.engine.calls.filter((call) => call.task === 'search');
+    expectNoMarkers(search?.prompt ?? '', allOrds(9));
   });
 });
 

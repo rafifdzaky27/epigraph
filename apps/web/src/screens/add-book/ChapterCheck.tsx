@@ -2,7 +2,7 @@ import { CHAPTER_KINDS, type ChapterKind, chapterLabel, type DraftChapter, type 
 import { ArrowRightIcon } from '@phosphor-icons/react/dist/csr/ArrowRight';
 import { EyeSlashIcon } from '@phosphor-icons/react/dist/csr/EyeSlash';
 import { useState } from 'react';
-import { Button, QuietLine } from '../../ui';
+import { Button, blurOnLeave, QuietLine } from '../../ui';
 import { groupChapters, groupName } from '../chapters/groups';
 import styles from './AddBook.module.css';
 import type { Correction, Corrections } from './draft';
@@ -148,6 +148,7 @@ export const ChapterCorrection = ({
                   <label>
                     <span className="t-small">Number</span>
                     <input
+                      ref={blurOnLeave}
                       type="number"
                       inputMode="numeric"
                       min={0}

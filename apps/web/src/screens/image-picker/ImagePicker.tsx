@@ -1,4 +1,11 @@
-import { ERRORS, type Id, type Image, type PictureCandidate, type PictureTarget } from '@epigraph/shared';
+import {
+  ERRORS,
+  type Id,
+  type Image,
+  type PictureCandidate,
+  type PictureTarget,
+  readChapters,
+} from '@epigraph/shared';
 import { ArrowsClockwiseIcon } from '@phosphor-icons/react/dist/csr/ArrowsClockwise';
 import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
 import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
@@ -13,6 +20,7 @@ import {
   useBookImages,
   useCard,
   useCards,
+  useChapters,
   useConnection,
   useOps,
   usePicturePicker,
@@ -31,12 +39,15 @@ import {
   QuietLine,
   ScreenTitle,
   StatusMessage,
+  TopBar,
+  useIsWide,
 } from '../../ui';
 import { FanArt } from './FanArt';
 import { Options, References } from './Generated';
 import styles from './image-picker.module.css';
 import { PasteLinkDialog } from './PasteLinkDialog';
 import { problemText } from './problem';
+import { picturesLeft } from './quota';
 import { StoredPictures } from './StoredPictures';
 
 export const ImagePicker = () => {
@@ -50,12 +61,40 @@ export const ImagePicker = () => {
     : recapId && blockId
       ? { type: 'recap_block', recapId, blockId }
       : { type: 'book', bookId };
-  // A new target starts with a new state.
-  return <Picker key={JSON.stringify(target)} bookId={bookId} target={target} />;
+  const chapters = useChapters(bookId);
+  const { pending } = useOps();
+  const ticks =
+    chapters &&
+    readChapters(chapters)
+      .map((chapter) => chapter.id)
+      .join(' ');
+  /** The ticks that the server knew when the pictures were asked for. */
+  const [known = ticks, setKnown] = useState(ticks);
+  useEffect(() => {
+    if (pending === 0) setKnown(ticks);
+  }, [pending, ticks]);
+  if (ticks === undefined) return null;
+  // Found pictures depend on the ticks, so other ticks start again. So does a new target.
+  return (
+    <Picker
+      key={JSON.stringify([target, known])}
+      bookId={bookId}
+      target={target}
+      isOutdated={known !== ticks}
+    />
+  );
 };
 
-const Picker = ({ bookId, target }: { bookId: Id; target: PictureTarget }) => {
+interface PickerProps {
+  bookId: Id;
+  target: PictureTarget;
+  /** The reader changed the ticks and the server has not heard of it. What was found may give things away. */
+  isOutdated: boolean;
+}
+
+const Picker = ({ bookId, target, isOutdated }: PickerProps) => {
   const navigate = useNavigate();
+  const wide = useIsWide();
   const book = useBook(bookId);
   const cardView = useCard(target.type === 'card' ? target.cardId : '');
   const cards = useCards(bookId);
@@ -65,7 +104,8 @@ const Picker = ({ bookId, target }: { bookId: Id; target: PictureTarget }) => {
   const offline = useConnection().state !== 'online';
   const { dispatch } = useOps();
   const picker = usePicturePicker(target);
-  const { search, generation } = picker;
+  const search = isOutdated ? undefined : picker.search;
+  const generation = isOutdated ? undefined : picker.generation;
 
   const [view, setView] = useState<'pictures' | 'generate' | null>(null);
   const [chosenId, setChosenId] = useState<Id | null>(null);
@@ -120,9 +160,11 @@ const Picker = ({ bookId, target }: { bookId: Id; target: PictureTarget }) => {
   const running = generation?.state === 'queued' || generation?.state === 'running';
   const options = generation?.state === 'done' ? generation.candidates : [];
   const unchosen = options.length > 0 && options.every((option) => option.imageId === null);
-  const shown = view ?? (running || unchosen ? 'generate' : 'pictures');
+  const waiting = running || unchosen;
+  const shown = view ?? (waiting ? 'generate' : 'pictures');
   const quota = status?.pictures;
-  const usedUp = quota !== undefined && quota.used >= quota.limit;
+  const left = quota && picturesLeft(quota);
+  const usedUp = left?.left === 0;
   const canGenerate = session?.features.generatePictures !== false;
   const chosen = options.find((option) => option.id === chosenId);
 
@@ -133,7 +175,7 @@ const Picker = ({ bookId, target }: { bookId: Id; target: PictureTarget }) => {
   };
   const openGenerate = () => {
     // Four pictures that still wait for a choice are shown before new ones are made.
-    if (running || unchosen) setView('generate');
+    if (waiting) setView('generate');
     else generate(false);
   };
   const use = (candidate: PictureCandidate) =>
@@ -176,10 +218,16 @@ const Picker = ({ bookId, target }: { bookId: Id; target: PictureTarget }) => {
       Paste image link
     </Button>
   );
-  const limitMessage = quota && (
+  const limitMessage = left && (
     <StatusMessage icon={ClockIcon}>
-      You have used today's images. More images at {formatMoment(quota.resetsAt)}.
+      No generated pictures left today. You get {left.limit} more at {left.resets}. Fan art and image links
+      still work.
     </StatusMessage>
+  );
+  const quotaLine = canGenerate && left && !usedUp && (
+    <p className="t-small">
+      {left.left} of {left.limit} generated pictures left today. Resets at {left.resets}.
+    </p>
   );
   const backToPictures = (
     <Button variant="outline" fullWidth onClick={() => setView('pictures')}>
@@ -197,7 +245,7 @@ const Picker = ({ bookId, target }: { bookId: Id; target: PictureTarget }) => {
         variant={own ? 'main' : 'outline'}
         icon={PaintBrushIcon}
         fullWidth
-        disabled={offline || busy}
+        disabled={offline || busy || (usedUp && !waiting)}
         onClick={openGenerate}
       >
         Generate image
@@ -217,6 +265,8 @@ const Picker = ({ bookId, target }: { bookId: Id; target: PictureTarget }) => {
         )}
         {own ? generateButton : pasteButton}
         {own ? pasteButton : generateButton}
+        {quotaLine}
+        {canGenerate && usedUp && limitMessage}
       </div>
     );
     const fanArt = (
@@ -283,6 +333,7 @@ const Picker = ({ bookId, target }: { bookId: Id; target: PictureTarget }) => {
       >
         Try another angle
       </Button>
+      {quotaLine}
     </div>
   );
 
@@ -386,6 +437,8 @@ const Picker = ({ bookId, target }: { bookId: Id; target: PictureTarget }) => {
       ) : (
         ready && (
           <div className={styles.picker}>
+            {/* The list beside it leads to other cards only, so the way back stands here. */}
+            {wide && target.type === 'card' && <TopBar back={{ label: name, onClick: leave }} />}
             <ScreenTitle detail={name}>{title}</ScreenTitle>
             {problem && <StatusMessage icon={WarningCircleIcon}>{problem}</StatusMessage>}
             {offline && <QuietLine>Pictures from the web need a connection.</QuietLine>}

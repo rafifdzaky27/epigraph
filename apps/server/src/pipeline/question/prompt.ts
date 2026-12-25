@@ -1,4 +1,11 @@
-import { type Card, type Id, normalizeText, QUOTE_MAX_WORDS, type Question } from '@epigraph/shared';
+import {
+  type AiSearch,
+  type Card,
+  type Id,
+  normalizeText,
+  QUOTE_MAX_WORDS,
+  type Question,
+} from '@epigraph/shared';
 import type { Passage } from '../../db/visible';
 import { attribute, plain, readUpTo, tieText } from '../text';
 import type { Knowledge, KnownPicture, ScopeChapter } from './knowledge';
@@ -67,16 +74,21 @@ const answerText = ({ answer }: Question): string =>
     ? answer.blocks.flatMap((block) => (block.type === 'text' ? [block.body.text] : [])).join(' ')
     : 'The chapters read at that time did not reveal it.';
 
+/** False while everything the reader has read is sent anyway. */
+export const needsSearch = ({ chapters }: Knowledge): boolean =>
+  chapters.reduce((sum, chapter) => sum + chapter.text.length, 0) > MAX_TEXT;
+
 /** The parts of the chapters to send, in reading order. */
 const chooseText = (
-  { chapters }: Knowledge,
+  knowledge: Knowledge,
   question: string,
   matched: Card[],
   previous: string | null,
+  terms: AiSearch | null,
   search: (query: string) => Passage[],
 ): { chapter: ScopeChapter; text: string }[] => {
-  const total = chapters.reduce((sum, chapter) => sum + chapter.text.length, 0);
-  if (total <= MAX_TEXT) return chapters.map((chapter) => ({ chapter, text: chapter.text }));
+  const { chapters } = knowledge;
+  if (!needsSearch(knowledge)) return chapters.map((chapter) => ({ chapter, text: chapter.text }));
 
   const words = ` ${normalizeText(question)} `;
   const named = chapters
@@ -84,7 +96,7 @@ const chooseText = (
     .slice(0, MAX_NAMED_CHAPTERS);
   const namedLength = named.reduce((sum, chapter) => sum + chapter.text.length, 0);
   const passages = findPassages(
-    searchQueries(question, matched, previous),
+    searchQueries(question, matched, previous, terms),
     search,
     Math.max(MIN_PASSAGES, MAX_TEXT - namedLength),
   );
@@ -104,15 +116,16 @@ export const buildAnswerPrompt = (
   question: string,
   /** Oldest first. */
   earlier: Question[],
+  terms: AiSearch | null,
   search: (query: string) => Passage[],
 ): AnswerPrompt => {
   const { cards, relationships, mysteries, pictures, recaps, asOf } = knowledge;
-  const direct = matchCards(question, cards, relationships);
+  const direct = matchCards([question, ...(terms?.names ?? [])].join(' '), cards, relationships);
   const previous = isFollowUp(question, direct) ? (earlier.at(-1)?.text ?? null) : null;
   const matched = [
     ...new Set([...direct, ...(previous === null ? [] : matchCards(previous, cards, relationships))]),
   ];
-  const texts = chooseText(knowledge, question, matched, previous, search);
+  const texts = chooseText(knowledge, question, matched, previous, terms, search);
 
   const chapterOf = new Map(knowledge.chapters.map((chapter) => [chapter.id, chapter]));
   const quoted = (quote: string | null, chapterId: Id): string => {

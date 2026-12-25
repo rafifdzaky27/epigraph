@@ -8,6 +8,10 @@ declare const self: ServiceWorkerGlobalScope;
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
 
+// Without this the pictures of the whole first visit go past this worker into the cache of the browser, from
+// which the page cannot remove them.
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+
 // Opens every screen from the device. Paths of the server and of the login always go to the network.
 registerRoute(
   new NavigationRoute(createHandlerBoundToURL('/index.html'), {

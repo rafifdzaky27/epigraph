@@ -68,7 +68,17 @@ export const applyOp = (rows: DeviceRows, op: Op): DeviceRows => {
         furthestChapterId: furthestRead(chapters)?.id ?? null,
       }));
     }
-    if (!read) hideDependents(next, new Set(ids));
+    if (read) return;
+    // The title of a part stands on each of its chapters and shows while one of them is read.
+    if ([...next.settings.values()].every((settings) => !settings.showUnreadTitles)) {
+      const open = new Set(chapters.filter((chapter) => chapter.read).map((chapter) => chapter.part));
+      for (const { id, part, partTitleHidden } of chapters) {
+        if (part !== null && !partTitleHidden && !open.has(part)) {
+          patch('chapter', id, () => ({ partTitle: null, partTitleHidden: true }));
+        }
+      }
+    }
+    hideDependents(next, new Set(ids));
   };
   const hideTitle = (chapter: Chapter) => {
     const settings = [...next.settings.values()][0];
@@ -91,11 +101,12 @@ export const applyOp = (rows: DeviceRows, op: Op): DeviceRows => {
       break;
     }
     case 'card.edit_summary': {
-      const { cardId, summary } = op.payload;
+      const { cardId, summary, chapterIds } = op.payload;
       // Null brings back the book's text, which only the server has.
       patch('card', cardId, (card: Card) => ({
         summary: summary ?? card.summary,
         edited: { ...card.edited, summary: summary !== null },
+        textDeps: { ...card.textDeps, summary: chapterIds ?? card.textDeps.summary },
       }));
       break;
     }
@@ -104,6 +115,7 @@ export const applyOp = (rows: DeviceRows, op: Op): DeviceRows => {
       patch('card', cardId, (card: Card) => ({
         name: name ?? card.name,
         edited: { ...card.edited, name: name !== null },
+        textDeps: { ...card.textDeps, name: depsOfNames(card) },
       }));
       break;
     }
@@ -112,6 +124,7 @@ export const applyOp = (rows: DeviceRows, op: Op): DeviceRows => {
       patch('card', cardId, (card: Card) => ({
         aliases: aliases ?? card.aliases,
         edited: { ...card.edited, aliases: aliases !== null },
+        textDeps: { ...card.textDeps, aliases: depsOfNames(card) },
       }));
       break;
     }
@@ -276,6 +289,9 @@ export const applyOp = (rows: DeviceRows, op: Op): DeviceRows => {
   return next;
 };
 
+/** A new name can hold any of the names that the form showed. The server finds out which one. */
+const depsOfNames = ({ textDeps }: Card): Id[] => [...new Set([...textDeps.name, ...textDeps.aliases])];
+
 const newMystery = (
   id: Id,
   question: string,
@@ -305,7 +321,8 @@ const sortClues = (rows: DeviceRows, clues: Mystery['clues']): Mystery['clues'] 
 
 /** Hides everything that needs one of the unticked chapters. */
 const hideDependents = (rows: DeviceRows, unticked: ReadonlySet<Id>): void => {
-  const stays = ({ deps }: { deps: Id[] }) => !deps.some((id) => unticked.has(id));
+  const isRead = (deps: Id[]) => !deps.some((id) => unticked.has(id));
+  const stays = ({ deps }: { deps: Id[] }) => isRead(deps);
   const isHidden = (imageId: Id | undefined) => {
     const image = rows.image.get(imageId ?? '');
     return image !== undefined && !stays(image);
@@ -330,12 +347,24 @@ const hideDependents = (rows: DeviceRows, unticked: ReadonlySet<Id>): void => {
     [...rows.card].flatMap(([id, card]): [Id, Card][] => {
       const facts = card.facts.filter(stays);
       const latest = facts.at(-1);
-      if (!latest) return [];
-      if (facts.length === card.facts.length) return [[id, card]];
-      // The older summary and names are on the server. Until they arrive, no text is better than a spoiler.
-      const summary = card.edited.summary ? card.summary : '';
-      const aliases = card.edited.aliases ? card.aliases : [];
-      return [[id, { ...card, facts, summary, aliases, latestChapterId: latest.chapterId }]];
+      // The older names and summary are on the server. Until they arrive, no text is better than a spoiler, and
+      // a card without a name is no card.
+      if (!latest || !isRead(card.textDeps.name)) return [];
+      const keepsAliases = isRead(card.textDeps.aliases);
+      const keepsSummary = isRead(card.textDeps.summary);
+      if (facts.length === card.facts.length && keepsAliases && keepsSummary) return [[id, card]];
+      return [
+        [
+          id,
+          {
+            ...card,
+            facts,
+            latestChapterId: latest.chapterId,
+            ...(!keepsAliases && { aliases: [] }),
+            ...(!keepsSummary && { summary: '' }),
+          },
+        ],
+      ];
     }),
   );
   rows.mystery = new Map(

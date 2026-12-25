@@ -23,6 +23,7 @@ import type {
   Session,
   Settings,
   SyncType,
+  Timestamp,
 } from '@epigraph/shared';
 
 /**
@@ -114,6 +115,17 @@ export interface Ops {
   pending: number;
 }
 
+/**
+ * Text of the reader that the server did not take, for example a note on something that another device has
+ * deleted. It stays on this device until `forget`, so that the reader can copy it.
+ */
+export interface RefusedText {
+  id: Id;
+  kind: 'note' | 'mystery' | 'theory' | 'answer' | 'clue' | 'name' | 'aliases' | 'summary';
+  text: string;
+  writtenAt: Timestamp;
+}
+
 /** `login` means that the reader has to sign in again. All stored data stays readable. */
 export type ConnectionState = 'online' | 'offline' | 'login';
 
@@ -122,8 +134,8 @@ export interface Connection {
   syncing: boolean;
   lastSyncAt: string | null;
   /**
-   * `memory` means that the browser cannot store anything. Everything works, but unsent changes are lost when
-   * the page closes, so the interface says so and offers to load the page again.
+   * `memory` means that the browser cannot store anything new, for example on a full disk. Everything works,
+   * but unsent changes are lost when the page closes, so the interface says so and offers to load it again.
    */
   storage: 'device' | 'memory';
   retry(): void;
@@ -187,6 +199,8 @@ export interface DataHooks {
   /** Unfinished and failed jobs, and `Try again`. */
   useJobs(): Loadable<{ jobs: ServerStatus['jobs']; retry(jobId: Id): Promise<void> }>;
   useOps(): Ops;
+  /** Oldest first, and empty nearly always. */
+  useRefusedTexts(): { texts: RefusedText[]; forget(id: Id): Promise<void> };
   useConnection(): Connection;
   usePicturePicker(target: PictureTarget): PicturePicker;
   useBookImport(): BookImport;

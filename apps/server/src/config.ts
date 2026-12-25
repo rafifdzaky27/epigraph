@@ -16,7 +16,7 @@ const Env = z
     ACCESS_TEAM_DOMAIN: optional,
     ACCESS_AUDIENCE: optional,
     ACCESS_SYNC_AUDIENCE: optional,
-    PUBLIC_URL: z.preprocess(empty, z.url().default('http://localhost:5173')),
+    PUBLIC_URL: z.preprocess(empty, z.url().optional()),
     SEARXNG_URL: z.preprocess(empty, z.url().optional()),
     CLOUDFLARE_ACCOUNT_ID: optional,
     CLOUDFLARE_AI_TOKEN: optional,
@@ -30,6 +30,11 @@ const Env = z
     if (env.AUTH_MODE === 'access') {
       need('ACCESS_TEAM_DOMAIN', 'AUTH_MODE=access');
       need('ACCESS_AUDIENCE', 'AUTH_MODE=access');
+      // Changes are accepted only from this address, so a wrong one would leave an app that saves nothing.
+      need('PUBLIC_URL', 'AUTH_MODE=access');
+      if (env.PUBLIC_URL && !env.PUBLIC_URL.startsWith('https://')) {
+        context.addIssue({ code: 'custom', path: ['PUBLIC_URL'], message: 'must start with https://' });
+      }
     }
     // Otherwise a missing variable would show fixture content to a real reader.
     if (env.AUTH_MODE === 'access' && env.AI_ENGINE === 'fake') {
@@ -82,7 +87,7 @@ export const loadConfig = (source: Record<string, string | undefined> = process.
     host: env.AUTH_MODE === 'dev' ? '127.0.0.1' : '0.0.0.0',
     port: env.PORT,
     dataDir: resolve(env.DATA_DIR),
-    publicUrl: env.PUBLIC_URL,
+    publicUrl: env.PUBLIC_URL ?? 'http://localhost:5173',
     ai: {
       engine: env.AI_ENGINE,
       claudeConfigDir: env.CLAUDE_CONFIG_DIR ? resolve(env.CLAUDE_CONFIG_DIR) : null,

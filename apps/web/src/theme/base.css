@@ -4,10 +4,27 @@
   box-sizing: border-box;
 }
 
+/* iOS colours the status bar with this background when it does not draw the page behind it. */
 html {
-  background: var(--color-page);
+  background: var(--color-edge);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+}
+
+/* iOS keeps the inset of the home indicator while the keyboard covers it. */
+html[data-keyboard] {
+  --safe-bottom: 0px;
+}
+/* The strip below the page already clears the home indicator, and continues the lower edge of the page. */
+html[data-strip="bottom"] {
+  --safe-bottom: 0px;
+  --fade-nav: linear-gradient(
+    to bottom,
+    var(--color-page-0) 0%,
+    var(--color-page-90) 70%,
+    var(--color-page) 100%
+  );
+  background: var(--color-page);
 }
 
 body {

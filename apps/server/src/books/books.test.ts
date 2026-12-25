@@ -256,12 +256,12 @@ describe('chapter check', () => {
 });
 
 describe('stored files', () => {
-  it('serves visible pictures as private and unchanging, and never a book', async () => {
+  it('serves visible pictures without a copy in the browser, and never a book', async () => {
     const { draft, app, db } = setUp();
     const book = await draft();
     const picture = await app.request(`/img/${book.cover?.files.thumb}`);
     expect(picture.status).toBe(200);
-    expect(picture.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+    expect(picture.headers.get('cache-control')).toBe('private, no-store');
     expect(picture.headers.get('content-type')).toBe('image/png');
     expect(new Uint8Array(await picture.arrayBuffer())).toEqual(fixtureImage('cover'));
 

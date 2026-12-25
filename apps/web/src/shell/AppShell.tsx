@@ -15,6 +15,7 @@ import {
 } from '../ui';
 import styles from './shell.module.css';
 import { useAppUpdate } from './update';
+import { watchViewport } from './viewport';
 
 /** What stays while screens change: background, colours, navigation and the notice about a new version. */
 export const AppShell = () => {
@@ -24,6 +25,9 @@ export const AppShell = () => {
   const update = useAppUpdate();
   const foundId = book?.id;
   const palette = book?.palette ?? null;
+  const backdrop = book?.backdrop ?? null;
+
+  useEffect(watchViewport, []);
 
   useEffect(() => {
     if (foundId) rememberBook(foundId);
@@ -32,13 +36,13 @@ export const AppShell = () => {
   // Undefined means that the book is not loaded yet. Keep the colours until it is.
   const settled = book !== undefined;
   useEffect(() => {
-    if (settled) applyTheme({ palette });
-  }, [settled, palette]);
+    if (settled) applyTheme({ palette, backdrop });
+  }, [settled, palette, backdrop]);
 
   const nav = tab !== null && book && { active: tab === 'none' ? null : tab, bookId: book.id };
   return (
     <>
-      <Atmosphere backdrop={book?.backdrop ?? null} />
+      <Atmosphere backdrop={backdrop} />
       {!phone && (
         <>
           <header className={styles.name}>Epigraph</header>

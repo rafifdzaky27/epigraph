@@ -358,6 +358,8 @@ export const tinyNovelRows = (options: TinyNovelOptions): SyncRow[] => {
 
   let factNumber = 0;
   const cards = new Map<string, Card>();
+  /** The chapter that first gives a name, by card and name. */
+  const named = new Map<string, string>();
   for (const ord of allOrds()) {
     for (const update of recapOutputs[ord]?.cards ?? []) {
       const chapterId = fixtureIds.chapter(ord);
@@ -379,6 +381,12 @@ export const tinyNovelRows = (options: TinyNovelOptions): SyncRow[] => {
         ...update.aliases.map((a) => a.name),
       ]);
       names.delete(update.name);
+      const firstChapter = (name: string) => {
+        const key = `${id} ${name}`;
+        const first = named.get(key) ?? chapterId;
+        named.set(key, first);
+        return first;
+      };
       const heroImageId = pictureOf[id] ?? null;
       const hasHero = rows.some((row) => row.type === 'image' && row.id === heroImageId);
       const tessa = id === fixtureCardId('Tessa Venn');
@@ -391,6 +399,11 @@ export const tinyNovelRows = (options: TinyNovelOptions): SyncRow[] => {
         aliases: [...names],
         summary: update.summary,
         edited: { name: false, aliases: false, summary: false },
+        textDeps: {
+          name: [firstChapter(update.name)],
+          aliases: [...new Set([...names].map(firstChapter))],
+          summary: [...(old?.textDeps.summary ?? []), chapterId],
+        },
         heroImageId: hasHero ? heroImageId : null,
         images:
           hasHero && heroImageId

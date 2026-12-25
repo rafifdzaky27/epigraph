@@ -5,6 +5,7 @@ import { type Db, nextRev, transact } from '../db/index';
 import { visibleIds, visibleRow } from '../db/visible';
 import { parseEpub } from '../epub/index';
 import { JobError, type JobHandler, type JobRun } from '../jobs/index';
+import { areTicked } from '../pipeline/evidence';
 import { type PictureWish, pictureWishes } from '../pipeline/wishes';
 import type { Services } from '../services';
 import { checkPictures } from './check';
@@ -171,11 +172,15 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
        WHERE x.id = ? AND x.owner_id = ? AND x.pictures_state = 'searching'`,
     )
     .get(run.targetId, run.ownerId);
-  if (!recap) return;
+  // It rests on other chapters too. The next tick of one of them starts the job again.
+  const isVisible = () => recap !== undefined && visibleRow(db, run.ownerId, 'recap', recap.id) !== null;
+  if (!recap || !isVisible()) return;
   const placed: { wish: PictureWish; imageId: Id }[] = [];
   let left = 0;
   for (const wish of pictureWishes(db, run.ownerId, recap.id)) {
     run.signal.throwIfAborted();
+    // Without this picture the recap is complete too.
+    if (!areTicked(db, run.ownerId, wish.deps)) continue;
     try {
       const used = new Set(placed.map(({ imageId }) => imageId));
       const stored = await storedPicture(services, run, recap, wish, used);
@@ -183,6 +188,11 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
       left += found.left;
       if (found.imageId) placed.push({ wish, imageId: found.imageId });
     } catch (error) {
+      if (error instanceof JobError && error.reason === 'cancelled' && !run.signal.aborted) {
+        if (!isVisible()) return;
+        // Only a chapter of the known facts was unticked. The next try does not use it.
+        throw new JobError(error.code, { reason: 'cancelled', retry: true });
+      }
       if (isWorthWaiting(error, run)) throw error;
     }
   }

@@ -79,6 +79,8 @@ export interface Library {
     'image' | 'recap' | 'block' | 'card' | 'mystery' | 'answer' | 'clue' | 'question' | 'file',
     Id[]
   >;
+  /** By card: what the forms can offer to the reader, who may save it again. */
+  forms: Map<Id, { names: string[]; summaries: { summary: string; chapterIds: Id[] }[] }>;
 }
 
 const at = <T>(list: readonly T[], index: number): T => {
@@ -114,6 +116,7 @@ export const storeLibrary = (db: Db, ownerId: Id, owner: number, shape: LibraryS
         question: [],
         file: [],
       },
+      forms: new Map(),
     };
     const { ids } = library;
     const chapterId = (index: number): Id => at(library.chapters, index).id;
@@ -298,6 +301,13 @@ export const storeLibrary = (db: Db, ownerId: Id, owner: number, shape: LibraryS
       for (const needed of card.summaries) {
         part('card_summaries', 'card_summary', needed, { text: text(needed) });
       }
+      library.forms.set(cardId, {
+        names: card.names.map((name) => text(name.deps, `name ${ids.card.length}`)),
+        summaries: card.summaries.map((needed) => ({
+          summary: text(needed),
+          chapterIds: needed.map(chapterId),
+        })),
+      });
       for (const imageId of new Set(card.images.map((image) => at(ids.image, image)))) {
         insertRow(db, 'card_images', { card_id: cardId, image_id: imageId, role: 'gallery', created_at: AT });
       }
@@ -426,18 +436,21 @@ const operations: ((library: Library, a: number, b: number, fresh: () => Id) => 
     const { id, bookId } = at(l.chapters, a);
     return { type: 'read.tick_up_to', payload: { bookId, chapterId: id } };
   },
-  (l, a, b) => ({
-    type: 'card.edit_summary',
-    payload: { cardId: at(l.ids.card, a), summary: b % 3 ? 'mine' : null },
-  }),
-  (l, a, b) => ({
-    type: 'card.edit_name',
-    payload: { cardId: at(l.ids.card, a), name: b % 3 ? 'Mine' : null },
-  }),
-  (l, a, b) => ({
-    type: 'card.edit_aliases',
-    payload: { cardId: at(l.ids.card, a), aliases: b % 3 ? ['Mine too'] : null },
-  }),
+  (l, a, b) => {
+    const cardId = at(l.ids.card, a);
+    const text = at([{ summary: 'mine' }, { summary: null }, ...(l.forms.get(cardId)?.summaries ?? [])], b);
+    return { type: 'card.edit_summary', payload: { cardId, ...text } };
+  },
+  (l, a, b) => {
+    const cardId = at(l.ids.card, a);
+    const names = (l.forms.get(cardId)?.names ?? []).map((name) => `Old ${name}`);
+    return { type: 'card.edit_name', payload: { cardId, name: at(['Mine', null, ...names], b) } };
+  },
+  (l, a, b) => {
+    const cardId = at(l.ids.card, a);
+    const aliases = b % 3 ? ['Mine too', ...(l.forms.get(cardId)?.names ?? [])] : null;
+    return { type: 'card.edit_aliases', payload: { cardId, aliases } };
+  },
   (l, a, b) => ({
     type: 'card.set_hero',
     payload: { cardId: at(l.ids.card, a), imageId: b % 4 ? at(l.ids.image, b) : null },

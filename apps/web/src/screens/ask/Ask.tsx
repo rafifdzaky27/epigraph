@@ -1,9 +1,17 @@
-import { type Chapter, chapterLabel, furthestRead, type Id, newId, scopeSentence } from '@epigraph/shared';
+import {
+  type Chapter,
+  chapterLabel,
+  furthestRead,
+  type Id,
+  newId,
+  readChapters,
+  scopeSentence,
+} from '@epigraph/shared';
 import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
 import { LockSimpleIcon } from '@phosphor-icons/react/dist/csr/LockSimple';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router';
-import { type AskView, useAsk, useBook, useChapters, useSession, useStatus } from '../../data';
+import { type AskView, useAsk, useBook, useChapters, useRecap, useSession, useStatus } from '../../data';
 import { paths } from '../../routes';
 import {
   ConnectionBanner,
@@ -16,7 +24,16 @@ import {
 } from '../../ui';
 import { Exchange, UnsentExchange } from '../message';
 import styles from './ask.module.css';
-import { dropUnsent, loadDraft, putUnsent, saveDraft, type Unsent, useUnsent } from './storage';
+import {
+  dropUnsent,
+  placeOf,
+  putUnsent,
+  rememberSuggested,
+  suggestedDeps,
+  type Unsent,
+  useQuestionDraft,
+  useUnsent,
+} from './storage';
 
 /** The newest exchange is brought into view when the screen opens and when a question is added. */
 const useShowNewest = (newest: string | undefined, count: number) => {
@@ -35,42 +52,57 @@ const useShowNewest = (newest: string | undefined, count: number) => {
 };
 
 const Conversation = ({ bookId, view, chapters }: { bookId: Id; view: AskView; chapters: Chapter[] }) => {
-  const unsent = useUnsent(bookId);
   const [params, setParams] = useSearchParams();
   const session = useSession();
   const status = useStatus();
-  // A question in the address fills the field once. From then on it is the draft.
-  const [field, setField] = useState(() => {
-    const asked = params.get('q');
-    if (asked) saveDraft(bookId, asked);
-    return { text: asked ?? loadDraft(bookId), version: 0 };
-  });
+  const place = placeOf(session?.user.id ?? '', bookId);
+  const unsent = useUnsent(place);
+  const draft = useQuestionDraft(bookId, chapters);
+  const fill = (text: string, deps: Id[] = []) =>
+    draft.save([draft.value, text].filter(Boolean).join(' '), [...draft.deps, ...deps]);
+
+  // The suggestions come from the recap of the latest read chapter.
+  const read = readChapters(chapters);
+  const source = useRecap(read.at(-1)?.id ?? '')?.recap?.deps;
+  const isTicked = (deps: Id[] = []) => deps.every((id) => read.some((chapter) => chapter.id === id));
+  const behind = suggestedDeps(place);
+
+  // A question in the address goes into the field once, behind what waits there.
+  const asked = params.get('q');
   useEffect(() => {
-    if (params.has('q')) setParams({}, { replace: true });
-  }, [params, setParams]);
+    if (asked === null) return;
+    if (asked && !draft.value?.includes(asked)) fill(asked);
+    setParams({}, { replace: true });
+  });
 
   const arrived = (entry: Unsent) =>
-    view.questions.some((question) => question.text === entry.text && !entry.knownIds.includes(question.id));
-  const waiting = unsent.filter((entry) => !arrived(entry));
+    view.questions.find((question) => question.text === entry.text && !entry.knownIds.includes(question.id));
+  const waiting = unsent.filter((entry) => !arrived(entry) && isTicked(entry.deps));
   useEffect(() => {
-    for (const entry of unsent) if (arrived(entry)) dropUnsent(bookId, entry.key);
+    for (const entry of unsent) {
+      const question = arrived(entry);
+      if (!question) continue;
+      if (entry.deps) rememberSuggested(place, question.id, entry.deps);
+      dropUnsent(place, entry.key);
+    }
   });
 
-  const send = (text: string, key: string = newId()) => {
-    const entry = { key, text, knownIds: view.questions.map((question) => question.id), sending: true };
-    putUnsent(bookId, entry);
+  const send = (text: string, deps?: Id[], key: string = newId()) => {
+    const knownIds = view.questions.map((question) => question.id);
+    const entry = { key, text, knownIds, sending: true, ...(deps && { deps }) };
+    putUnsent(place, entry);
     view.ask(text).then(
-      () => dropUnsent(bookId, key),
-      () => putUnsent(bookId, { ...entry, sending: false }),
+      (question) => {
+        if (deps) rememberSuggested(place, question.id, deps);
+        dropUnsent(place, key);
+      },
+      () => putUnsent(place, { ...entry, sending: false }),
     );
   };
 
   const edit = (entry: Unsent) => {
-    const draft = loadDraft(bookId);
-    const text = draft ? `${draft} ${entry.text}` : entry.text;
-    saveDraft(bookId, text);
-    setField((now) => ({ text, version: now.version + 1 }));
-    dropUnsent(bookId, entry.key);
+    fill(entry.text, entry.deps);
+    dropUnsent(place, entry.key);
   };
 
   const count = view.questions.length + waiting.length;
@@ -82,19 +114,16 @@ const Conversation = ({ bookId, view, chapters }: { bookId: Id; view: AskView; c
   const canAsk = view.scope !== null && session?.features.ask !== false;
 
   const dock = canAsk && last && (
-    // The field reports its text here, so that it survives a change of screen and a reload.
-    <div onChange={(event) => saveDraft(bookId, (event.target as HTMLInputElement).value)}>
-      <QuestionField
-        key={field.version}
-        placeholder={`Ask about anything up to ${chapterLabel(last)}`}
-        initialValue={field.text}
-        busy={busy}
-        onSubmit={(text) => {
-          saveDraft(bookId, '');
-          send(text);
-        }}
-      />
-    </div>
+    <QuestionField
+      placeholder={`Ask about anything up to ${chapterLabel(last)}`}
+      value={draft.value ?? ''}
+      onChange={(text) => (text ? draft.save(text, draft.deps) : draft.clear())}
+      busy={busy}
+      onSubmit={(text) => {
+        send(text, draft.deps.length > 0 ? [...draft.deps] : undefined);
+        draft.clear();
+      }}
+    />
   );
 
   return (
@@ -107,7 +136,11 @@ const Conversation = ({ bookId, view, chapters }: { bookId: Id; view: AskView; c
         {view.questions.map((question) => (
           <div key={question.id} ref={question.id === newest ? newestRef : null} className={styles.item}>
             <Exchange
-              question={question}
+              question={
+                isTicked(behind[question.id])
+                  ? question
+                  : { ...question, text: 'A suggested question', state: 'hidden', answer: null }
+              }
               bookId={bookId}
               chapters={chapters}
               ai={status?.ai}
@@ -122,7 +155,7 @@ const Conversation = ({ bookId, view, chapters }: { bookId: Id; view: AskView; c
               text={entry.text}
               sending={entry.sending}
               chapters={chapters}
-              onSend={() => send(entry.text, entry.key)}
+              onSend={() => send(entry.text, entry.deps, entry.key)}
               onEdit={canAsk ? () => edit(entry) : undefined}
             />
           </div>
@@ -142,7 +175,7 @@ const Conversation = ({ bookId, view, chapters }: { bookId: Id; view: AskView; c
           <section aria-label="Suggested questions">
             <RowList gap={14}>
               {view.suggestions.slice(0, 3).map((suggestion) => (
-                <ListRow key={suggestion} title={suggestion} onClick={() => send(suggestion)} />
+                <ListRow key={suggestion} title={suggestion} onClick={() => send(suggestion, source ?? [])} />
               ))}
             </RowList>
           </section>

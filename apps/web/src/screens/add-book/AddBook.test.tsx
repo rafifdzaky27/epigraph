@@ -42,7 +42,7 @@ const draft = (titles: (string | null)[]): BookDraft => ({
   chapters: titles.map((title, ord) => chapter(ord, title)),
 });
 
-const open = () =>
+const open = (address = paths.addBook()) =>
   render(
     <RouterProvider
       router={createMemoryRouter(
@@ -50,7 +50,7 @@ const open = () =>
           { path: patterns.addBook, element: <AddBook /> },
           { path: patterns.bookHome, element: <p>Book home</p> },
         ],
-        { initialEntries: [paths.addBook()] },
+        { initialEntries: [address] },
       )}
     />,
   );
@@ -91,4 +91,35 @@ it('says why a locked file cannot be added', async () => {
   await sendFile(user);
   expect(await screen.findByText(/locked by DRM/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Choose another file' })).toBeInTheDocument();
+});
+
+it('goes on where the reader was after the page was loaded again, and forgets the choices once saved', async () => {
+  localStorage.clear();
+  books.confirm.mockClear();
+  const answer = async (_id: string, read: number[] = []) =>
+    draft(['The Salt Stair', 'Slackwater', 'Three Knocks'].map((t, ord) => (read.includes(ord) ? t : null)));
+  books.loadDraft.mockImplementation(answer);
+  const address = `${paths.addBook()}?draft=b1`;
+  const first = open(address);
+  await userEvent.click(await screen.findByRole('button', { name: 'Correct the chapters' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: /Chapter 3/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Yes, continue' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Chapter 2, read' }));
+  first.unmount();
+
+  open(address);
+  expect(await screen.findByText('Slackwater')).toBeInTheDocument();
+  expect(screen.getByText('Step 4 of 4')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Save, read up to Chapter 2' }));
+  expect(books.confirm).toHaveBeenCalledWith(
+    'b1',
+    expect.objectContaining({
+      readChapterIds: ['c0', 'c1'],
+      corrections: [{ chapterId: 'c2', included: false }],
+    }),
+  );
+  expect(await screen.findByText('Book home')).toBeInTheDocument();
+  expect(localStorage).toHaveLength(0);
 });

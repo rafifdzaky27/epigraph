@@ -4,14 +4,10 @@ import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash';
 import { type FormEvent, useState } from 'react';
 import { useBook, useCards, useChapters, useMysteries } from '../../data';
 import type { NoteView } from '../../data/types';
-import { Button, ConfirmSheet, ListRow, ScreenTitle, TextField } from '../../ui';
+import { Button, ConfirmSheet, DiscardButton, type Draft, ListRow, ScreenTitle, TextField } from '../../ui';
 import { SelectField } from '../mysteries/parts';
+import type { NoteDraft, NoteLink } from './draft';
 import styles from './notes.module.css';
-
-export interface NoteLink {
-  type: NoteTarget;
-  id: Id;
-}
 
 const KIND_NAMES: Record<NoteTarget, string> = {
   book: 'Book',
@@ -76,15 +72,32 @@ export interface NoteEditorProps {
   bookId: Id;
   /** Null writes a new note. */
   view: NoteView | null;
+  draft: Draft<NoteDraft>;
+  /** The note was deleted somewhere else while its text was being changed. */
+  isGone: boolean;
   initialLink: NoteLink;
   onSave(text: string, link: NoteLink): void;
   onDelete(): void;
 }
 
-export const NoteEditor = ({ bookId, view, initialLink, onSave, onDelete }: NoteEditorProps) => {
-  const [text, setText] = useState(view?.note.text ?? '');
-  const [link, setLink] = useState(initialLink);
+export const NoteEditor = ({
+  bookId,
+  view,
+  draft,
+  isGone,
+  initialLink,
+  onSave,
+  onDelete,
+}: NoteEditorProps) => {
+  const saved = view?.note.text ?? '';
+  const { text, link } = draft.value ?? { text: saved, link: initialLink };
+  const typed = text !== saved;
   const [deleting, setDeleting] = useState(false);
+  const change = (next: Omit<NoteDraft, 'was'>) => {
+    const isSame = next.text === saved && next.link.id === initialLink.id;
+    if (isSame) draft.clear();
+    else draft.save({ ...next, was: draft.value?.was ?? saved });
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (text.trim()) onSave(text.trim(), link);
@@ -93,7 +106,15 @@ export const NoteEditor = ({ bookId, view, initialLink, onSave, onDelete }: Note
     <div data-note-editor>
       <ScreenTitle>{view ? 'Edit note' : 'New note'}</ScreenTitle>
       <form className={styles.editor} onSubmit={submit}>
-        <TextField label="Your note" hideLabel value={text} onChange={setText} maxLength={20_000} multiline />
+        {isGone && <p className={styles.help}>This note was deleted. Save it to keep what you wrote.</p>}
+        <TextField
+          label="Your note"
+          hideLabel
+          value={text}
+          onChange={(value) => change({ text: value, link })}
+          maxLength={20_000}
+          multiline
+        />
         {view ? (
           <div className={styles.linked}>
             <h2 className={styles.linkedTitle}>Linked to</h2>
@@ -110,11 +131,16 @@ export const NoteEditor = ({ bookId, view, initialLink, onSave, onDelete }: Note
             )}
           </div>
         ) : (
-          <TargetSelect bookId={bookId} value={link} onChange={setLink} />
+          <TargetSelect bookId={bookId} value={link} onChange={(next) => change({ text, link: next })} />
         )}
         <Button variant="main" type="submit" icon={CheckIcon} disabled={!text.trim()}>
           Save
         </Button>
+        {typed && (
+          <DiscardButton typed fullWidth onDiscard={draft.clear}>
+            {view ? 'Discard changes' : 'Discard note'}
+          </DiscardButton>
+        )}
         {view && (
           <Button variant="outline" fullWidth icon={TrashIcon} onClick={() => setDeleting(true)}>
             Delete note

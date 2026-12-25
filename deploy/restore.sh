@@ -42,6 +42,16 @@ if [ "$mode" = test ]; then
   exit 0
 fi
 
+# Devices ask for what changed since the number they know, which can be higher than the one in the backup. A
+# jump past every number that was ever given out makes each device load everything again.
+db="$stage/epigraph.db"
+renumber="UPDATE users SET rev = rev + 1000000;"
+while IFS= read -r table; do
+  renumber+=" UPDATE \"$table\" SET rev = (SELECT u.rev FROM users u WHERE u.id = \"$table\".owner_id);"
+done < <(sqlite3 "$db" "SELECT t.name FROM sqlite_schema t JOIN pragma_table_info(t.name) c
+  WHERE t.type = 'table' AND t.name <> 'users' AND c.name = 'rev'")
+sqlite3 -bail "$db" "BEGIN; $renumber COMMIT;"
+
 aside="$DATA_DIR/../data.before-$(date +%F-%H%M%S)"
 mkdir -m 700 "$aside"
 # Contents are moved, not the folder, which the container mounts. Old -wal and -shm files go with them.

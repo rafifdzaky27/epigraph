@@ -14,6 +14,7 @@ import Dexie, { type DexieOptions, type Table } from 'dexie';
 import { PICTURE_CACHE, PICTURE_PATH } from '../../pwa/picture-cache';
 import { applyOp } from '../apply-op';
 import type { DeviceRows } from '../types';
+import { textOf } from './refused';
 
 /**
  * Everything the device stores. The server is the only source of truth, so all of it except `outbox` can be
@@ -33,12 +34,15 @@ interface StoredRow {
   data: EntityMap[SyncType];
 }
 
-interface StoredOp {
-  seq: number;
+/** One operation of the reader on its way to the server. */
+export interface WaitingOp {
   op: Op;
   /** The server's `rev` after it applied the operation. Null until then. */
   ackRev: Rev | null;
+  /** The server did not take it. It stays here only for the text in it. */
+  refused?: true;
 }
+type StoredOp = WaitingOp & { seq: number };
 
 interface StoredValues {
   /** Shape of the stored rows, see `ROWS_VERSION`. */
@@ -51,12 +55,15 @@ type StoredValue = { [K in keyof StoredValues]: { key: K; value: StoredValues[K]
 export interface Database extends Dexie {
   rows: Table<StoredRow, [Scope, SyncType, Id]>;
   revs: Table<{ scope: Scope; rev: Rev }, Scope>;
-  outbox: Table<StoredOp, number, Omit<StoredOp, 'seq'>>;
+  outbox: Table<StoredOp, number, WaitingOp>;
   values: Table<StoredValue, keyof StoredValues>;
 }
 
-/** Raise it when a row in `@epigraph/shared` changes its shape. The device then loads all rows again. */
-export const ROWS_VERSION = 1;
+/**
+ * Raise it when a row in `@epigraph/shared` changes its shape. The device then loads all rows again. The old
+ * ones stay readable until then, so `completeRows` has to add what they lack.
+ */
+export const ROWS_VERSION = 2;
 
 const OPEN_TIMEOUT_MS = 5000;
 
@@ -72,6 +79,13 @@ export const openDatabase = async (userId: Id, options: DexieOptions = {}): Prom
     outbox: '++seq',
     values: 'key',
   });
+  await openAgain(db);
+  return db;
+};
+
+/** Opens a database whose connection is closed or lost. */
+export const openAgain = async (db: Database): Promise<void> => {
+  db.close();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     // Safari can leave the request without any answer.
@@ -85,18 +99,49 @@ export const openDatabase = async (userId: Id, options: DexieOptions = {}): Prom
   } finally {
     clearTimeout(timer);
   }
-  return db;
 };
+
+/** Dexie wraps the errors of the browser, and a bulk write collects them. */
+const namesOf = (error: unknown): string[] => {
+  const {
+    name = '',
+    inner,
+    failures,
+  } = (error ?? {}) as {
+    name?: string;
+    inner?: unknown;
+    failures?: unknown[];
+  };
+  const parts = [inner, ...(Array.isArray(failures) ? failures : [])].filter(Boolean);
+  return [name, ...parts.flatMap(namesOf)];
+};
+
+export const isDiskFull = (error: unknown): boolean => namesOf(error).includes('QuotaExceededError');
+
+const LOST = new Set([
+  'AbortError',
+  'DatabaseClosedError',
+  'InvalidStateError',
+  'OpenFailedError',
+  'PrematureCommitError',
+  'TransactionInactiveError',
+  'UnknownError',
+]);
+/** The connection is gone or the browser failed. Opening the database again can help. */
+export const isConnectionLost = (error: unknown): boolean => namesOf(error).some((name) => LOST.has(name));
 
 const prepare = async (db: Database): Promise<void> => {
   await db.open();
-  await db.transaction('rw', db.rows, db.revs, db.values, async () => {
-    const version = await readValue(db, 'rowsVersion');
-    if (version === ROWS_VERSION) return;
-    await db.rows.clear();
-    await db.revs.clear();
-    await db.values.put({ key: 'rowsVersion', value: ROWS_VERSION });
-  });
+  try {
+    await db.transaction('rw', db.revs, db.values, async () => {
+      const isOld = (await readValue(db, 'rowsVersion')) !== ROWS_VERSION;
+      if (isOld || !(await readValue(db, 'lastSyncAt'))) await loadAllAgain(db);
+      if (isOld) await db.values.put({ key: 'rowsVersion', value: ROWS_VERSION });
+    });
+  } catch (error) {
+    // Without space the next start does it. A new database is of no use without space.
+    if (!isDiskFull(error) || (await db.revs.count()) === 0) throw error;
+  }
 };
 
 /** The same database in memory, for browsers that refuse to store anything. It ends with the page. */
@@ -122,13 +167,37 @@ const toMaps = (list: StoredRow[]): DeviceRows => {
   return rows;
 };
 
-const readRows = async (db: Database, scope: Scope): Promise<DeviceRows> =>
-  toMaps([
-    ...(await rowsIn(db, LIBRARY).toArray()),
-    ...(scope === LIBRARY ? [] : await rowsIn(db, scope).toArray()),
-  ]);
+const isUntick = (op: Op) => op.type === 'read.untick';
 
-const isPending = (stored: StoredOp, rev: Rev) => stored.ackRev === null || stored.ackRev > rev;
+/**
+ * Adds what rows of an older `ROWS_VERSION` lack. Version 1 did not tell which chapters the names and the
+ * summary of a card need. Every read chapter may be one of them, so unticking any chapter hides these cards
+ * until the server has answered.
+ */
+const completeRows = (rows: DeviceRows, unticks: Op[]): DeviceRows => {
+  const old = [...rows.card].filter(([, card]) => !card.textDeps);
+  if (old.length === 0) return rows;
+  const read = [...rows.chapter.values()].filter((chapter) => chapter.read).map((chapter) => chapter.id);
+  // The stored rows of these are unread already, but the old version left the names on the cards.
+  const unticked = unticks.flatMap((op) => (op.type === 'read.untick' ? op.payload.chapterIds : []));
+  const all = [...new Set([...read, ...unticked])];
+  const textDeps = { name: all, aliases: all, summary: all };
+  for (const [id, card] of old) rows.card.set(id, { ...card, textDeps });
+  return rows;
+};
+
+/** `unticks` are the ones that will be applied to the rows. */
+const readRows = async (db: Database, scope: Scope, unticks: Op[]): Promise<DeviceRows> =>
+  completeRows(
+    toMaps([
+      ...(await rowsIn(db, LIBRARY).toArray()),
+      ...(scope === LIBRARY ? [] : await rowsIn(db, scope).toArray()),
+    ]),
+    unticks,
+  );
+
+export const isPending = ({ ackRev, refused }: WaitingOp, rev: Rev): boolean =>
+  !refused && (ackRev === null || ackRev > rev);
 
 /** A new row belongs only to the views that would also get it from the server. */
 const concerns = (op: Op, scope: Scope, rows: DeviceRows): boolean => {
@@ -138,22 +207,32 @@ const concerns = (op: Op, scope: Scope, rows: DeviceRows): boolean => {
   return op.payload.bookId === scope || (series !== null && rows.book.get(scope)?.seriesId === series);
 };
 
+/** The outbox and what could not be stored in it. Both hold the same operation for a moment when it could. */
+export const readOutbox = async (db: Database, held: WaitingOp[]): Promise<WaitingOp[]> => {
+  const stored = await db.outbox.orderBy('seq').toArray();
+  const known = new Set(stored.map(({ op }) => op.opId));
+  return [...stored, ...held.filter(({ op }) => !known.has(op.opId))];
+};
+
 export interface View {
   rows: DeviceRows;
   /** False until the first load is complete. */
   ready: boolean;
 }
 
-/** What the reader sees: the rows of the server with the operations on top that it has not answered with yet. */
-export const readView = (db: Database, scope: Scope): Promise<View> =>
+/**
+ * What the reader sees: the rows of the server with the operations on top that it has not answered with yet.
+ * `held` are the ones that could not be stored.
+ */
+export const readView = (db: Database, scope: Scope, held: WaitingOp[]): Promise<View> =>
   db.transaction('r', db.rows, db.revs, db.outbox, async () => {
     const libraryRev = await db.revs.get(LIBRARY);
     const own = await db.revs.get(scope);
-    const rows = await readRows(db, scope);
-    const pending = (await db.outbox.orderBy('seq').toArray())
+    const waiting = (await readOutbox(db, held))
       .filter((stored) => isPending(stored, own?.rev ?? 0))
-      .map((stored) => stored.op)
-      .filter((op) => concerns(op, scope, rows));
+      .map((stored) => stored.op);
+    const rows = await readRows(db, scope, waiting.filter(isUntick));
+    const pending = waiting.filter((op) => concerns(op, scope, rows));
     // The progress of another book in the library needs the chapters of that book.
     const others = new Set(
       pending.flatMap((op) =>
@@ -172,50 +251,102 @@ export const readView = (db: Database, scope: Scope): Promise<View> =>
 
 /**
  * Takes what unticking hides out of the database itself, not only out of the view. A hidden chapter must
- * not stay on the device while it is offline.
+ * not stay on the device while it is offline. Gives back the rows that only lose a part, still to be stored.
  */
-const removeHidden = async (db: Database, scope: Scope, unticks: Op[]): Promise<void> => {
-  if (unticks.length === 0) return;
-  const before = await readRows(db, scope);
+const removeHidden = async (db: Database, scope: Scope, unticks: Op[]): Promise<StoredRow[]> => {
+  if (unticks.length === 0) return [];
+  const before = await readRows(db, scope, unticks);
   const after = unticks.reduce(applyOp, before);
+  const gone: [Scope, SyncType, Id][] = [];
+  const changed: StoredRow[] = [];
   for (const type of SYNC_TYPES) {
     const target = isLibraryType(type) ? LIBRARY : scope;
     for (const [id, old] of before[type]) {
       const data = after[type].get(id);
-      if (!data) await db.rows.delete([target, type, id]);
-      else if (data !== old) await db.rows.put({ scope: target, type, id, data });
+      if (!data) gone.push([target, type, id]);
+      else if (data !== old) changed.push({ scope: target, type, id, data });
     }
   }
+  await db.rows.bulkDelete(gone);
+  return changed;
 };
 
 const isLibraryType = (type: SyncType) => (LIBRARY_TYPES as readonly SyncType[]).includes(type);
-const isUntick = (op: Op) => op.type === 'read.untick';
 
 export const storedScopes = async (db: Database): Promise<Map<Scope, Rev>> =>
   new Map((await db.revs.toArray()).map(({ scope, rev }) => [scope, rev]));
 
-/** Stores one operation of the reader. It shows at once, because every view reads the outbox. */
-export const addOp = (db: Database, op: Op): Promise<void> =>
+/** Stores operations of the reader. They show at once, because every view reads the outbox. */
+export const addOps = (db: Database, ops: WaitingOp[]): Promise<void> =>
   db.transaction('rw', db.rows, db.revs, db.outbox, async () => {
-    await db.outbox.add({ op, ackRev: null });
-    if (!isUntick(op)) return;
-    for (const scope of (await storedScopes(db)).keys()) await removeHidden(db, scope, [op]);
+    await db.outbox.bulkAdd(ops);
+    const unticks = ops.map(({ op }) => op).filter(isUntick);
+    if (unticks.length === 0) return;
+    for (const scope of (await storedScopes(db)).keys()) {
+      await db.rows.bulkPut(await removeHidden(db, scope, unticks));
+    }
   });
 
-export const unsentOps = async (db: Database): Promise<Op[]> =>
-  (await db.outbox.orderBy('seq').toArray()).filter((stored) => stored.ackRev === null).map(({ op }) => op);
+/**
+ * Hides what an untick hides although the untick itself could not be stored. Deleting works on a full disk,
+ * and it may make enough room for the rows that only lose a part. If not, cards and mysteries among them are
+ * missing until the next sync. When the untick never reaches the server, the missing date of the last sync
+ * brings everything back after the next start.
+ */
+export const hideUnstored = async (db: Database, op: Op): Promise<void> => {
+  const changed = await db.transaction('rw', db.rows, db.revs, db.values, async () => {
+    const rows: StoredRow[] = [];
+    await db.values.delete('lastSyncAt');
+    for (const scope of (await storedScopes(db)).keys()) rows.push(...(await removeHidden(db, scope, [op])));
+    const removable = rows.filter(({ type }) => type !== 'chapter' && !isLibraryType(type));
+    await db.rows.bulkDelete(removable.map(({ scope, type, id }) => [scope, type, id]));
+    return rows;
+  });
+  await db.rows.bulkPut(changed);
+};
+
+export const unsentOps = async (db: Database, held: WaitingOp[]): Promise<Op[]> =>
+  (await readOutbox(db, held))
+    .filter(({ ackRev, refused }) => ackRev === null && !refused)
+    .map(({ op }) => op);
+
+/** The reader has seen the text of a refused operation. */
+export const forgetRefused = async (db: Database, opId: Id): Promise<void> => {
+  await db.outbox.filter(({ op, refused }) => refused === true && op.opId === opId).delete();
+};
+
+/** Puts the rows of a view into an empty database. The next sync replaces them. */
+export const copyView = (db: Database, scope: Scope, rows: DeviceRows): Promise<void> =>
+  db.transaction('rw', db.rows, db.revs, async () => {
+    for (const type of SYNC_TYPES) {
+      if (scope === LIBRARY && !isLibraryType(type)) continue;
+      const target = isLibraryType(type) ? LIBRARY : scope;
+      await db.rows.bulkPut([...rows[type]].map(([id, data]) => ({ scope: target, type, id, data })));
+    }
+    await db.revs.bulkPut([LIBRARY, scope].map((stored) => ({ scope: stored, rev: 0 })));
+  });
 
 /**
- * Notes the server's answers. An applied operation stays until its result has arrived with a sync, so that
- * nothing flickers. A rejected one is dropped, and loading everything again undoes its local effect.
+ * What stays of an operation after the server's answer, or null for nothing. An applied one stays until its
+ * result has arrived with a sync, so that nothing flickers. A rejected one stays only for text in it.
  */
+const settled = (waiting: WaitingOp, rev: Rev, results: OpResult[]): WaitingOp | null => {
+  const answer = results.find((result) => result.opId === waiting.op.opId)?.status;
+  if (answer === 'applied') return { ...waiting, ackRev: rev };
+  if (answer === 'rejected') return textOf(waiting.op) ? { ...waiting, refused: true } : null;
+  return waiting;
+};
+
+export const settleHeld = (held: WaitingOp[], rev: Rev, results: OpResult[]): WaitingOp[] =>
+  held.flatMap((waiting) => settled(waiting, rev, results) ?? []);
+
+/** Notes the server's answers. After a rejection, loading everything again undoes the local effect. */
 export const settleOps = (db: Database, rev: Rev, results: OpResult[]): Promise<void> =>
   db.transaction('rw', db.outbox, db.revs, async () => {
-    const answers = new Map(results.map((result) => [result.opId, result.status]));
-    for (const { seq, op } of await db.outbox.toArray()) {
-      const answer = answers.get(op.opId);
-      if (answer === 'applied') await db.outbox.update(seq, { ackRev: rev });
-      if (answer === 'rejected') await db.outbox.delete(seq);
+    for (const stored of await db.outbox.toArray()) {
+      const next = settled(stored, rev, results);
+      if (!next) await db.outbox.delete(stored.seq);
+      else if (next !== stored) await db.outbox.update(stored.seq, next);
     }
     if (results.some((result) => result.status === 'rejected')) await loadAllAgain(db);
   });
@@ -229,7 +360,7 @@ export const forgetSettledOps = (db: Database): Promise<void> =>
   db.transaction('rw', db.outbox, db.revs, async () => {
     const oldest = Math.min(...(await storedScopes(db)).values());
     for (const stored of await db.outbox.toArray()) {
-      if (!isPending(stored, oldest)) await db.outbox.delete(stored.seq);
+      if (!stored.refused && !isPending(stored, oldest)) await db.outbox.delete(stored.seq);
     }
   });
 
@@ -274,14 +405,18 @@ export const storePull = (db: Database, scope: Scope, since: Rev, response: Sync
       }
     }
 
-    await db.revs.put({ scope, rev });
     // An answer for a book is complete for the library when it reaches back far enough.
-    if (scope !== LIBRARY && since <= libraryRev && libraryIsOlder)
-      await db.revs.put({ scope: LIBRARY, rev });
+    const isForLibrary = scope !== LIBRARY && since <= libraryRev && libraryIsOlder;
+    for (const answered of isForLibrary ? [scope, LIBRARY] : [scope]) {
+      // Every write makes all screens read their rows again.
+      if (revs.get(answered) !== rev) await db.revs.put({ scope: answered, rev });
+    }
 
     // The answer may be older than an untick that is still waiting.
     const waiting = (await db.outbox.orderBy('seq').toArray()).filter((stored) => isPending(stored, rev));
-    await removeHidden(db, scope, waiting.map((stored) => stored.op).filter(isUntick));
+    const unticks = waiting.map((stored) => stored.op).filter(isUntick);
+    await db.rows.bulkPut(await removeHidden(db, scope, unticks));
+    await forgetSettledOps(db);
     return true;
   });
 
@@ -301,14 +436,9 @@ export const storeQuestion = (db: Database, data: EntityMap['question']): Promis
 
 const MAX_PICTURES = 500;
 
-/**
- * Removes every stored picture that no row on the device shows, which covers unticked chapters, and the
- * oldest ones above the limit.
- */
-export const sweepPictures = async (db: Database, storage: CacheStorage | undefined): Promise<void> => {
-  if (!storage || !(await storage.has(PICTURE_CACHE))) return;
-  const cache = await storage.open(PICTURE_CACHE);
-  const requests = await cache.keys();
+/** The addresses of all pictures that rows on the device show, or null before the first sync. */
+export const shownPictures = async (db: Database): Promise<Set<string> | null> => {
+  if (!(await db.revs.get(LIBRARY))) return null;
   const shown = new Set<string>();
   for (const { data } of await db.rows.where('type').anyOf('image', 'book').toArray()) {
     const pictures = 'files' in data ? [data] : 'cover' in data ? [data.cover, data.hero] : [];
@@ -316,6 +446,14 @@ export const sweepPictures = async (db: Database, storage: CacheStorage | undefi
       if (id) shown.add(PICTURE_PATH + id);
     }
   }
+  return shown;
+};
+
+/** Removes the stored pictures of unticked chapters, and the oldest ones above the limit. */
+export const sweepPictures = async (storage: CacheStorage, shown: Set<string>): Promise<void> => {
+  if (!(await storage.has(PICTURE_CACHE))) return;
+  const cache = await storage.open(PICTURE_CACHE);
+  const requests = await cache.keys();
   const kept = requests.filter((request) => shown.has(new URL(request.url).pathname));
   const keep = new Set(kept.slice(-MAX_PICTURES));
   await Promise.all(requests.filter((request) => !keep.has(request)).map((request) => cache.delete(request)));

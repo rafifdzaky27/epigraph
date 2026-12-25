@@ -7,7 +7,7 @@ import { checkPictures, type Verdict } from './check';
 import { download } from './download';
 import { distance, type Prepared, preparePicture } from './prepare';
 import { storePrepared } from './store';
-import type { Subject } from './subject';
+import { chaptersOf, requireTicked, type Subject } from './subject';
 
 const TIMEOUT_MS = 25_000;
 /** Search engines block a client that asks quickly. */
@@ -46,15 +46,22 @@ const webAddress = (value: string | null | undefined): string | null => {
 
 /** The artist as the engine gives it, or from a title like "Lighthouse by Name on DeviantArt". */
 const artistOf = (author: string | null | undefined, title: string | null | undefined): string | null => {
-  const named = author?.trim() || /\bby ([^|]{2,60}?) on (?:DeviantArt|ArtStation)\b/i.exec(title ?? '')?.[1];
+  // The last "by" names the artist. An earlier one belongs to the title.
+  const named =
+    author?.trim() || /.*\bby ([^|]{2,60}?) on (?:DeviantArt|ArtStation)\b/is.exec(title ?? '')?.[1];
   return named?.trim().slice(0, 200) || null;
 };
 
 let lastSearch = 0;
 
-const askSearxng = async (address: string, query: string, signal?: AbortSignal): Promise<Hit[]> => {
+const askSearxng = async (
+  address: string,
+  query: string,
+  { check, signal }: { check: () => void; signal?: AbortSignal },
+): Promise<Hit[]> => {
   const wait = lastSearch + GAP_MS - Date.now();
   if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  check();
   lastSearch = Date.now();
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
   const url = new URL('search', address.endsWith('/') ? address : `${address}/`);
@@ -93,11 +100,14 @@ const askSearxng = async (address: string, query: string, signal?: AbortSignal):
   return hits.slice(0, MAX_STORED);
 };
 
-/** Results of an earlier search for the same words, or new ones. Throws search_blocked. */
+/**
+ * Results of an earlier search for the same words, or new ones. Throws search_blocked. `check` runs directly
+ * before the words are sent and stops the search when it throws.
+ */
 export const searchWeb = async (
   { config, db }: Services,
   query: string,
-  { fresh, signal }: { fresh: boolean; signal?: AbortSignal },
+  { fresh, ...options }: { fresh: boolean; check: () => void; signal?: AbortSignal },
 ): Promise<Hit[]> => {
   const address = config.pictures.searxngUrl;
   if (!address) throw new JobError('search_blocked');
@@ -109,7 +119,7 @@ export const searchWeb = async (
     .pluck()
     .get(key, new Date(Date.now() - KEEP_MS).toISOString());
   if (stored && !fresh) return z.array(Hit).parse(JSON.parse(stored));
-  const hits = await askSearxng(address, query, signal);
+  const hits = await askSearxng(address, query, options);
   if (hits.length > 0) {
     db.prepare(
       `INSERT INTO picture_searches (query, results, fetched_at) VALUES (?, ?, ?)
@@ -148,7 +158,8 @@ export const findFanArt = async (
   options: { limit: number; fresh?: boolean; signal?: AbortSignal },
 ): Promise<FoundPicture[]> => {
   const { limit, fresh = false, signal } = options;
-  const search = { fresh, ...(signal && { signal }) };
+  const check = () => requireTicked(services.db, ownerId, chaptersOf(subject));
+  const search = { fresh, check, ...(signal && { signal }) };
   const hits = await searchWeb(services, subject.query, search);
   const waiting = [...new Map(hits.map((hit) => [hit.image, hit])).values()].slice(0, limit * 3);
   const loaded: { hit: Hit; picture: Prepared }[] = [];

@@ -35,6 +35,7 @@ export const {
   useStatus,
   useJobs,
   useOps,
+  useRefusedTexts,
   useConnection,
   usePicturePicker,
   useBookImport,

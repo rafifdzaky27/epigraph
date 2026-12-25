@@ -41,6 +41,7 @@ const userOfEmail = (db: Db, email: string): User | null =>
     return ensureUser(db, email, 'Reader');
   });
 
+/** In dev mode a page of another site could point its own name at this machine and read everything. */
 const isLoopback = (hostname: string) =>
   hostname === '127.0.0.1' || hostname === '[::1]' || /(^|\.)localhost$/.test(hostname);
 
@@ -59,7 +60,7 @@ const isOwnChange = (c: Context<AppEnv>, config: Config): boolean => {
 };
 
 /**
- * Sets `user` or stops the request. In `access` mode the token in `Cf-Access-Jwt-Assertion` is checked against
+ * Sets `user` or stops the request. In `dev` mode only addresses of this machine are answered. In `access` mode the token in `Cf-Access-Jwt-Assertion` is checked against
  * the keys of the team domain, and a missing or invalid one answers 403 not_allowed. So does a change that does
  * not come from the app itself.
  */
@@ -68,7 +69,9 @@ export const authenticate = (services: Services) => {
   const verify = auth.mode === 'access' ? accessVerifier(auth.teamDomain, auth.audience) : null;
 
   const signIn = async (c: Context<AppEnv>): Promise<User | null> => {
-    if (!verify) return ensureUser(services.db, DEV_EMAIL, 'Reader');
+    if (!verify) {
+      return isLoopback(new URL(c.req.url).hostname) ? ensureUser(services.db, DEV_EMAIL, 'Reader') : null;
+    }
     const claims = await verify(c.req.header(ACCESS_HEADER));
     // Service tokens have no email and must not open the app.
     if (claims?.type !== 'app' || typeof claims.email !== 'string' || !claims.email) return null;

@@ -26,14 +26,38 @@ export const visibleSql = (entity: DepEntity, idColumn: string): string => `(
 export const visibleImageSql = (image: string): string =>
   `(${image}.deleted_at IS NULL AND (${image}.always_visible = 1 OR ${visibleSql('image', `${image}.id`)}))`;
 
+/**
+ * True when a name that the reader saved holds a name from the book that is hidden now. The form offers the
+ * names of the book, so they can come back as text of the reader. A hidden name that is only a part of a
+ * visible one gives nothing away. `text` is a column.
+ */
+export const holdsHiddenNameSql = (text: string, card: string): string => {
+  const visibleName = (name: string) => visibleSql('card_name', `${name}.id`);
+  return `EXISTS (
+    SELECT 1 FROM card_names h
+    WHERE h.card_id = ${card}.id AND NOT ${visibleName('h')} AND holds_name(${text}, h.name)
+      AND NOT EXISTS (
+        SELECT 1 FROM card_names v WHERE v.card_id = ${card}.id AND ${visibleName('v')} AND holds_name(v.name, h.name)
+      )
+  )`;
+};
+
 /** A card needs a visible fact, and a name that may be shown. */
 export const visibleCardSql = (card: string): string => `(
   ${card}.deleted_at IS NULL
   AND EXISTS (SELECT 1 FROM card_facts f WHERE f.card_id = ${card}.id AND ${visibleSql('card_fact', 'f.id')})
   AND (
-    ${card}.user_name IS NOT NULL
-    OR EXISTS (SELECT 1 FROM card_names n WHERE n.card_id = ${card}.id AND ${visibleSql('card_name', 'n.id')})
+    EXISTS (SELECT 1 FROM card_names n WHERE n.card_id = ${card}.id AND ${visibleSql('card_name', 'n.id')})
+    OR (${card}.user_name IS NOT NULL AND NOT ${holdsHiddenNameSql(`${card}.user_name`, card)})
   )
+)`;
+
+/** A summary of the reader needs no chapter when the card had none before. */
+export const visibleSummarySql = (summary: string): string => `(
+  ${visibleSql('card_summary', `${summary}.id`)}
+  OR (${summary}.origin = 'user' AND NOT EXISTS (
+    SELECT 1 FROM deps d WHERE d.entity = 'card_summary' AND d.entity_id = ${summary}.id
+  ))
 )`;
 
 export const visibleMysterySql = (mystery: string): string =>

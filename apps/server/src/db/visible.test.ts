@@ -32,7 +32,7 @@ const comparable = (rows: SyncRow[]) =>
         return { type, data: { ...data, cardIds: [...cardIds].sort(), updatedAt: null, seenAt: null } };
       }
       if (type === 'image')
-        return { type, data: { ...data, sourceUrl: data.blurOnly ? null : data.sourceUrl } };
+        return { type, data: data.blurOnly ? { ...data, artist: null, sourceUrl: null } : data };
       return { type, data };
     })
     .sort((a, b) => (`${a.type}${a.data.id}` < `${b.type}${b.data.id}` ? -1 : 1));

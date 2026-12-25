@@ -10,6 +10,7 @@ import {
   SkeletonLines,
   useIsWide,
 } from '../../ui';
+import { RefusedNotice } from '../notes/RefusedTexts';
 import { BookBlock } from './BookBlock';
 import styles from './book-home.module.css';
 import { Sections } from './Sections';
@@ -39,6 +40,7 @@ export const BookHome = () => {
           <div className={styles.sections}>
             <div className={styles.banner}>
               <ConnectionBanner withAi />
+              <RefusedNotice />
             </div>
             {arriving ? (
               <div className={styles.arriving}>

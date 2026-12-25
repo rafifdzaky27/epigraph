@@ -4,10 +4,12 @@ import type { Services } from '../services';
 import { smallJpeg } from './prepare';
 import {
   bookNames,
+  chaptersOf,
   inAttribute,
   inElement,
   knownFacts,
   namesSomethingUnknown,
+  requireTicked,
   type Subject,
 } from './subject';
 
@@ -49,19 +51,21 @@ export interface Verdict {
 
 /**
  * Looks at pictures with the AI. Only a clear "safe" that names its chapters counts as safe. Throws the job
- * error of a failed call.
+ * error of a failed call, and `ai_cancelled` when a chapter behind the prompt is not ticked any more. `needs`
+ * are the chapters behind the pictures and the references themselves.
  */
 export const checkPictures = async (
   services: Services,
   ownerId: Id,
   subject: Subject,
   pictures: ToCheck[],
-  options: { references?: Uint8Array[]; signal?: AbortSignal } = {},
+  options: { references?: Uint8Array[]; needs?: Id[]; signal?: AbortSignal } = {},
 ): Promise<Verdict[]> => {
   if (pictures.length === 0) return [];
   const { db, engine } = services;
-  const { references = [], signal } = options;
+  const { references = [], needs = [], signal } = options;
   const known = knownFacts(db, ownerId, subject);
+  const chaptersInPrompt = [...needs, ...chaptersOf(subject), ...[...known.chapters.values()].flat()];
   const { title, author } = bookNames(db, ownerId, subject.bookId);
   const knownWords = `${known.text} ${subject.name} ${title}`;
   const image = async (key: string, data: Uint8Array) => ({
@@ -78,6 +82,7 @@ export const checkPictures = async (
     const batch = pictures.slice(start, start + BATCH);
     const keys = batch.map((_, index) => `picture-${index + 1}`);
     const images = await Promise.all(batch.map(({ data }, index) => image(keys[index] as string, data)));
+    requireTicked(db, ownerId, chaptersInPrompt);
     const result = await engine.run({
       task: 'picture_check',
       subject: subject.name,
@@ -108,13 +113,16 @@ export const checkPictures = async (
       const strange = item?.description ? namesSomethingUnknown(item.description, knownWords) : false;
       const supported = named.length > 0;
       const safe = item?.verdict === 'safe' && supported && !strange;
+      // The subject itself must be known too. Without any named chapter all of them are needed.
+      const needed = [
+        ...subject.chapterIds.slice(0, 1),
+        ...subject.nameDeps,
+        ...(supported ? named : [...known.chapters.values()].flat()),
+      ];
       verdicts.push({
         verdict: item?.verdict === 'unrelated' ? 'unrelated' : safe ? 'safe' : 'doubtful',
         description: strange ? null : item?.description?.trim().slice(0, 500) || null,
-        // The subject itself must be known too. Without any named chapter all of them are needed.
-        chapterIds: supported
-          ? [...new Set([...subject.chapterIds.slice(0, 1), ...named])]
-          : [...known.chapters.values()],
+        chapterIds: [...new Set([...needed, ...known.depsOfNames(item?.description ?? '', needed)])],
         closeToReference: references.length > 0 && item?.closeToReference === true,
       });
     }

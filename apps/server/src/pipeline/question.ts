@@ -26,7 +26,14 @@ import {
   notRevealedBody,
 } from './question/answer';
 import { type Knowledge, loadKnowledge, questionScope } from './question/knowledge';
-import { ANSWER_SYSTEM, type AnswerPrompt, buildAnswerPrompt, RETRY_NOTE } from './question/prompt';
+import {
+  ANSWER_SYSTEM,
+  type AnswerPrompt,
+  buildAnswerPrompt,
+  needsSearch,
+  RETRY_NOTE,
+} from './question/prompt';
+import { findTerms } from './question/terms';
 import { readUpTo } from './text';
 
 const ANSWER_TIMEOUT_MS = 120_000;
@@ -302,7 +309,7 @@ const publish = (work: Work, result: Result): void => {
 };
 
 /**
- * Handles `question`: find passages, one AI call, quote check, audit, then store the answer and its deps.
+ * Handles `question`: find search words and passages, one AI call, quote check, audit, then store the answer and its deps.
  * The queue writes the state of a question whose job fails, waits or is cancelled.
  */
 export const runQuestionJob: JobHandler = async (run, services) => {
@@ -321,11 +328,12 @@ export const runQuestionJob: JobHandler = async (run, services) => {
   for (let start = 1; start <= MAX_STARTS; start += 1) {
     const knowledge = loadKnowledge(db, ownerId, question.book_id);
     if (!knowledge) throw new JobError('nothing_read');
-    const prompt = buildAnswerPrompt(
-      knowledge,
-      question.text,
-      earlierQuestions(db, ownerId, question),
-      (query) => searchPassages(db, ownerId, question.book_id, query, PASSAGES_PER_SEARCH),
+    const earlier = earlierQuestions(db, ownerId, question);
+    const terms = needsSearch(knowledge)
+      ? await findTerms(services.engine, knowledge, question.text, earlier.at(-1), signal)
+      : null;
+    const prompt = buildAnswerPrompt(knowledge, question.text, earlier, terms, (query) =>
+      searchPassages(db, ownerId, question.book_id, query, PASSAGES_PER_SEARCH),
     );
     const work: Work = { services, ownerId, question, knowledge, prompt, signal };
     try {

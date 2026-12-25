@@ -44,11 +44,11 @@ No other framework without a reason written here. Tests use Vitest.
 - A card is a name plus facts. Each fact depends on its chapter. The visible summary is the newest visible row in `card_summaries`. A card without a visible fact is not visible.
 - Clues, relationships, mystery answers, book pictures and answers to questions follow the same rule.
 - Titles of unread chapters and parts are replaced by `null` unless the reader turned them on or asked for that one title. The title of a part is shown once one of its chapters is ticked. `titleHidden` tells a hidden title from a missing one.
-- A name can be a spoiler of its own. Names and aliases are rows in `card_names` with their own dependencies, and the newest visible name is shown.
+- A name can be a spoiler of its own. Names and aliases are rows in `card_names` with their own dependencies, and the newest visible name is shown. A name or alias that the reader saved is hidden while it holds a hidden name of the book.
 - Two cards that turn out to be one person are linked with the relationship `same_as` and never merged, so unticking separates them again.
 - Covers and pictures the reader pasted need no dependencies.
 - Unticking hides, and ticking again shows, without new AI work.
-- User notes, user mysteries and user theories are always visible to their owner. When their target is hidden, only the target's name is left out.
+- User notes, user mysteries and user theories are always visible to their owner. When their target is hidden, only the target's name is left out. The reader's summary of a card is the exception: it was made from the text of the book, so it depends on the chapters of that text.
 
 ## Data model
 
@@ -56,7 +56,7 @@ The tables are in `apps/server/migrations/0001_init.sql`, which also explains ea
 
 - **Reading:** `users`, `settings`, `series`, `books`, `chapters` (with text and place in the EPUB), `reads`, `deps`, `passages` with full text search
 - **Derived:** `recaps`, `cards`, `card_names`, `card_facts`, `card_summaries`, `relationships`, `mysteries`, `mystery_cards`, `clues`, `mystery_answers`, `questions`
-- **Of the reader:** `notes`, `recap_edits`, columns that start with `user_`, rows with origin `user`
+- **Of the reader:** `notes`, `recap_edits`, columns that start with `user_`, rows with origin `user`, and `last_changes`, the time of the last change of one thing
 - **Pictures:** `files`, `images`, `image_references`, `card_images`, `picture_requests`, `picture_references`, `picture_candidates`, `picture_searches`, `picture_usage`
 - **Running:** `jobs`, `engine_state`, `ai_calls`, `ops`, `kosync_progress`
 
@@ -74,10 +74,10 @@ The tables are in `apps/server/migrations/0001_init.sql`, which also explains ea
   - Settings, series and books come with every sync. The other types come only for the requested book, together with the cards, mysteries, chapters and pictures of its series. The device keeps the rows and the last `rev` per requested book.
   - `visible` lists only the types that belong to the request. It is `null` when `rev` equals `since`.
   - A tick changes what rows look like, so it gives a new `rev` to every row that depends on the chapter and to the cards and mysteries that contain such rows.
-  - Derived rows carry `deps`, so the device can hide them the moment a chapter is unticked, without the server.
+  - Derived rows carry `deps`, so the device can hide them the moment a chapter is unticked, without the server. A card also has `textDeps` for its name, aliases and summary. A card whose name is hidden disappears until the server sends the older name.
   - The answer also contains `status`: limits, queue, quota and the reading app connection.
-- `POST /api/ops` takes `{ ops: [{ opId, type, payload, at }] }` from the device's outbox. The server applies each `opId` once and answers with the result for each one. After a rejected operation the device drops it and syncs from 0. While operations wait in the outbox, the device applies them again on top of synced rows. The device applies the operation to Dexie first, so the interface never waits.
-- `GET /api/events` is a server-sent event stream that only says that something changed: data (`sync`), job progress or limits (`status`), or a picture request. When it is closed, the device syncs on focus and every 30 seconds while visible.
+- `POST /api/ops` takes `{ ops: [{ opId, type, payload, at }] }` from the device's outbox. The server applies each `opId` once and answers with the result for each one. After a rejected operation the device drops it and syncs from 0. A refused text of the reader stays on the device until the reader dismisses it. An operation that keeps failing is found by sending smaller batches. It waits and is tried again, while the later ones and the pull go on. `DECISIONS.md` says what happens when two devices change the same thing. While operations wait in the outbox, the device applies them again on top of synced rows. The device applies the operation to Dexie first, so the interface never waits.
+- `GET /api/events` is a server-sent event stream that only says that something changed: data (`sync`), job progress or limits (`status`), or a picture request. When it is closed, or when the last sync failed or left something unsent, the device syncs on focus and every 30 seconds while visible.
 - An expired login is recognised by `fetch(..., { redirect: 'manual' })`, a 401 or a response that is not JSON. The app keeps working from the device and shows "Log in again".
 
 ## Jobs
@@ -86,7 +86,7 @@ One worker, one table. Priorities: question, then picture requested by the reade
 
 Pipeline after a chapter is ticked: `recap` (points, missed, scenes, new card facts, relationships, clues, proposed answers, picture wishes, all with exact quotes) → quote check in code → `audit` by a second AI call → publish in one transaction → `pictures`. Chapters of one book are processed in reading order, using the visible cards and mysteries as context.
 
-A question sends only ticked chapters. Relevant passages are found with SQLite FTS5 plus cards and recaps. "Not revealed" answers use a fixed sentence with checked quotes and never free text from the AI.
+A question sends only ticked chapters. Relevant passages are found with SQLite FTS5 plus cards and recaps. When the read chapters are too long to send whole, a small AI call first names the fitting cards and search words in the language of the book, so that a question in other words or in another language finds its passages. If that call fails, the question is searched as it is. "Not revealed" answers use a fixed sentence with checked quotes and never free text from the AI.
 
 ## AI engine
 
@@ -109,7 +109,7 @@ The AI never sees ids. Prompts write a chapter as `<chapter key="ch-7" label="Ch
 
 ## Access
 
-Cloudflare Access protects everything except `/kosync/*`. The server checks the Access token itself and maps the email to a user. `/kosync/*` uses the KOReader sync protocol with its own key per user. In development `AUTH_MODE=dev` signs in one local user and the server listens on 127.0.0.1 only. `AUTH_MODE=access` refuses to start with the fake AI engine.
+Cloudflare Access protects everything. `/kosync/*` has an application of its own with a service token, because a reading app cannot show a login page. The server checks the Access token itself and maps the email to a user. `/kosync/*` uses the KOReader sync protocol with its own key per user. In development `AUTH_MODE=dev` signs in one local user, and the server listens on 127.0.0.1 and answers only under a name of this machine. `AUTH_MODE=access` refuses to start with the fake AI engine.
 
 ## Never in this repository
 

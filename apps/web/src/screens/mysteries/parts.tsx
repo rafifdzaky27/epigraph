@@ -3,7 +3,7 @@ import type { Icon } from '@phosphor-icons/react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useRecap } from '../../data';
 import { paths } from '../../routes';
-import { Button, ChapterSource, TextField } from '../../ui';
+import { Button, ChapterSource, DiscardButton, type Draft, TextField, useDraft } from '../../ui';
 import styles from './mysteries.module.css';
 
 /** A chapter of this book or of another book of the series. `undefined` while the device answers. */
@@ -45,72 +45,107 @@ export const SelectField = ({ label, value, onChange, children }: SelectFieldPro
   );
 };
 
+export interface Editor<T> extends Draft<T> {
+  isOpen: boolean;
+  open(): void;
+  /** After saving, or when the reader throws the text away. */
+  close(): void;
+}
+
+/** An editor that opens in place. It is open again when the reader comes back to a text that was not saved. */
+export const useEditor = <T,>(target: string): Editor<T> => {
+  const draft = useDraft<T>(target);
+  const [isOpen, setOpen] = useState(draft.value !== null);
+  return {
+    ...draft,
+    isOpen,
+    open: () => setOpen(true),
+    close: () => {
+      draft.clear();
+      setOpen(false);
+    },
+  };
+};
+
+export interface TextDraft {
+  text: string;
+  /** The saved text when the reader began. */
+  was: string;
+}
+
 export interface TextFormProps {
+  editor: Editor<TextDraft>;
   label: string;
   initial?: string;
   maxLength: number;
   /** Allows saving an empty box, which takes the text away. */
   allowEmpty?: boolean;
   submitLabel: string;
-  onSubmit(text: string): void;
-  onCancel(): void;
+  onSubmit(text: string, was: string): void;
 }
 
 /** One text box with its two answers, opened in place. */
 export const TextForm = ({
+  editor,
   label,
   initial = '',
   maxLength,
   allowEmpty = false,
   submitLabel,
   onSubmit,
-  onCancel,
 }: TextFormProps) => {
-  const [text, setText] = useState(initial);
+  const { text, was } = editor.value ?? { text: initial, was: initial };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const value = text.trim();
-    if (value || allowEmpty) onSubmit(value);
+    if (!value && !allowEmpty) return;
+    onSubmit(value, was);
+    editor.close();
   };
   return (
     <form className={styles.form} onSubmit={submit}>
-      <TextField label={label} value={text} onChange={setText} maxLength={maxLength} multiline />
+      <TextField
+        label={label}
+        value={text}
+        onChange={(next) => (next === initial ? editor.clear() : editor.save({ text: next, was }))}
+        maxLength={maxLength}
+        multiline
+      />
       <div className={styles.buttons}>
         <Button variant="small" type="submit" disabled={!allowEmpty && !text.trim()}>
           {submitLabel}
         </Button>
-        <Button variant="outline" onClick={onCancel}>
-          Cancel
-        </Button>
+        <DiscardButton typed={text !== initial} onDiscard={editor.close} />
       </div>
     </form>
   );
 };
 
 /** A button that turns into an editor and gets the focus back when the editor closes. */
-export const InPlace = ({
+export const InPlace = <T,>({
+  editor: { isOpen, open },
   icon,
   label,
   children,
 }: {
+  editor: Editor<T>;
   icon: Icon;
   label: string;
-  children(close: () => void): ReactNode;
+  children: ReactNode;
 }) => {
-  const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const wasOpen = useRef(false);
+  const wasOpen = useRef(isOpen);
   useEffect(() => {
-    if (open) box.current?.querySelector<HTMLElement>('textarea, input, select')?.focus();
-    else if (wasOpen.current) box.current?.querySelector('button')?.focus();
-    wasOpen.current = open;
-  }, [open]);
+    if (isOpen === wasOpen.current) return;
+    wasOpen.current = isOpen;
+    box.current?.querySelector<HTMLElement>(isOpen ? 'textarea, input, select' : 'button')?.focus();
+  }, [isOpen]);
   return (
     <div ref={box}>
-      {open ? (
-        children(() => setOpen(false))
+      {isOpen ? (
+        children
       ) : (
-        <Button variant="outline" icon={icon} onClick={() => setOpen(true)}>
+        <Button variant="outline" icon={icon} onClick={open}>
           {label}
         </Button>
       )}

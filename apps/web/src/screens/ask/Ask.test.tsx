@@ -6,9 +6,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fixtureStore, rowsFrom } from '../../data/fixture';
 import { paths, patterns } from '../../routes';
 import { Ask } from './Ask';
-import { unsentOf } from './storage';
+import { placeOf, unsentOf } from './storage';
 
-const { book } = fixtureIds;
+const { book, user } = fixtureIds;
+const place = placeOf(user, book);
 const read = [0, 1, 2, 3, 4, 5];
 
 const open = (address: string = paths.ask(book)) =>
@@ -18,6 +19,14 @@ const open = (address: string = paths.ask(book)) =>
         initialEntries: [address],
       })}
     />,
+  );
+
+const setTicked = (chapter: string, ticked: boolean) =>
+  act(() =>
+    fixtureStore.dispatch({
+      type: ticked ? 'read.tick' : 'read.untick',
+      payload: { bookId: book, chapterIds: [chapter] },
+    }),
   );
 
 const field = () => screen.getByRole('textbox', { name: /Ask about anything up to/ });
@@ -51,6 +60,14 @@ it('keeps typed text when the screen is left and opened again', async () => {
   expect(field()).toHaveValue('Half a question');
 });
 
+it('puts a question from the address behind the text that waits in the field', async () => {
+  const first = open();
+  await userEvent.type(field(), 'Half a question.');
+  first.unmount();
+  open(paths.ask(book, 'Where is the quay?'));
+  expect(field()).toHaveValue('Half a question. Where is the quay?');
+});
+
 it('fills the field from the address without sending', () => {
   open(paths.ask(book, 'Where is the quay?'));
   expect(field()).toHaveValue('Where is the quay?');
@@ -64,11 +81,11 @@ it('keeps a question that could not be sent, and can move it back into the field
   open();
   await userEvent.type(field(), 'Will this arrive?{Enter}');
   expect(await screen.findByText('This question was not sent.')).toBeInTheDocument();
-  expect(unsentOf(book).map((entry) => entry.text)).toEqual(['Will this arrive?']);
-  expect(localStorage.getItem(`epigraph.ask.unsent.${book}`)).toContain('Will this arrive?');
+  expect(unsentOf(place).map((entry) => entry.text)).toEqual(['Will this arrive?']);
+  expect(localStorage.getItem(`epigraph.ask.unsent.${place}`)).toContain('Will this arrive?');
   await userEvent.click(screen.getByRole('button', { name: 'Edit question' }));
   expect(field()).toHaveValue('Will this arrive?');
-  expect(unsentOf(book)).toEqual([]);
+  expect(unsentOf(place)).toEqual([]);
 });
 
 it('offers to save a not revealed answer as a mystery, then to open it', async () => {
@@ -85,4 +102,30 @@ it('has no question field while nothing is ticked', () => {
   open();
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open chapters' })).toBeInTheDocument();
+});
+
+it('hides a suggested question while a chapter it was made from is not ticked', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  open();
+  const suggestion = screen.getAllByRole('button').find((button) => button.textContent?.endsWith('?'));
+  const text = suggestion?.textContent ?? '';
+  expect(text).not.toBe('');
+  await userEvent.click(suggestion as HTMLElement);
+  await act(() => vi.advanceTimersByTimeAsync(1500));
+  expect(screen.getByRole('heading', { name: text })).toBeInTheDocument();
+  const chapter = fixtureIds.chapter(read.length - 1);
+  setTicked(chapter, false);
+  expect(screen.queryByText(text)).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'A suggested question' })).toBeInTheDocument();
+  setTicked(chapter, true);
+  expect(screen.getByRole('heading', { name: text })).toBeInTheDocument();
+});
+
+it("keeps showing the reader's own question after a chapter is unticked", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  open();
+  await userEvent.type(field(), 'My own words?{Enter}');
+  await act(() => vi.advanceTimersByTimeAsync(1500));
+  setTicked(fixtureIds.chapter(read.length - 1), false);
+  expect(screen.getByRole('heading', { name: 'My own words?' })).toBeInTheDocument();
 });

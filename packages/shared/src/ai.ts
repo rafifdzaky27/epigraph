@@ -246,9 +246,17 @@ export const AiVisualFacts = z.object({
 });
 export type AiVisualFacts = z.infer<typeof AiVisualFacts>;
 
+/** What to look for in the read chapters before a question is answered. The reader never sees it. */
+export const AiSearch = z.object({
+  names: z.array(z.string()),
+  words: z.array(z.string()),
+});
+export type AiSearch = z.infer<typeof AiSearch>;
+
 export const AI_SCHEMAS = {
   recap: AiRecap,
   audit: AiAudit,
+  search: AiSearch,
   answer: AiAnswer,
   picture_check: AiPictureCheck,
   visual_facts: AiVisualFacts,

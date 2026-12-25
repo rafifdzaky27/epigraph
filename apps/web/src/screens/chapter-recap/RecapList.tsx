@@ -1,6 +1,7 @@
-import { type Chapter, chapterLabel, type Id, inReadingOrder, nextToRead, partLabel } from '@epigraph/shared';
+import { type Chapter, chapterLabel, type Id, inReadingOrder, nextToRead } from '@epigraph/shared';
 import { paths } from '../../routes';
 import { chapterLines, ListItem, TextLink } from '../../ui';
+import { groupChapters, groupName } from '../chapters/groups';
 import styles from './chapter-recap.module.css';
 
 interface RecapListProps {
@@ -15,22 +16,32 @@ export const RecapList = ({ bookId, chapterId, chapters }: RecapListProps) => {
   const shown = inReadingOrder(chapters)
     .filter((chapter) => !next || chapter.ord <= next.ord)
     .reverse();
-  const groups: Chapter[][] = [];
+  // The same groups as in Chapters. Interludes inside a part interrupt it here, because the order counts.
+  const groupOf = new Map(
+    groupChapters(chapters).flatMap((group) => group.chapters.map((chapter) => [chapter.id, group] as const)),
+  );
+  const runs: { heading: string | null; chapters: Chapter[] }[] = [];
+  let last: unknown;
   for (const chapter of shown) {
-    const group = groups.at(-1);
-    if (group?.[0]?.part === chapter.part) group.push(chapter);
-    else groups.push([chapter]);
+    const group = groupOf.get(chapter.id);
+    if (group && group !== last) {
+      const partTitle = group.chapters.find((entry) => entry.partTitle)?.partTitle;
+      const heading = group.type === 'part' && partTitle ? partTitle : groupName(group);
+      runs.push({ heading: group.type === 'single' ? null : heading, chapters: [] });
+    }
+    last = group;
+    runs.at(-1)?.chapters.push(chapter);
   }
   return (
     <nav aria-label="Chapters" className={styles.list}>
       <TextLink to={paths.chapters(bookId)}>All chapters</TextLink>
-      {groups.map((group) => {
-        const [first] = group;
+      {runs.map(({ heading, chapters: run }) => {
+        const [first] = run;
         if (!first) return null;
         return (
           <section key={first.id}>
-            {first.part !== null && <h2 className="t-row">{first.partTitle ?? partLabel(first.part)}</h2>}
-            {group.map((chapter) => {
+            {heading && <h2 className="t-row">{heading}</h2>}
+            {run.map((chapter) => {
               const isNext = chapter.id === next?.id;
               const { title, line } = chapterLines(chapter, !chapter.read && !isNext);
               return (

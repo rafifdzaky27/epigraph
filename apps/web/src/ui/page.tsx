@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigationType } from 'react-router';
 import { cx, useIsWide, useLayout } from './helpers';
 import { ConnectionBanner } from './messages';
@@ -6,6 +6,7 @@ import { AppMenu, type Leading, TopBar } from './navigation';
 import styles from './page.module.css';
 import { useRouteFrame } from './route-frame';
 import { useScrollMemory } from './scroll-memory';
+import { isTextField } from './typing';
 
 export interface PageProps {
   /** Title of the window. Never put a hidden chapter title into it. */
@@ -30,6 +31,9 @@ export interface PageProps {
 
 let hasNavigated = false;
 
+/** After this many pixels nothing of the content is left at full strength behind the status bar. */
+const FADE_OVER = 44;
+
 /** The frame of every screen: top bar, scrolling content, and the parts that stay in place. */
 export const Page = ({
   title,
@@ -50,7 +54,8 @@ export const Page = ({
   const returning = useNavigationType() === 'POP';
   const main = useRef<HTMLElement>(null);
   const aside = useRef<HTMLElement>(null);
-  const [scrolled, setScrolled] = useState(false);
+  const topFade = useRef<HTMLDivElement>(null);
+  const docked = useRef<HTMLElement>(null);
   const split = wide && list !== undefined;
 
   useScrollMemory(main, `${key}:${pathname}`, returning);
@@ -60,9 +65,23 @@ export const Page = ({
     document.title = `${title} · Epigraph`;
   }, [title]);
 
-  // A new screen is announced by moving the focus to it. The first one after loading is not.
+  // Fields scroll into the part that the dock leaves free.
+  const hasDock = dock !== undefined;
+  useLayoutEffect(() => {
+    const element = docked.current;
+    if (!hasDock || !element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const fade = Number.parseFloat(getComputedStyle(element).paddingTop);
+      main.current?.style.setProperty('--dock', `${element.offsetHeight - fade}px`);
+    });
+    observer.observe(element, { box: 'border-box' });
+    return () => observer.disconnect();
+  }, [hasDock]);
+
+  // A new screen is announced by moving the focus to it. The first one after loading is not, and neither is
+  // one that the reader already types in.
   useEffect(() => {
-    if (hasNavigated) main.current?.focus({ preventScroll: true });
+    if (hasNavigated && !isTextField(document.activeElement)) main.current?.focus({ preventScroll: true });
     hasNavigated = true;
   }, []);
 
@@ -78,12 +97,11 @@ export const Page = ({
       <main
         ref={main}
         tabIndex={-1}
-        className={cx(
-          styles.main,
-          frame.tab === null && styles.withoutNav,
-          dock !== undefined && styles.withDock,
-        )}
-        onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 4)}
+        className={cx(styles.main, frame.tab === null && styles.withoutNav, hasDock && styles.withDock)}
+        onScroll={(event) => {
+          const { scrollTop } = event.currentTarget;
+          if (topFade.current) topFade.current.style.opacity = String(Math.min(1, scrollTop / FADE_OVER));
+        }}
       >
         <div className={cx(styles.column, styles[column])}>
           {(phone || leading) && (
@@ -101,9 +119,9 @@ export const Page = ({
           {children}
         </div>
       </main>
-      {phone && <div className={cx(styles.topFade, scrolled && styles.scrolled)} aria-hidden />}
-      {dock !== undefined && (
-        <section className={styles.dock} data-dock aria-label="Actions">
+      {phone && <div ref={topFade} className={styles.topFade} aria-hidden />}
+      {hasDock && (
+        <section ref={docked} className={styles.dock} data-dock aria-label="Actions">
           <div className={styles.dockField}>{dock}</div>
         </section>
       )}

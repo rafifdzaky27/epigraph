@@ -26,11 +26,11 @@
   padding: 44px 0 22px;
 }
 
-.long {
+.title[data-size="long"] {
   font-size: 32px;
   letter-spacing: -0.96px;
 }
-.longest {
+.title[data-size="longest"] {
   font-size: 27px;
   letter-spacing: -0.81px;
 }
@@ -57,9 +57,30 @@
 .suggestion {
   padding-bottom: 6px;
 }
+.ask {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control-field);
+  gap: 10px;
+  padding: 8px 17px 8px 20px;
+  border-radius: var(--radius-field);
+  background: color-mix(in srgb, var(--color-glass-solid) 80%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-outline);
+  font: 400 var(--text-field) / 1.2 var(--font-ui);
+  letter-spacing: -0.1px;
+  color: var(--color-title);
+}
+.ask svg {
+  flex: none;
+}
 
 .banner:not(:empty) {
   padding-top: 22px;
+}
+/* Two messages share one line. */
+.banner > * + * {
+  border-top: 0;
 }
 .arriving {
   padding-top: 36px;

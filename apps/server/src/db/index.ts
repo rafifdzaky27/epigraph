@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Id, Rev } from '@epigraph/shared';
 import Database from 'better-sqlite3';
+import { holdsName } from './holds-name';
 
 export { migrate } from './migrate';
 
@@ -15,6 +16,9 @@ export const openDb = (path: string): Db => {
   db.pragma('synchronous = FULL');
   db.pragma('foreign_keys = ON');
   db.pragma('busy_timeout = 5000');
+  db.function('holds_name', { deterministic: true }, (text, name) =>
+    Number(holdsName(String(text), String(name))),
+  );
   return db;
 };
 

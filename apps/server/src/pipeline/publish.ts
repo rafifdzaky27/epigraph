@@ -51,8 +51,9 @@ const MAX_SUMMARY = 600;
 /**
  * Stores everything one chapter produced in one transaction: recap, names, facts, summaries, relationships,
  * mysteries, clues, proposed answers and all their dependencies. A new card or mystery with the name of an
- * existing one becomes that one, also when the existing one is hidden from the reader. Columns that start with
- * user_ are never written here. A chapter that already has a recap is left as it is.
+ * existing one becomes that one, also when the existing one is hidden from the reader, but never when that
+ * would tell the reader that two names belong together. Columns that start with user_ are never written here. A
+ * chapter that already has a recap is left as it is.
  */
 export const publishRecap = (services: Services, draft: RecapDraft): { recapId: Id } => {
   const { recapId, rev } = transact(services.db, () => store(services, draft));
@@ -112,19 +113,37 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
   const cardByName = new Map<string, Id>();
   const cardOf = (ref: string): Id | null => cardByName.get(normalizeText(ref)) ?? lookUp(refs.cards, ref);
 
-  /** Every name of every card, hidden ones too. A main name comes before an alias, an older card first. */
+  /**
+   * The names that lead to a card, from what the book gave it. What the reader calls it can be a guess. A main
+   * name comes before an alias, an older card first.
+   */
   const allNames = db
-    .prepare<typeof home, { cardId: Id; kind: CardKind; name: string }>(
-      `SELECT cards.id AS cardId, cards.kind, names.name
-       FROM (SELECT card_id, name, role FROM card_names WHERE owner_id = :ownerId
-             UNION ALL
-             SELECT id, user_name, 'name' FROM cards WHERE owner_id = :ownerId AND user_name IS NOT NULL) names
+    .prepare<
+      typeof home & { inScope: string },
+      { cardId: Id; kind: CardKind; name: string; role: 'name' | 'alias'; open: 0 | 1 }
+    >(
+      `SELECT cards.id AS cardId, cards.kind, names.name, names.role,
+              EXISTS (SELECT 1 FROM deps d WHERE d.entity = 'card_name' AND d.entity_id = names.id)
+              AND NOT EXISTS (
+                SELECT 1 FROM deps d WHERE d.entity = 'card_name' AND d.entity_id = names.id
+                  AND d.chapter_id NOT IN (SELECT value FROM json_each(:inScope))
+              ) AS open
+       FROM card_names names
        JOIN (SELECT * FROM cards WHERE ${inHome} AND deleted_at IS NULL) cards ON cards.id = names.card_id
        ORDER BY names.role = 'alias', cards.id`,
     )
-    .all(home);
+    .all({ ...home, inScope });
+  const mainNames = new Map<Id, Set<string>>();
+  for (const { cardId, name, role } of allNames) {
+    if (role === 'name') {
+      mainNames.set(cardId, (mainNames.get(cardId) ?? new Set()).add(normalizeText(name)));
+    }
+  }
   const nameIndex = new Map<string, Id>();
-  for (const { cardId, kind, name } of allNames) {
+  for (const { cardId, kind, name, role, open } of allNames) {
+    // Two names of one card can be the secret of a chapter that is hidden or comes later. So such a name counts
+    // only when the card never had another main name. A card too many is joined by a later `same_as`.
+    if (!open && (role === 'alias' || mainNames.get(cardId)?.size !== 1)) continue;
     const key = `${kind} ${normalizeText(name)}`;
     if (!nameIndex.has(key)) nameIndex.set(key, cardId);
   }
@@ -334,6 +353,7 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
         cardId: visual.card === null ? null : cardOf(visual.card),
         caption: clip(visual.caption, MAX_CAPTION),
         search: visual.search,
+        deps: [...depsFor([visual.caption, visual.search])],
       });
       return [text];
     }

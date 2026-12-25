@@ -21,6 +21,7 @@ import { paths } from '../../routes';
 import {
   Button,
   ConfirmSheet,
+  DiscardButton,
   EmptyState,
   IconButton,
   ListRow,
@@ -32,10 +33,20 @@ import {
   StatusMessage,
   TextField,
   TextLink,
+  useDraft,
 } from '../../ui';
 import { useViewParam } from '../mysteries/MysteryList';
 import { MysteryPage } from '../mysteries/MysteryPage';
-import { ChapterRef, InPlace, SelectField, TextForm, useChapter } from '../mysteries/parts';
+import {
+  ChapterRef,
+  type Editor,
+  InPlace,
+  SelectField,
+  type TextDraft,
+  TextForm,
+  useChapter,
+  useEditor,
+} from '../mysteries/parts';
 import {
   acceptedAnswer,
   hasNewClue,
@@ -43,6 +54,7 @@ import {
   summaryChapterId,
   summaryLine,
 } from '../mysteries/summary';
+import { KeptTexts } from '../notes/KeptTexts';
 import styles from './mystery-detail.module.css';
 
 /** Above the reading line there is room for "7", "P" or "I1" only. */
@@ -80,13 +92,32 @@ const ClueRow = ({ clue, onDelete }: { clue: Clue; onDelete(): void }) => {
   );
 };
 
-const ClueForm = ({ mysteryId, chapters, close }: { mysteryId: Id; chapters: Chapter[]; close(): void }) => {
+interface ClueDraft {
+  text: string;
+  quote: string;
+  /** Null until the reader has written or chosen something. */
+  chapterId: Id | null;
+}
+
+const ClueForm = ({
+  mysteryId,
+  chapters,
+  editor,
+}: {
+  mysteryId: Id;
+  chapters: Chapter[];
+  editor: Editor<ClueDraft>;
+}) => {
   const { dispatch } = useOps();
   const read = chapters.filter((chapter) => chapter.read);
-  const [chapterId, setChapterId] = useState(furthestRead(chapters)?.id ?? '');
-  const [text, setText] = useState('');
-  const [quote, setQuote] = useState('');
-  const ready = text.trim() !== '' && read.some((chapter) => chapter.id === chapterId);
+  const draft = editor.value ?? { text: '', quote: '', chapterId: null };
+  const { text, quote } = draft;
+  // The chosen chapter may have been unticked since.
+  const chosen = read.find((chapter) => chapter.id === draft.chapterId) ?? furthestRead(chapters);
+  const chapterId = chosen?.id ?? '';
+  const change = (next: Partial<ClueDraft>) =>
+    editor.save({ ...draft, chapterId: draft.chapterId ?? chapterId, ...next });
+  const ready = text.trim() !== '' && chapterId !== '';
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!ready) return;
@@ -94,39 +125,56 @@ const ClueForm = ({ mysteryId, chapters, close }: { mysteryId: Id; chapters: Cha
       type: 'clue.add',
       payload: { clueId: newId(), mysteryId, chapterId, text: text.trim(), quote: quote.trim() || null },
     });
-    close();
+    editor.close();
   };
   if (read.length === 0) {
     return (
-      <StatusMessage secondary={{ label: 'Cancel', onClick: close }}>
+      <StatusMessage secondary={editor.value ? undefined : { label: 'Cancel', onClick: editor.close }}>
         Tick a chapter first. A clue belongs to a chapter you have read.
       </StatusMessage>
     );
   }
   return (
     <form className={styles.form} onSubmit={submit}>
-      <TextField label="What did you notice?" value={text} onChange={setText} maxLength={2000} multiline />
-      <SelectField label="Chapter" value={chapterId} onChange={setChapterId}>
+      <TextField
+        label="What did you notice?"
+        value={text}
+        onChange={(value) => change({ text: value })}
+        maxLength={2000}
+        multiline
+      />
+      <SelectField label="Chapter" value={chapterId} onChange={(id) => change({ chapterId: id })}>
         {read.map((chapter) => (
           <option key={chapter.id} value={chapter.id}>
             {chapterHeading(chapter)}
           </option>
         ))}
       </SelectField>
-      <TextField label="Quote from the book (optional)" value={quote} onChange={setQuote} maxLength={400} />
+      <TextField
+        label="Quote from the book (optional)"
+        value={quote}
+        onChange={(value) => change({ quote: value })}
+        maxLength={400}
+      />
       <div className={styles.buttons}>
         <Button variant="small" type="submit" disabled={!ready}>
           Save clue
         </Button>
-        <Button variant="outline" onClick={close}>
-          Cancel
-        </Button>
+        <DiscardButton typed={text !== '' || quote !== ''} onDiscard={editor.close} />
       </div>
     </form>
   );
 };
 
-const Clues = ({ view, chapters }: { view: MysteryView; chapters: Chapter[] }) => {
+const Clues = ({
+  view,
+  chapters,
+  editor,
+}: {
+  view: MysteryView;
+  chapters: Chapter[];
+  editor: Editor<ClueDraft>;
+}) => {
   const { mystery } = view;
   const { dispatch } = useOps();
   const [doomed, setDoomed] = useState<Id | null>(null);
@@ -155,8 +203,8 @@ const Clues = ({ view, chapters }: { view: MysteryView; chapters: Chapter[] }) =
           ))}
         </RowList>
       )}
-      <InPlace icon={PlusIcon} label="Add clue">
-        {(close) => <ClueForm mysteryId={mystery.id} chapters={chapters} close={close} />}
+      <InPlace editor={editor} icon={PlusIcon} label="Add clue">
+        <ClueForm mysteryId={mystery.id} chapters={chapters} editor={editor} />
       </InPlace>
       <ConfirmSheet
         open={doomed !== null}
@@ -190,6 +238,10 @@ const Detail = ({ bookId, view }: { bookId: Id; view: MysteryView }) => {
   const accepted = acceptedAnswer(mystery);
   const unseen = hasNewClue(mystery);
   const { id: mysteryId, theory } = mystery;
+  const clueEditor = useEditor<ClueDraft>(`mystery.clue.${mysteryId}`);
+  const theoryEditor = useEditor<TextDraft>(`mystery.theory.${mysteryId}`);
+  const answerEditor = useEditor<TextDraft>(`mystery.answer.${mysteryId}`);
+  const questionEditor = useEditor<TextDraft>(`mystery.question.${mysteryId}`);
 
   useEffect(() => {
     if (unseen) dispatch({ type: 'seen.mark', payload: { targetType: 'mystery', targetIds: [mysteryId] } });
@@ -234,8 +286,10 @@ const Detail = ({ bookId, view }: { bookId: Id; view: MysteryView }) => {
             This may be solved. Is this the answer?
           </StatusMessage>
         </Section>
-      ) : (
-        chapters && <Clues view={view} chapters={chapters} />
+      ) : null}
+      {/* An answer that arrives takes the place of the clues, but never of a clue that is being written. */}
+      {chapters && ((!solved && !proposal) || clueEditor.isOpen) && (
+        <Clues view={view} chapters={chapters} editor={clueEditor} />
       )}
 
       {cards.length > 0 && (
@@ -250,22 +304,26 @@ const Detail = ({ bookId, view }: { bookId: Id; view: MysteryView }) => {
 
       <Section title="My theory" space={32} gap={12}>
         {theory ? <p className={styles.theory}>{theory}</p> : <p className={styles.help}>No theory yet.</p>}
-        {!solved && (
-          <InPlace icon={PencilSimpleIcon} label={theory ? 'Edit theory' : 'Write a theory'}>
-            {(close) => (
-              <TextForm
-                label="Your theory"
-                initial={theory ?? ''}
-                maxLength={20_000}
-                allowEmpty={theory !== null}
-                submitLabel="Save theory"
-                onCancel={close}
-                onSubmit={(text) => {
-                  dispatch({ type: 'mystery.write_theory', payload: { mysteryId, theory: text || null } });
-                  close();
-                }}
-              />
-            )}
+        {(!solved || theoryEditor.isOpen) && (
+          <InPlace
+            editor={theoryEditor}
+            icon={PencilSimpleIcon}
+            label={theory ? 'Edit theory' : 'Write a theory'}
+          >
+            <TextForm
+              editor={theoryEditor}
+              label="Your theory"
+              initial={theory ?? ''}
+              maxLength={20_000}
+              allowEmpty={theory !== null}
+              submitLabel="Save theory"
+              onSubmit={(text, was) =>
+                dispatch({
+                  type: 'mystery.write_theory',
+                  payload: { mysteryId, theory: text || null, was: was || null },
+                })
+              }
+            />
           </InPlace>
         )}
       </Section>
@@ -280,24 +338,21 @@ const Detail = ({ bookId, view }: { bookId: Id; view: MysteryView }) => {
       />
 
       <div className={styles.last}>
-        {!proposal && !solved && (
-          <InPlace icon={CheckIcon} label="Mark as solved">
-            {(close) => (
-              <TextForm
-                label="Answer (optional)"
-                maxLength={4000}
-                allowEmpty
-                submitLabel="Mark as solved"
-                onCancel={close}
-                onSubmit={(text) => {
-                  dispatch({
-                    type: 'mystery.set_status',
-                    payload: { mysteryId, status: 'solved', answer: text || null },
-                  });
-                  close();
-                }}
-              />
-            )}
+        {((!proposal && !solved) || answerEditor.isOpen) && (
+          <InPlace editor={answerEditor} icon={CheckIcon} label="Mark as solved">
+            <TextForm
+              editor={answerEditor}
+              label="Answer (optional)"
+              maxLength={4000}
+              allowEmpty
+              submitLabel="Mark as solved"
+              onSubmit={(text) =>
+                dispatch({
+                  type: 'mystery.set_status',
+                  payload: { mysteryId, status: 'solved', answer: text || null },
+                })
+              }
+            />
           </InPlace>
         )}
         {solved && (
@@ -312,20 +367,17 @@ const Detail = ({ bookId, view }: { bookId: Id; view: MysteryView }) => {
           </Button>
         )}
         {mystery.origin === 'user' && (
-          <InPlace icon={PencilSimpleIcon} label="Edit question">
-            {(close) => (
-              <TextForm
-                label="Question"
-                initial={mystery.question}
-                maxLength={1000}
-                submitLabel="Save question"
-                onCancel={close}
-                onSubmit={(question) => {
-                  dispatch({ type: 'mystery.edit_question', payload: { mysteryId, question } });
-                  close();
-                }}
-              />
-            )}
+          <InPlace editor={questionEditor} icon={PencilSimpleIcon} label="Edit question">
+            <TextForm
+              editor={questionEditor}
+              label="Question"
+              initial={mystery.question}
+              maxLength={1000}
+              submitLabel="Save question"
+              onSubmit={(question) =>
+                dispatch({ type: 'mystery.edit_question', payload: { mysteryId, question } })
+              }
+            />
           </InPlace>
         )}
         <Button variant="outline" icon={TrashIcon} onClick={() => setDeleting(true)}>
@@ -340,11 +392,32 @@ const Detail = ({ bookId, view }: { bookId: Id; view: MysteryView }) => {
         revealLabel="Delete"
         onSafe={() => setDeleting(false)}
         onReveal={() => {
+          for (const editor of [clueEditor, theoryEditor, answerEditor, questionEditor]) editor.close();
           dispatch({ type: 'mystery.delete', payload: { mysteryId } });
           navigate(`${paths.mysteries(bookId)}${query}`, { replace: true, state: { gone: mysteryId } });
         }}
       />
     </>
+  );
+};
+
+/** What the reader was writing here when the mystery went away. */
+const Unsaved = ({ bookId, mysteryId }: { bookId: Id; mysteryId: Id }) => {
+  const clue = useDraft<ClueDraft>(`mystery.clue.${mysteryId}`);
+  const theory = useDraft<TextDraft>(`mystery.theory.${mysteryId}`);
+  const answer = useDraft<TextDraft>(`mystery.answer.${mysteryId}`);
+  const question = useDraft<TextDraft>(`mystery.question.${mysteryId}`);
+  const clueText = clue.value && [clue.value.text, clue.value.quote].filter(Boolean).join('\n\n');
+  return (
+    <KeptTexts
+      bookId={bookId}
+      texts={[
+        { key: 'clue', text: clueText ?? undefined, clear: clue.clear },
+        { key: 'theory', text: theory.value?.text, clear: theory.clear },
+        { key: 'answer', text: answer.value?.text, clear: answer.clear },
+        { key: 'question', text: question.value?.text, clear: question.clear },
+      ]}
+    />
   );
 };
 
@@ -363,11 +436,14 @@ export const MysteryDetail = () => {
       back={{ label: 'Mysteries', to: list }}
     >
       {view === null && !made ? (
-        <EmptyState
-          title="This mystery is not available."
-          detail="It was deleted, or it belongs to a chapter that is not ticked."
-          action={<TextLink to={list}>See all mysteries</TextLink>}
-        />
+        <>
+          <EmptyState
+            title="This mystery is not available."
+            detail="It was deleted, or it belongs to a chapter that is not ticked."
+            action={<TextLink to={list}>See all mysteries</TextLink>}
+          />
+          <Unsaved bookId={bookId} mysteryId={mysteryId} />
+        </>
       ) : (
         view && <Detail key={mysteryId} bookId={bookId} view={view} />
       )}

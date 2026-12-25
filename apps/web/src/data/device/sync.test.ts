@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { ApiError, api, type Id, newId, type OpInput } from '@epigraph/shared';
+import { ApiError, api, newId, type OpInput } from '@epigraph/shared';
 import {
   allOrds,
   fixtureCardId,
@@ -9,18 +9,15 @@ import {
   fixtureMysteryId,
   LAMP_MYSTERY,
 } from '@epigraph/shared/fixtures/tiny-novel';
-import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../../../server/src/app';
 import { openDb } from '../../../../server/src/db/index';
 import { storeTinyNovel } from '../../../../server/src/db/visible-fixture';
 import { createTestServices } from '../../../../server/src/testing/index';
 import { PICTURE_CACHE } from '../../pwa/picture-cache';
-import { createRequest } from '../api';
 import { selectChapters } from '../select';
 import type { DeviceRows } from '../types';
-import { createDevice, type Device } from './device';
-import { type Database, openDatabase, type View } from './storage';
+import { createBrowser, type Server, see } from './testing';
 
 const { book } = fixtureIds;
 /** A sentence that only Chapter 9, with `ord` 10, tells. */
@@ -38,97 +35,6 @@ const note = (text: string, noteId = newId()): OpInput => ({
   payload: { noteId, bookId: book, targetType: 'book', targetId: book, text },
 });
 
-/** Cache Storage with only what the device uses. */
-const createCaches = () => {
-  const stores = new Map<string, Map<string, Request>>();
-  const open = async (name: string) => {
-    const store = stores.get(name) ?? new Map<string, Request>();
-    stores.set(name, store);
-    return {
-      put: async (url: string) => void store.set(url, new Request(url)),
-      keys: async () => [...store.values()],
-      delete: async (request: Request) => store.delete(request.url),
-    };
-  };
-  const storage = {
-    open,
-    has: async (name: string) => stores.has(name),
-    delete: async (name: string) => stores.delete(name),
-  };
-  return storage as typeof storage & CacheStorage;
-};
-
-type Server = ReturnType<typeof createTestServices>;
-type Network = 'online' | 'offline' | 'expired' | 'loses answers';
-
-/** One browser: its storage lasts, and `start` opens the page again. */
-const createBrowser = (server: () => Server) => {
-  const factory = new IDBFactory();
-  const memory = new Map<string, string>();
-  const caches = createCaches();
-  const pages: Device[] = [];
-  const browser = {
-    network: 'online' as Network,
-    sent: [] as string[],
-    caches,
-    memory,
-    reload: vi.fn(),
-    databases: [] as Database[],
-    async open(id: Id): Promise<Database> {
-      const db = await openDatabase(id, { indexedDB: factory, IDBKeyRange });
-      browser.databases.push(db);
-      return db;
-    },
-    /** The text of everything in the database, as somebody would find it on the device. */
-    async stored(): Promise<string> {
-      const db = await browser.open(userOf(server()));
-      const tables = await Promise.all(db.tables.map((table) => table.toArray()));
-      db.close();
-      return JSON.stringify(tables);
-    },
-    start(): Device {
-      const device = createDevice({
-        request: createRequest(async (url, init) => {
-          if (browser.network === 'offline') throw new TypeError('Failed to fetch');
-          if (browser.network === 'expired') return new Response(null, { status: 401 });
-          browser.sent.push(`${init.method} ${url.split('?')[0]}`);
-          // The signal of jsdom and the requests of Node do not fit together.
-          const response = await server().app.request(url, { ...init, signal: undefined });
-          if (browser.network === 'loses answers') throw new TypeError('Failed to fetch');
-          return response;
-        }),
-        memory: {
-          getItem: (key) => memory.get(key) ?? null,
-          setItem: (key, value) => void memory.set(key, value),
-        },
-        caches,
-        open: browser.open,
-        reload: browser.reload,
-      });
-      pages.push(device);
-      device.start();
-      return device;
-    },
-    close() {
-      for (const page of pages.splice(0)) page.close();
-    },
-  };
-  return browser;
-};
-
-const userOf = ({ ownerId }: Server) => ownerId;
-
-/** Waits until a book on the device looks as expected. */
-const see = async (device: Device, check: (rows: DeviceRows) => void, bookId: Id | null = book) => {
-  const value = device.view(bookId);
-  const stop = value.subscribe(() => undefined);
-  await vi.waitFor(() => {
-    const view = value.get() as View;
-    expect(view?.ready).toBe(true);
-    check(view.rows);
-  });
-  return { rows: () => (value.get() as View).rows, stop };
-};
 const notesOf = (rows: DeviceRows) => [...rows.note.values()].map((row) => row.text).sort();
 const readOrds = (rows: DeviceRows) =>
   selectChapters(rows, book)
@@ -206,6 +112,27 @@ describe('loading', () => {
   });
 });
 
+it('reads the rows again only when something changed', async () => {
+  const browser = newBrowser();
+  const device = browser.start();
+  let updates = 0;
+  await see(device, (rows) => expect(rows.recap.size).toBe(11));
+  await device.sync();
+  device.view(book).subscribe(() => {
+    updates += 1;
+  });
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
+  await settled();
+  updates = 0;
+  await device.sync();
+  await settled();
+  expect(updates).toBe(0);
+  await device.dispatch(note('New'));
+  await settled();
+  // Stored, answered by the server, and replaced by the row of the server.
+  expect(updates).toBe(3);
+});
+
 describe('unticking', () => {
   it('on another device deletes everything of the chapter here', async () => {
     const [here, there] = [newBrowser(), newBrowser()];
@@ -259,7 +186,10 @@ describe('changes of the reader', () => {
     const cardId = fixtureCardId('Isolde Venn');
     const mysteryId = fixtureMysteryId(LAMP_MYSTERY);
     await a.dispatch(note('From the iPad'));
-    await a.dispatch({ type: 'card.edit_summary', payload: { cardId, summary: 'My own words' } });
+    await a.dispatch({
+      type: 'card.edit_summary',
+      payload: { cardId, summary: 'My own words', chapterIds: [] },
+    });
     await a.dispatch({ type: 'mystery.write_theory', payload: { mysteryId, theory: 'First theory' } });
     await b.dispatch(note('From the laptop'));
     await b.dispatch(untick(10));
@@ -347,6 +277,22 @@ describe('changes of the reader', () => {
     expect(server.db.prepare('SELECT count(*) FROM notes').pluck().get()).toBe(2);
   });
 
+  it('are not sent after somebody else has signed in in another window', async () => {
+    const browser = newBrowser();
+    const device = browser.start();
+    await see(device, (rows) => expect(rows.recap.size).toBe(11));
+    await device.sync();
+    server = createTestServices();
+    // The page of the second user stores its session and starts again.
+    await browser.start().sync();
+    browser.reload.mockClear();
+    browser.sent.length = 0;
+    await device.dispatch({ type: 'settings.update', payload: { showUnreadTitles: true } });
+    expect(browser.sent).not.toContain('POST /api/ops');
+    expect(browser.sent).not.toContain('GET /api/sync');
+    expect(browser.reload).toHaveBeenCalled();
+  });
+
   it('are never sent for another user', async () => {
     const browser = newBrowser();
     const device = browser.start();
@@ -360,6 +306,76 @@ describe('changes of the reader', () => {
     await browser.start().sync();
     expect(browser.reload).toHaveBeenCalled();
     expect(browser.sent).not.toContain('POST /api/ops');
+  });
+});
+
+describe('a server that fails', () => {
+  const failAt =
+    (...texts: string[]) =>
+    (url: string, init: RequestInit) =>
+      url.startsWith('/api/ops') && texts.some((text) => String(init.body).includes(text))
+        ? Response.json({ error: { code: 'internal', message: 'Fault' } }, { status: 500 })
+        : undefined;
+  const textsOnServer = () => server.db.prepare('SELECT text FROM notes ORDER BY text').pluck().all();
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('at one operation does not hold up the others, and that one waits', async () => {
+    const [here, there] = [newBrowser(), newBrowser()];
+    const device = here.start();
+    await see(device, (rows) => expect(rows.recap.size).toBe(11));
+    await there.start().dispatch(note('From the laptop'));
+
+    here.network = 'offline';
+    const noteId = newId();
+    for (const text of ['One', 'Two']) await device.dispatch(note(text));
+    await device.dispatch(note('Bad', noteId));
+    await device.dispatch({ type: 'note.edit', payload: { noteId, text: 'Edited' } });
+    for (const text of ['Three', 'Four']) await device.dispatch(note(text));
+    here.intercept = failAt('Bad');
+    here.network = 'online';
+    await device.sync();
+    expect(textsOnServer()).toEqual(['Four', 'From the laptop', 'One', 'Three', 'Two']);
+    expect(device.link.get().state).toBe('online');
+    expect(device.isBehind()).toBe(true);
+    const expected = ['Edited', 'Four', 'From the laptop', 'One', 'Three', 'Two'];
+    await see(device, (rows) => expect(notesOf(rows)).toEqual(expected));
+
+    here.intercept = () => undefined;
+    await device.sync();
+    expect(textsOnServer()).toEqual(expected);
+    expect(device.isBehind()).toBe(false);
+  });
+
+  it('at everything is not asked without end', async () => {
+    const browser = newBrowser();
+    const device = browser.start();
+    await see(device, (rows) => expect(rows.recap.size).toBe(11));
+    browser.network = 'offline';
+    for (let count = 0; count < 20; count += 1) await device.dispatch(note(`Note ${count}`));
+    browser.network = 'online';
+    browser.intercept = failAt('Note');
+    browser.sent.length = 0;
+    await device.sync();
+    expect(browser.sent.filter((line) => line === 'POST /api/ops').length).toBeLessThan(15);
+    browser.intercept = () => undefined;
+    await device.sync();
+    expect(textsOnServer()).toHaveLength(20);
+  });
+
+  it('once is asked again, also while the event stream is open', async () => {
+    const browser = newBrowser();
+    const device = browser.start();
+    await see(device, (rows) => expect(rows.recap.size).toBe(11));
+    browser.network = 'offline';
+    await device.dispatch(note('In the train'));
+    // `connect` repeats the sync while this is true.
+    expect(device.isBehind()).toBe(true);
+    browser.network = 'online';
+    await device.sync();
+    expect(device.isBehind()).toBe(false);
   });
 });
 
@@ -385,27 +401,6 @@ describe('the database', () => {
     await device.dispatch(note('After the break'));
     await see(device, (rows) => expect(notesOf(rows)).toEqual(['After the break']));
     expect(device.link.get().storage).toBe('device');
-  });
-
-  it('loads the rows again after their shape changed, and keeps what was not sent', async () => {
-    const browser = newBrowser();
-    await see(browser.start(), (rows) => expect(rows.recap.size).toBe(11));
-    browser.network = 'offline';
-    browser.close();
-    const offline = browser.start();
-    await offline.dispatch(note('Not sent yet'));
-    browser.close();
-    const db = await browser.open(server.ownerId);
-    await db.values.put({ key: 'rowsVersion', value: 0 });
-    await db.rows.toCollection().modify((row) => {
-      Object.assign(row, { data: { id: row.id } });
-    });
-    db.close();
-    browser.network = 'online';
-    await see(browser.start(), (rows) => {
-      expect(rows.recap.size).toBe(11);
-      expect(notesOf(rows)).toEqual(['Not sent yet']);
-    });
   });
 });
 

@@ -28,7 +28,7 @@ These win over the design specification and the research notes when they disagre
 | Health         | `GET /healthz` returns `{"version":"<GIT_SHA>"}` after the database is open and migrated. It never calls the AI or the internet                                    |
 | Paths          | `DATA_DIR` holds `epigraph.db` and `files/`. `CLAUDE_CONFIG_DIR` holds the login. Nothing else is written except `/tmp`                                            |
 | Files          | Named by SHA-256, written as `.tmp`, synced, renamed, then recorded. Never changed afterwards. Unreferenced files are kept for 24 hours                            |
-| Pictures       | `GET /img/<file id>`, private and immutable, only for visible pictures                                                                                             |
+| Pictures       | `GET /img/<file id>`, only for visible pictures, `private, no-store`. The browser keeps no copy of its own, because the page could not remove it after an untick. The service worker stores the pictures in the Cache API, which ignores that header, and the page deletes the hidden ones |
 | Sign in again  | `GET /auth/renew?next=<local path>`                                                                                                                                |
 | API calls      | `X-Requested-With: XMLHttpRequest` and `redirect: "manual"`. A 401 or an opaque redirect means the session ended                                                   |
 | Token check    | A missing or invalid Access token gets 403, never 401                                                                                                              |
@@ -36,6 +36,27 @@ These win over the design specification and the research notes when they disagre
 | Migrations     | Only add. A rollback runs the previous version on the newer schema                                                                                                 |
 | Shutdown       | Finish or requeue within 30 seconds of SIGTERM                                                                                                                     |
 | Service worker | `vite-plugin-pwa` in `injectManifest` mode with `registerType: "prompt"` and `onNeedReload` handled. It never touches `/api/`, `/auth/`, `/cdn-cgi/` or `/kosync/` |
-| Access settings | `AUTH_MODE=access`, `PUBLIC_URL`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUDIENCE` for the app and `ACCESS_SYNC_AUDIENCE` for the sync application |
+| Access settings | `AUTH_MODE=access`, `PUBLIC_URL`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUDIENCE` for the app and `ACCESS_SYNC_AUDIENCE` for the sync application. `PUBLIC_URL` is needed and starts with `https://`, because changes are accepted only from there. The key set of the team is kept for 24 hours, so logins work while its address does not answer |
+| Development mode | Answers only under a name of this machine (`localhost`, `*.localhost`, `127.0.0.1`, `[::1]`), so that no web page can point its own name at it |
 | Settings files on the server | In `/opt/epigraph`, mode 0600, never overwritten by a deploy: `access.env` (the Access settings above), `workers-ai.env` (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_AI_TOKEN`), `tunnel.env` (`TUNNEL_TOKEN`), `searxng.env` |
 | Data on the server | `/srv/epigraph/data` and `/srv/epigraph/claude`, owned by user 10001 |
+
+## Changes from several devices
+
+| Topic | Decision |
+| --- | --- |
+| Tick and untick | An untick always counts, however late it arrives. A tick that is older than the last untick of the chapter does nothing. In doubt a chapter is unread: hiding too much does no harm |
+| Clocks | "Older" follows the clock of the device, cut off at the present time of the server. A device whose clock is slow may have to tick once more after an untick on another device |
+| Notes and theories | Never lost. The editor says which text it started from (`was`). When another device stored a different one meanwhile, the newer stays and the other becomes a note of its own, for a theory a note on the mystery |
+| Other edits | Names, aliases and the summary of a card, the question and the status of a mystery: the last change by time wins |
+| An operation the server fails on | Refused with `internal` and logged without its content, so that the ones after it go on. A fault of the database, such as a full disk, refuses nothing and the device sends everything again |
+| Restored backup | `restore.sh apply` raises every `rev` past all numbers that were ever given out, so every device loads everything again |
+
+## Names and other texts that can be a spoiler of their own
+
+| Topic | Decision |
+| --- | --- |
+| Text of the reader that repeats the book | A name or alias that holds a hidden name of the card is hidden with it. A summary keeps the chapters of the summary that was edited. Both come back with the tick |
+| New card with a known name | Joins an existing card by a name that is visible at that place in the book. A hidden or later name counts only when it is the one main name the card ever had, never an alias. Otherwise there are two cards, which a later `same_as` links |
+| Pictures | Need the chapters of the subject, of its name, of the facts behind them and of every name in their description. The artist and the web address are held back together with a picture that may be a spoiler |
+| Picture jobs | Check the ticks before each call of the AI, the web search and the image service. A request then ends as `ai_cancelled`. The pictures of a recap start again with the next tick |

@@ -43,6 +43,10 @@ const cleanUp = () => services.files.cleanUp(db).catch((error) => console.error(
 void cleanUp();
 setInterval(cleanUp, 24 * 60 * 60 * 1000).unref();
 
+if (config.auth.mode === 'access' && config.auth.syncAudience === null) {
+  console.log('ACCESS_SYNC_AUDIENCE is empty, so only the sync key protects /kosync');
+}
+
 const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (address) => {
   console.log(`Epigraph ${config.version} on http://${config.host}:${address.port}`);
 });

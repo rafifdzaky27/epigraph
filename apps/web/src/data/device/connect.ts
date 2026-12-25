@@ -2,6 +2,11 @@ import { api, buildUrl, type Id, ServerEvent, SYNC_POLL_MS } from '@epigraph/sha
 import type { Device } from './device';
 
 const RETRY_MIN_MS = 1000;
+/**
+ * A stream can end without a word when the network changes or the computer sleeps, and its heartbeat cannot be
+ * seen from here. A new one starts with the current `rev`, so opening it again shows whether anything is missing.
+ */
+const MAX_SILENCE_MS = 2 * 60_000;
 
 export interface PictureEvents {
   /** Calls `listener` when something changed about this picture request. */
@@ -10,13 +15,15 @@ export interface PictureEvents {
 
 /**
  * Decides when to sync: when the server says so, when the page is looked at again, when the connection
- * returns, and every 30 seconds while the event stream is closed. A hidden page does nothing.
+ * returns, and every 30 seconds while the event stream is closed or the last sync has not done everything.
+ * A hidden page does nothing.
  */
 export const connect = (device: Device): PictureEvents => {
   const pictureListeners = new Set<(requestId: Id) => void>();
   let stream: EventSource | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let delay = RETRY_MIN_MS;
+  let heardAt = 0;
 
   const isStreamOpen = () => stream?.readyState === EventSource.OPEN;
 
@@ -38,11 +45,15 @@ export const connect = (device: Device): PictureEvents => {
 
   const openStream = () => {
     if (stream || retry !== undefined || document.hidden || device.link.get().state !== 'online') return;
+    heardAt = Date.now();
     stream = new EventSource(buildUrl(api.events));
     stream.onopen = () => {
       delay = RETRY_MIN_MS;
     };
-    stream.onmessage = (event: MessageEvent<string>) => hear(event.data);
+    stream.onmessage = (event: MessageEvent<string>) => {
+      heardAt = Date.now();
+      hear(event.data);
+    };
     stream.onerror = () => {
       closeStream();
       retry = setTimeout(() => {
@@ -55,20 +66,26 @@ export const connect = (device: Device): PictureEvents => {
     };
   };
 
+  const check = (maxSilence: number) => {
+    if (!isStreamOpen() || device.isBehind()) void device.sync();
+    if (stream && Date.now() - heardAt > maxSilence) {
+      closeStream();
+      openStream();
+    }
+  };
+
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) closeStream();
     else void device.wake().then(openStream);
   });
-  window.addEventListener('focus', () => {
-    if (!isStreamOpen()) void device.sync();
-  });
+  window.addEventListener('focus', () => check(SYNC_POLL_MS));
   window.addEventListener('online', () => void device.sync());
   window.addEventListener('offline', () => {
     closeStream();
     device.lostConnection();
   });
   setInterval(() => {
-    if (!document.hidden && !isStreamOpen()) void device.sync();
+    if (!document.hidden) check(MAX_SILENCE_MS);
   }, SYNC_POLL_MS);
   device.link.subscribe(openStream);
 

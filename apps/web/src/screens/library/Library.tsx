@@ -4,6 +4,7 @@ import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useChapters, useJobs, useLibrary } from '../../data';
 import { paths } from '../../routes';
 import { Button, cx, EmptyState, LibraryBook, Page, ScreenTitle, StatusMessage, useLayout } from '../../ui';
+import { RefusedNotice } from '../notes/RefusedTexts';
 import styles from './Library.module.css';
 
 const BookEntry = ({ book, series, large }: { book: Book; series: Series | undefined; large: boolean }) => {
@@ -46,6 +47,7 @@ export const Library = () => {
       <ScreenTitle>Library</ScreenTitle>
       {library && (
         <div className={styles.content}>
+          <RefusedNotice />
           {books.length === 0 ? (
             <EmptyState
               title="No books yet."

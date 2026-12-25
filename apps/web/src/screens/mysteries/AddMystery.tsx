@@ -1,9 +1,9 @@
 import { type Id, newId } from '@epigraph/shared';
-import { type FormEvent, useState } from 'react';
+import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { useCards, useOps } from '../../data';
 import { paths } from '../../routes';
-import { Button, ScreenTitle, TextField } from '../../ui';
+import { Button, DiscardButton, ScreenTitle, TextField, useDraft } from '../../ui';
 import { useViewParam } from './MysteryList';
 import styles from './mysteries.module.css';
 
@@ -14,8 +14,10 @@ export const AddMystery = ({ bookId }: { bookId: Id }) => {
   const { dispatch } = useOps();
   const navigate = useNavigate();
   const { query } = useViewParam();
-  const [question, setQuestion] = useState('');
-  const [chosen, setChosen] = useState<readonly Id[]>([]);
+  const draft = useDraft<{ question: string; cardIds: readonly Id[] }>(`mystery.new.${bookId}`);
+  const { question, cardIds } = draft.value ?? { question: '', cardIds: [] };
+  // A chosen card may have been hidden since.
+  const chosen = cards ? cardIds.filter((id) => cards.some((card) => card.id === id)) : cardIds;
   const leave = () => navigate(`${paths.mysteries(bookId)}${query}`, { replace: true });
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -25,6 +27,7 @@ export const AddMystery = ({ bookId }: { bookId: Id }) => {
       type: 'mystery.add',
       payload: { mysteryId, bookId, question: question.trim(), cardIds: [...chosen] },
     });
+    draft.clear();
     navigate(`${paths.mysteryDetail(bookId, mysteryId)}${query}`, {
       replace: true,
       state: { made: mysteryId },
@@ -37,7 +40,7 @@ export const AddMystery = ({ bookId }: { bookId: Id }) => {
         <TextField
           label="Question"
           value={question}
-          onChange={setQuestion}
+          onChange={(value) => draft.save({ question: value, cardIds })}
           maxLength={1000}
           placeholder="What do you want to find out?"
           multiline
@@ -53,9 +56,12 @@ export const AddMystery = ({ bookId }: { bookId: Id }) => {
                     checked={chosen.includes(card.id)}
                     disabled={!chosen.includes(card.id) && chosen.length >= MAX_CARDS}
                     onChange={(event) =>
-                      setChosen(
-                        event.target.checked ? [...chosen, card.id] : chosen.filter((id) => id !== card.id),
-                      )
+                      draft.save({
+                        question,
+                        cardIds: event.target.checked
+                          ? [...cardIds, card.id]
+                          : cardIds.filter((id) => id !== card.id),
+                      })
                     }
                   />
                   <span>{card.name}</span>
@@ -67,9 +73,14 @@ export const AddMystery = ({ bookId }: { bookId: Id }) => {
         <Button variant="main" type="submit" disabled={!question.trim()}>
           Add mystery
         </Button>
-        <Button variant="outline" fullWidth onClick={leave}>
-          Cancel
-        </Button>
+        <DiscardButton
+          typed={question !== ''}
+          fullWidth
+          onDiscard={() => {
+            draft.clear();
+            leave();
+          }}
+        />
       </form>
     </>
   );

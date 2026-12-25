@@ -25,12 +25,14 @@ const loadChapters = (db: Db, ownerId: Id, chapterIds: Id[]): ChapterRow[] =>
 
 const recapKey = (chapterId: Id): string => `recap:${chapterId}`;
 
-/** The picture search of a recap ends without a result while its chapter is unticked, so it starts again. */
+/** The picture search of a recap ends without a result while one of its chapters is unticked, so it starts again. */
 const resumePictures = ({ db, jobs }: Services, ownerId: Id, chapterIds: Id[]): void => {
   const waiting = db
     .prepare<[Id, string], { id: Id; book_id: Id; chapter_id: Id }>(
       `SELECT id, book_id, chapter_id FROM recaps
-       WHERE owner_id = ? AND pictures_state = 'searching' AND chapter_id IN (SELECT value FROM json_each(?))`,
+       WHERE owner_id = ? AND pictures_state = 'searching' AND id IN (
+         SELECT entity_id FROM deps
+         WHERE entity = 'recap' AND chapter_id IN (SELECT value FROM json_each(?)))`,
     )
     .all(ownerId, JSON.stringify(chapterIds));
   for (const recap of waiting) {

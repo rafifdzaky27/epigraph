@@ -113,7 +113,7 @@ test('a book from upload to recap, question, picture, note, untick and offline',
     if (!(await tickOf(page, 'Chapter 9').isVisible())) await part.first().click();
     await page.getByRole('button', { name: 'Tick up to a chapter' }).click();
     await tickOf(page, 'Chapter 9').click({ force: true });
-    await page.getByRole('button', { name: 'Tick', exact: true }).click();
+    await page.getByRole('button', { name: /^Tick \d+ chapters$/ }).click();
     await expect(tickOf(page, 'Chapter 9')).toBeChecked();
     await expect(page.getByText(titleOf(10))).toBeVisible();
     await expect(page.getByText(/being summarised|in the queue|Recap waiting/i)).toHaveCount(0);
@@ -126,7 +126,7 @@ test('a book from upload to recap, question, picture, note, untick and offline',
   await test.step('untick Chapter 9 and everything from it leaves the device', async () => {
     await goTo(page, 'Chapters');
     await tickOf(page, 'Chapter 9').click({ force: true });
-    await page.getByRole('button', { name: 'Untick', exact: true }).click();
+    await page.getByRole('button', { name: /^Untick (only )?this chapter$/ }).click();
     await expect(tickOf(page, 'Chapter 9')).not.toBeChecked();
     await expect(page.getByText(titleOf(10))).toHaveCount(0);
     await goTo(page, 'Ask');
@@ -147,7 +147,7 @@ test('a book from upload to recap, question, picture, note, untick and offline',
     await page.reload();
     await expect(page.getByText('No internet. Everything already saved stays readable.')).toBeVisible();
     await tickOf(page, 'Chapter 8').click({ force: true });
-    await page.getByRole('button', { name: 'Untick', exact: true }).click();
+    await page.getByRole('button', { name: /^Untick (only )?this chapter$/ }).click();
     await expect(tickOf(page, 'Chapter 8')).not.toBeChecked();
     await page.getByRole('button', { name: 'Menu' }).click();
     await page.getByRole('link', { name: /Notes/ }).click();

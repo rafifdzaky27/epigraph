@@ -1,4 +1,5 @@
 import type { Card, FamilyTreeDiagram, Id, Relationship, RelationshipType } from '@epigraph/shared';
+import { capital } from '../card-detail/words';
 
 export type Filter = 'all' | 'family' | 'allies' | 'enemies' | 'other';
 
@@ -40,8 +41,6 @@ const ORDER: RelationshipType[] = [
   'enemy',
   'other',
 ];
-
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** What the other person is when the stored label describes the open person. */
 const inverse = (row: Relationship, subject: string): string => {

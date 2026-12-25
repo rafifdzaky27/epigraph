@@ -1,8 +1,9 @@
 import { fixtureCardId, fixtureIds, tinyNovelStatus } from '@epigraph/shared/fixtures/tiny-novel';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { useStatus } from '../../data';
+import { fixtureStore } from '../../data/fixture';
 import { paths, patterns } from '../../routes';
 import { ImagePicker } from './ImagePicker';
 
@@ -64,12 +65,37 @@ it('refuses a link that is not a web address', async () => {
   expect(screen.getByRole('alert')).toHaveTextContent('http');
 });
 
-it('asks for no pictures when the daily limit is used up', async () => {
-  const spent = tinyNovelStatus();
-  spent.pictures.used = spent.pictures.limit;
-  vi.mocked(useStatus).mockReturnValue(spent);
+it('forgets the found pictures when a chapter is unticked in another window', async () => {
   open();
   fireEvent.click(await screen.findByRole('button', { name: 'Generate image' }));
-  expect(screen.getByText(/You have used today's images/)).toBeInTheDocument();
-  expect(screen.queryByText('AI generated')).not.toBeInTheDocument();
+  expect(await screen.findAllByText('AI generated')).toHaveLength(4);
+  act(() =>
+    fixtureStore.dispatch({
+      type: 'read.untick',
+      payload: { bookId: fixtureIds.book, chapterIds: [fixtureIds.chapter(9)] },
+    }),
+  );
+  await waitFor(() => expect(screen.queryByText('AI generated')).not.toBeInTheDocument());
+  expect(screen.getByRole('button', { name: 'Generate image' })).toBeInTheDocument();
+});
+
+const withQuota = (used: number, limit = 20) => {
+  const status = tinyNovelStatus();
+  status.pictures = { used, limit, resetsAt: new Date(Date.now() + 3_600_000).toISOString() };
+  vi.mocked(useStatus).mockReturnValue(status);
+};
+
+it('says how many pictures are left next to the button', async () => {
+  withQuota(5);
+  open();
+  expect(await screen.findByRole('button', { name: 'Generate image' })).toBeEnabled();
+  expect(screen.getByText(/60 of 80 generated pictures left today\. Resets at/)).toBeInTheDocument();
+});
+
+it('offers no new pictures when the daily limit is used up, and says why', async () => {
+  withQuota(20);
+  open();
+  expect(await screen.findByRole('button', { name: 'Generate image' })).toBeDisabled();
+  expect(screen.getByText(/No generated pictures left today/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Paste image link' })).toBeEnabled();
 });

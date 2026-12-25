@@ -2,29 +2,34 @@ import type { Id, Image } from '@epigraph/shared';
 import { ArrowsOutIcon } from '@phosphor-icons/react/dist/csr/ArrowsOut';
 import { ImageIcon } from '@phosphor-icons/react/dist/csr/Image';
 import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router';
-import { type CardView, imageSource, useCard, useImage, useOps } from '../../data';
+import { type CardView, imageSource, useCard, useChapters, useImage, useOps } from '../../data';
 import { paths } from '../../routes';
 import {
   Button,
   cx,
+  DiscardButton,
   EmptyState,
   FadingPicture,
   ListRow,
   Page,
+  QuietLine,
   RowList,
   Section,
   SpoilerCover,
   TextLink,
+  useDraft,
   useIsWide,
 } from '../../ui';
 import { CardList } from '../cards/CardList';
 import { isUpdated } from '../cards/view';
+import { useNoteDraft } from '../notes/draft';
+import { KeptTexts } from '../notes/KeptTexts';
 import styles from './CardDetail.module.css';
 import { CardNotes } from './CardNotes';
 import { EditCard } from './EditCard';
-import { changesOf, type Draft, draftOf, type Problems, problemsOf } from './edit';
+import { addChange, type Changes, chaptersOf, draftOf, opsOf, type Problems, problemsOf } from './edit';
 import { CardViewer, Gallery, useReveal } from './Pictures';
 import { Timeline } from './Timeline';
 import { KIND_NAMES, pictureSource, relationshipLine, SUMMARY_HEADINGS } from './words';
@@ -60,7 +65,14 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
   const [failed, setFailed] = useState<Id | null>(null);
   const [viewing, setViewing] = useState<Id | null>(null);
   const viewed = useImage(viewing);
-  const [editing, setEditing] = useState<{ before: Draft; draft: Draft } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const chapters = useChapters(bookId);
+  const ticked = useMemo(() => {
+    const read = chapters?.filter((chapter) => chapter.read).map((chapter) => chapter.id) ?? [];
+    // Other books of the series: a card holds only what comes from ticked chapters.
+    return new Set([...read, ...chaptersOf(card)]);
+  }, [chapters, card]);
+  const changes = useDraft<Changes>(`card.${card.id}`, ticked);
   const [problems, setProblems] = useState<Problems>({});
   const actions = useRef<HTMLDivElement>(null);
   const wasEditing = useRef(false);
@@ -78,30 +90,30 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
     }
   }, [editing]);
 
-  // A field that was put back to the book's text follows the card again.
-  const { name: ownName, aliases: ownAliases, summary: ownSummary } = card.edited;
-  const flags = useRef(card.edited);
-  useEffect(() => {
-    const was = flags.current;
-    flags.current = { name: ownName, aliases: ownAliases, summary: ownSummary };
-    const restored = (['name', 'aliases', 'summary'] as const).filter(
-      (field) => was[field] && !flags.current[field],
-    );
-    if (restored.length === 0) return;
-    const now = draftOf(card);
-    const book: Partial<Draft> = Object.fromEntries(restored.map((field) => [field, now[field]]));
-    setEditing(
-      (state) => state && { before: { ...state.before, ...book }, draft: { ...state.draft, ...book } },
-    );
-  }, [card, ownName, ownAliases, ownSummary]);
-
+  const saved = draftOf(card);
+  const draft = { ...saved, ...changes.value };
+  const change = (next: Changes) => {
+    const all = addChange(changes.value ?? {}, next, saved);
+    const fields = Object.keys(all) as (keyof Changes)[];
+    if (fields.length === 0) return changes.clear();
+    // The text began with what the card says, so it is hidden together with it.
+    const begun = fields.filter((field) => changes.value?.[field] === undefined);
+    changes.save(all, [...new Set([...changes.deps, ...begun.flatMap((field) => card.textDeps[field])])]);
+  };
+  const edit = () => {
+    setProblems({});
+    setEditing(true);
+  };
+  const stopEditing = () => {
+    changes.clear();
+    setEditing(false);
+  };
   const save = () => {
-    if (!editing) return;
-    const found = problemsOf(editing.draft, editing.before);
+    const found = problemsOf(draft, saved);
     setProblems(found);
     if (Object.keys(found).length > 0) return;
-    for (const op of changesOf(card.id, editing.draft, editing.before)) dispatch(op);
-    setEditing(null);
+    for (const op of opsOf(card.id, draft, saved, [...changes.deps])) dispatch(op);
+    stopEditing();
   };
 
   const picture = hero && hero.id !== failed ? hero : null;
@@ -109,7 +121,7 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
   const heroElement = picture && (
     <HeroPicture key={picture.id} image={picture} name={card.name} onFailed={() => setFailed(picture.id)} />
   );
-  const edited = ownName || ownAliases || ownSummary;
+  const edited = card.edited.name || card.edited.aliases || card.edited.summary;
 
   return (
     <Page
@@ -117,7 +129,7 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
       back={{ label: 'Cards', to: paths.cards(bookId) }}
       list={<CardList bookId={bookId} currentId={card.id} />}
       listLabel="Cards"
-      column={wide && !side ? 'reading' : 'left'}
+      column={side ? 'left' : 'reading'}
       behind={
         side ? (
           <div className={cx(styles.side, picture.blurOnly && styles.sideHidden)}>{heroElement}</div>
@@ -129,21 +141,14 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
             <Button variant="small" onClick={save}>
               Save
             </Button>
-            <Button variant="outline" onClick={() => setEditing(null)}>
-              Cancel
-            </Button>
+            <DiscardButton typed={changes.value !== null} onDiscard={stopEditing} />
           </div>
         ) : undefined
       }
     >
       <div className={cx(side && styles.textColumn)}>
         {editing ? (
-          <EditCard
-            card={card}
-            draft={editing.draft}
-            problems={problems}
-            onChange={(change) => setEditing({ ...editing, draft: { ...editing.draft, ...change } })}
-          />
+          <EditCard card={card} draft={draft} problems={problems} onChange={change} />
         ) : (
           <>
             {!wide && heroElement}
@@ -160,6 +165,11 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
                 )}
               </div>
               {card.aliases.length > 0 && <p className="t-small">Also called {card.aliases.join(', ')}</p>}
+              {changes.value && (
+                <QuietLine action={{ label: 'Continue', onClick: edit }}>
+                  Your changes to this card are not saved yet.
+                </QuietLine>
+              )}
             </header>
 
             <Section title={SUMMARY_HEADINGS[card.kind]} space={28} gap={10}>
@@ -227,14 +237,7 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
             <CardNotes bookId={bookId} cardId={card.id} notes={notes} />
 
             <div className={styles.actions} ref={actions}>
-              <Button
-                variant="outline"
-                icon={PencilSimpleIcon}
-                onClick={() => {
-                  setProblems({});
-                  setEditing({ before: draftOf(card), draft: draftOf(card) });
-                }}
-              >
+              <Button variant="outline" icon={PencilSimpleIcon} onClick={edit}>
                 Edit
               </Button>
               <Button variant="outline" icon={ImageIcon} to={paths.imagePicker(bookId, { cardId: card.id })}>
@@ -259,6 +262,7 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
 export const CardDetail = () => {
   const { bookId = '', cardId = '' } = useParams();
   const view = useCard(cardId);
+  const note = useNoteDraft(null, { type: 'card', id: cardId });
   if (view === undefined) return null;
   if (view === null) {
     return (
@@ -272,6 +276,7 @@ export const CardDetail = () => {
             </Button>
           }
         />
+        <KeptTexts bookId={bookId} texts={[{ key: 'note', text: note.value?.text, clear: note.clear }]} />
       </Page>
     );
   }

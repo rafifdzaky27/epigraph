@@ -136,22 +136,30 @@ export interface PartHeadProps {
   range?: string | undefined;
   open: boolean;
   ticked: boolean;
-  onToggleOpen(): void;
+  /** Leave it out where the chapters are always shown. */
+  onToggleOpen?: (() => void) | undefined;
   onToggleTick(): void;
 }
 
 export const PartHead = ({ title, range, open, ticked, onToggleOpen, onToggleTick }: PartHeadProps) => {
   const Caret = open ? CaretUpIcon : CaretDownIcon;
+  const text = (
+    <span className={styles.text}>
+      <span className={styles.partTitle}>{title}</span>
+      {range && <span className="t-small">{range}</span>}
+    </span>
+  );
   return (
     <div className={cx(styles.part, ticked && styles.read)}>
       <Tick checked={ticked} label={`All of ${title}, read`} onToggle={onToggleTick} />
-      <button type="button" className={styles.partText} aria-expanded={open} onClick={onToggleOpen}>
-        <span className={styles.text}>
-          <span className={styles.partTitle}>{title}</span>
-          {range && <span className="t-small">{range}</span>}
-        </span>
-        <Caret size={18} weight="bold" aria-hidden />
-      </button>
+      {onToggleOpen ? (
+        <button type="button" className={styles.partText} aria-expanded={open} onClick={onToggleOpen}>
+          {text}
+          <Caret size={18} weight="bold" aria-hidden />
+        </button>
+      ) : (
+        <h2 className={styles.partText}>{text}</h2>
+      )}
     </div>
   );
 };

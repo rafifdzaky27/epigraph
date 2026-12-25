@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { Lines, Surface, useWidth } from '../../diagrams/Drawing';
 import { LineLabel, PointNode } from '../../diagrams/Node';
 import { paths } from '../../routes';
+import { capital } from '../card-detail/words';
 import { layoutAround, layoutWhole, MAX_AROUND, type MapDrawing } from './map-layout';
 import { neighbourhood, type Relation } from './relations';
 import { ZoomPane } from './ZoomPane';
@@ -109,7 +110,7 @@ export const WholeMap = ({ cards, rows, height, ...props }: WholeMapProps) => {
       const key = [from, to].sort().join('|');
       if (pairs.has(key)) continue;
       const other = from === subject.id ? to : to === subject.id ? from : null;
-      pairs.set(key, { from, to, label: (other && own.get(other)) || label });
+      pairs.set(key, { from, to, label: (other && own.get(other)) || capital(label) });
     }
     return { drawing: layoutWhole(subject.id, people, [...pairs.values()]), steps };
   }, [subject, relations, cards, rows]);

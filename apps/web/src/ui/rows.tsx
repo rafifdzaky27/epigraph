@@ -154,7 +154,7 @@ export interface ChapterEntryProps {
 export const ChapterEntry = ({ to, label, children, last }: ChapterEntryProps) => (
   <div className={cx(styles.entry, last && styles.lastEntry)}>
     <ChapterSource to={to} label={label} />
-    <div className="t-body">{children}</div>
+    <div className="t-reading">{children}</div>
   </div>
 );
 
@@ -171,7 +171,10 @@ export const Setting = ({ name, detail, trailing }: SettingProps) => (
       <span className={styles.settingName}>{name}</span>
       {detail && <span className="t-small">{detail}</span>}
     </div>
-    {trailing && <div className={styles.settingValue}>{trailing}</div>}
+    {/* 0 is a value too. */}
+    {trailing !== undefined && trailing !== null && trailing !== false && (
+      <div className={styles.settingValue}>{trailing}</div>
+    )}
   </div>
 );
 
@@ -205,12 +208,14 @@ export const NoteRow = ({ text, link, onOpen }: NoteRowProps) => {
 
 export interface MyNotesProps {
   notes: readonly { id: string; text: string }[];
+  /** A new note was begun and not saved yet. */
+  isWaiting?: boolean;
   onAdd(): void;
   onOpen(noteId: string): void;
 }
 
 /** The reader's notes at the end of a chapter, card or mystery. */
-export const MyNotes = ({ notes, onAdd, onOpen }: MyNotesProps) => (
+export const MyNotes = ({ notes, isWaiting, onAdd, onOpen }: MyNotesProps) => (
   <Section title="My notes" gap={12}>
     {notes.length === 0 ? (
       <p className={cx('t-body', styles.soft)}>No notes yet.</p>
@@ -223,7 +228,7 @@ export const MyNotes = ({ notes, onAdd, onOpen }: MyNotesProps) => (
     )}
     <div>
       <Button variant="outline" icon={PlusIcon} onClick={onAdd}>
-        Add note
+        {isWaiting ? 'Continue note' : 'Add note'}
       </Button>
     </div>
   </Section>

@@ -3,13 +3,13 @@ import { useState } from 'react';
 import { useConnection, useOps } from '../../data';
 import { TextField, TextLink } from '../../ui';
 import styles from './CardDetail.module.css';
-import type { Draft, Problems } from './edit';
+import type { Changes, Draft, Problems } from './edit';
 
 interface EditCardProps {
   card: Card;
   draft: Draft;
   problems: Problems;
-  onChange(change: Partial<Draft>): void;
+  onChange(change: Changes): void;
 }
 
 export const EditCard = ({ card, draft, problems, onChange }: EditCardProps) => {
@@ -37,6 +37,7 @@ export const EditCard = ({ card, draft, problems, onChange }: EditCardProps) => 
         <TextLink
           onClick={() => {
             dispatch({ type: 'card.edit_name', payload: { cardId, name: null } });
+            onChange({ name: card.name });
             setRestored(true);
           }}
         >
@@ -54,6 +55,7 @@ export const EditCard = ({ card, draft, problems, onChange }: EditCardProps) => 
         <TextLink
           onClick={() => {
             dispatch({ type: 'card.edit_aliases', payload: { cardId, aliases: null } });
+            onChange({ aliases: card.aliases.join('\n') });
             setRestored(true);
           }}
         >
@@ -72,6 +74,7 @@ export const EditCard = ({ card, draft, problems, onChange }: EditCardProps) => 
         <TextLink
           onClick={() => {
             dispatch({ type: 'card.edit_summary', payload: { cardId, summary: null } });
+            onChange({ summary: card.summary });
             setRestored(true);
           }}
         >

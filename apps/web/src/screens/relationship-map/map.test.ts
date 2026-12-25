@@ -106,6 +106,27 @@ describe('layouts', () => {
   });
 });
 
+it('writes the word on every line of the open person', () => {
+  const people = [...new Set(rows.flatMap((row) => [row.fromCardId, row.toCardId]))].flatMap((id) => {
+    const found = cards.get(id);
+    return found ? [{ id, name: found.name }] : [];
+  });
+  const pairs = new Map(
+    rows.map(({ fromCardId: from, toCardId: to, label }) => [
+      [from, to].sort().join('|'),
+      { from, to, label },
+    ]),
+  );
+  for (const { id } of people) {
+    const { lines } = layoutWhole(id, people, [...pairs.values()]);
+    const own = lines.filter((line) => line.subject);
+    expect(own.filter((line) => line.label === null)).toEqual([]);
+    const lengths = own.flatMap(({ segments }) => segments.map(([a, b]) => Math.hypot(a.x - b.x, a.y - b.y)));
+    expect(Math.min(...lengths)).toBeGreaterThanOrEqual(10);
+    expect(own.every(({ segments }) => segments.length > 0)).toBe(true);
+  }
+});
+
 describe('view', () => {
   const frame = { width: 300, height: 300 };
   const content = { width: 900, height: 600 };

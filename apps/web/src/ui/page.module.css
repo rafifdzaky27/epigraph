@@ -1,8 +1,23 @@
+/*
+ * Fixed like the navigation, so that both end at the same edge. The units for the height of the window are
+ * wrong in installed apps on iOS (https://bugs.webkit.org/show_bug.cgi?id=254868). The negative layer tells
+ * Safari not to colour the status bar after a guess from the pixels of the page: it skips such elements and
+ * takes the background of `<html>`.
+ */
 .page {
-  position: relative;
-  height: 100dvh;
-  overflow: hidden;
-  isolation: isolate;
+  position: fixed;
+  z-index: -1;
+  inset: var(--view-top) 0 var(--keyboard);
+  overflow: clip;
+}
+/* The status bar is outside of the page here. The page grows out of its colour. */
+:global(html[data-strip="top"]) .page::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: 72px;
+  background: linear-gradient(var(--color-edge), transparent);
+  content: "";
 }
 
 .main,
@@ -15,6 +30,16 @@
 .main {
   height: 100%;
   outline: none;
+  scroll-padding: calc(var(--safe-top) + 60px) 0 calc(var(--nav-space) + var(--safe-bottom));
+}
+.main.withoutNav {
+  scroll-padding-bottom: 24px;
+}
+.main.withDock {
+  scroll-padding-bottom: calc(var(--dock, 150px) + 16px);
+}
+:global(html[data-keyboard]) .main:not(.withDock) {
+  scroll-padding-bottom: 24px;
 }
 
 .column {
@@ -41,12 +66,9 @@
   inset: 0 0 auto;
   height: calc(var(--safe-top) + 34px);
   background: var(--fade-scroll-top);
+  /* `Page` follows the scrolling with it. */
   opacity: 0;
   pointer-events: none;
-  transition: opacity 140ms ease-out;
-}
-.scrolled {
-  opacity: 1;
 }
 
 .dock {
@@ -72,6 +94,12 @@
     -webkit-mask-image: linear-gradient(transparent 56px, #000 86px);
     mask-image: linear-gradient(transparent 56px, #000 86px);
   }
+  /* Room for the focus ring of a field at the left edge. Scrolling areas cut off everything outside. */
+  .page:not(.split) .main,
+  .list {
+    margin-left: -6px;
+    padding-left: 6px;
+  }
   .column {
     padding-top: calc(86px + var(--safe-top));
   }
@@ -91,6 +119,12 @@
     padding: 56px var(--page-pad) calc(24px + var(--safe-bottom)) calc(var(--content-x) + var(--page-pad));
     background: var(--fade-ask-wide);
   }
+}
+
+/* Right above the keyboard. The navigation is away. */
+:global(html[data-keyboard]) .dock {
+  padding-top: 28px;
+  padding-bottom: 10px;
 }
 
 @media (min-width: 1024px) and (min-height: 500px) {
@@ -116,12 +150,13 @@
       100% 100%;
   }
   .list {
-    padding: 88px 24px 40px 0;
+    padding: 88px 24px 40px 6px;
     -webkit-mask-image: linear-gradient(transparent 56px, #000 86px);
     mask-image: linear-gradient(transparent 56px, #000 86px);
   }
   .split .dock {
-    padding-left: calc(var(--content-x) + var(--list-width) + 24px + var(--page-pad));
+    left: calc(var(--content-x) + var(--list-width) + 24px);
+    padding-left: var(--page-pad);
   }
   .split .left {
     padding-left: 39px;

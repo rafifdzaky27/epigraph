@@ -58,3 +58,14 @@ it('shows the usage and the reset time of a reached limit', () => {
   expect(screen.getByText('100%')).toBeInTheDocument();
   expect(screen.getByText(/Limit reached\. Resets at/)).toBeInTheDocument();
 });
+
+it('shows how many pictures can still be made, and gives the number 0 its place', () => {
+  status.pictures = { used: 3, limit: 15, resetsAt: new Date(Date.now() + 3_600_000).toISOString() };
+  open();
+  expect(screen.getByText(/12 of 60 used today\. Resets at/)).toBeInTheDocument();
+  expect(screen.getByText('48 left')).toBeInTheDocument();
+  // A bare 0 would stand in the row itself, without the style of a value.
+  expect(screen.getByText('0').className).not.toBe(
+    screen.getByText('Waiting jobs').closest('div')?.parentElement?.className,
+  );
+});

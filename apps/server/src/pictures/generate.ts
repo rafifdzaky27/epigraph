@@ -25,7 +25,15 @@ import {
 } from './requests';
 import { findFanArt, storeFanArt } from './search';
 import { addToCard } from './store';
-import { inElement, namesSomethingUnknown, readChaptersOf, type Subject, subjectOf } from './subject';
+import {
+  chaptersOf,
+  inElement,
+  namesSomethingUnknown,
+  readChaptersOf,
+  requireTicked,
+  type Subject,
+  subjectOf,
+} from './subject';
 import { generatePicture } from './workers-ai';
 
 const MAX_CHAPTERS = 5;
@@ -47,7 +55,7 @@ const FACTS_SYSTEM = `You collect visual facts for an illustrator from chapters 
 
 interface VisualFact {
   text: string;
-  chapterId: Id;
+  deps: Id[];
 }
 
 /** Facts whose quote really stands in a ticked chapter. */
@@ -84,14 +92,14 @@ const visualFacts = async (services: Services, run: JobRun, subject: Subject): P
     const chapter = chapters.find((item) => item.key === key.trim());
     const proven = normalizeText(quote).split(' ').length >= 3 && chapter?.find(quote);
     if (!chapter || !proven || namesSomethingUnknown(fact, known)) return [];
-    return [{ text: fact.trim(), chapterId: chapter.id }];
+    return [{ text: fact.trim(), deps: [chapter.id] }];
   });
   if (facts.length > 0) return facts.slice(0, MAX_FACTS);
   // The text may describe very little. The facts of the card were checked against the book already.
   const card = promptContext(db, run.ownerId, subject.bookId).cards.find(({ id }) => id === subject.cardId);
-  const stored = (card?.facts ?? []).map((fact) => ({ text: fact.text, chapterId: fact.chapterId }));
+  const stored = (card?.facts ?? []).map(({ text, deps }) => ({ text, deps }));
   if (stored.length > 0) return stored.slice(0, MAX_FACTS);
-  return subject.chapterIds.slice(-1).map((chapterId) => ({ text: subject.name, chapterId }));
+  return [{ text: subject.name, deps: [...subject.chapterIds.slice(-1), ...subject.nameDeps] }];
 };
 
 const OPENING: Record<Subject['kind'], string> = {
@@ -195,11 +203,12 @@ const screenOf = ({ db, files }: Services, image: Image): Promise<Buffer> => {
   return readFile(files.path(sha256));
 };
 
-/** Two at a time. One that fails is tried once more. */
+/** Two at a time. One that fails is tried once more. `needs` are the chapters behind the prompt. */
 const generateAll = async (
   services: Services,
   run: JobRun,
   request: { prompt: string; width: number; height: number; references: Uint8Array[] },
+  needs: Id[],
 ): Promise<Prepared[]> => {
   const { cloudflare } = services.config.pictures;
   if (!cloudflare) throw new JobError('generation_unavailable');
@@ -207,6 +216,7 @@ const generateAll = async (
   let quotaReached = false;
   const make = async () => {
     for (let attempt = 0; attempt < 2 && !quotaReached; attempt++) {
+      requireTicked(services.db, run.ownerId, needs);
       const seed = randomInt(2 ** 31);
       const answer = await generatePicture(cloudflare, { ...request, seed }, run.signal);
       if (!answer.ok) {
@@ -238,13 +248,15 @@ const checkGenerated = async (
   subject: Subject,
   pictures: Prepared[],
   references: Uint8Array[],
+  needs: Id[],
 ): Promise<(Verdict | null)[]> => {
   try {
     const toCheck = pictures.map(({ screen }) => ({ data: screen, title: null }));
-    return await checkPictures(services, run.ownerId, subject, toCheck, { references, signal: run.signal });
+    const options = { references, needs, signal: run.signal };
+    return await checkPictures(services, run.ownerId, subject, toCheck, options);
   } catch (error) {
     run.signal.throwIfAborted();
-    if (error instanceof JobError) return pictures.map(() => null);
+    if (error instanceof JobError && error.reason !== 'cancelled') return pictures.map(() => null);
     throw error;
   }
 };
@@ -281,18 +293,29 @@ export const runGenerateJob: JobHandler = async (run, services) => {
       { references: references.length, anotherAngle: request.anotherAngleOf !== null },
     );
     const wide = request.target.type === 'book';
-    const pictures = await generateAll(services, run, {
-      prompt,
-      width: wide ? 1344 : 1024,
-      height: wide ? 768 : 1024,
-      references: await Promise.all(screens.map((data) => smallJpeg(data, REFERENCE_SIZE))),
-    });
+    const needs = [
+      ...chaptersOf(subject),
+      ...facts.flatMap((fact) => fact.deps),
+      ...references.flatMap((image) => image.deps),
+    ];
+    const pictures = await generateAll(
+      services,
+      run,
+      {
+        prompt,
+        width: wide ? 1344 : 1024,
+        height: wide ? 768 : 1024,
+        references: await Promise.all(screens.map((data) => smallJpeg(data, REFERENCE_SIZE))),
+      },
+      needs,
+    );
 
-    const verdicts = await checkGenerated(services, run, subject, pictures, screens);
+    const verdicts = await checkGenerated(services, run, subject, pictures, screens, needs);
     const hashes = await Promise.all(screens.map(async (data) => (await preparePicture(data)).phash));
     const sources = [
       ...subject.chapterIds.slice(0, 1),
-      ...facts.map((fact) => fact.chapterId),
+      ...subject.nameDeps,
+      ...facts.flatMap((fact) => fact.deps),
       ...references.flatMap((image) => image.deps),
     ];
     const candidates = pictures.map((picture, index): NewCandidate => {

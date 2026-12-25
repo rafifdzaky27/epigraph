@@ -9,6 +9,8 @@ export interface PictureWish extends Pick<AiPictureWish, 'subject' | 'caption' |
   blockId: Id;
   afterBlockId: Id;
   cardId: Id | null;
+  /** The chapters behind the caption and the search words, which can hold names that the recap does not. */
+  deps: Id[];
 }
 
 /** The wishes of one recap, in reading order. For the server only: never send them to a device. */
@@ -17,5 +19,10 @@ export const pictureWishes = (db: Db, ownerId: Id, recapId: Id): PictureWish[] =
     .prepare<[Id, Id], string>('SELECT wishes FROM recaps WHERE id = ? AND owner_id = ?')
     .pluck()
     .get(recapId, ownerId);
-  return json ? (JSON.parse(json) as PictureWish[]) : [];
+  return json
+    ? (JSON.parse(json) as (Omit<PictureWish, 'deps'> & Partial<PictureWish>)[]).map((wish) => ({
+        deps: [],
+        ...wish,
+      }))
+    : [];
 };

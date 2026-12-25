@@ -1,36 +1,45 @@
 import { ArrowsDownUpIcon } from '@phosphor-icons/react/dist/csr/ArrowsDownUp';
 import { ArrowUpIcon } from '@phosphor-icons/react/dist/csr/ArrowUp';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGlass';
-import { type FormEvent, type HTMLInputTypeAttribute, useId, useState } from 'react';
+import { type FormEvent, type HTMLInputTypeAttribute, useId, useLayoutEffect, useRef, useState } from 'react';
 import styles from './fields.module.css';
 import { cx } from './helpers';
+import { blurOnLeave, useWaitingKeyboard } from './typing';
 
 export interface QuestionFieldProps {
   placeholder: string;
+  value: string;
+  /** Called with an empty text once the question is sent. */
+  onChange(value: string): void;
   /** The text stays in the field when the promise fails. */
   onSubmit(text: string): unknown;
   /** Sending has to wait. Typing stays possible. */
   busy?: boolean;
-  initialValue?: string;
 }
 
 export const QuestionField = ({
   placeholder,
+  value,
+  onChange,
   onSubmit,
   busy = false,
-  initialValue = '',
 }: QuestionFieldProps) => {
-  const [text, setText] = useState(initialValue);
   const [sending, setSending] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  useWaitingKeyboard(input);
+  useLayoutEffect(() => blurOnLeave(input.current), []);
+  const latest = useRef(value);
+  latest.current = value;
   const blocked = busy || sending;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const question = text.trim();
+    const question = value.trim();
     if (!question || blocked) return;
     setSending(true);
     try {
       await onSubmit(question);
-      setText('');
+      // What was typed in the meantime stays.
+      if (latest.current === value) onChange('');
     } catch {
       // The screen shows why. The reader can send the same text again.
     } finally {
@@ -38,17 +47,18 @@ export const QuestionField = ({
     }
   };
   return (
-    <form className={cx('glass', styles.question)} onSubmit={submit}>
+    <form className={styles.question} onSubmit={submit}>
       <input
-        value={text}
-        onChange={(event) => setText(event.target.value)}
+        ref={input}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
         maxLength={1000}
         enterKeyHint="send"
         autoComplete="off"
       />
-      <button type="submit" aria-label="Send" aria-disabled={blocked || !text.trim()}>
+      <button type="submit" aria-label="Send" aria-disabled={blocked || !value.trim()}>
         <ArrowUpIcon size={21} weight="bold" aria-hidden />
       </button>
     </form>
@@ -65,6 +75,7 @@ export const SearchField = ({ value, onChange, placeholder }: SearchFieldProps) 
   <label className={styles.search}>
     <MagnifyingGlassIcon size={20} aria-hidden />
     <input
+      ref={blurOnLeave}
       type="search"
       value={value}
       onChange={(event) => onChange(event.target.value)}
@@ -106,6 +117,7 @@ export const TextField = ({
 }: TextFieldProps) => {
   const id = useId();
   const shared = {
+    ref: blurOnLeave,
     id,
     value,
     placeholder,

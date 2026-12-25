@@ -4,6 +4,7 @@ import {
   ApiError,
   BACKDROP_MAX_LENGTH,
   type Id,
+  newId,
   type Op,
   type OpPayload,
   type OpType,
@@ -12,9 +13,23 @@ import {
   type Timestamp,
 } from '@epigraph/shared';
 import { type Db, nextRev } from '../db/index';
-import { setDeps, touchCards } from '../db/visible';
+import { setDeps, touchCards, touchChapterDependents, visibleRow } from '../db/visible';
+import { holdsHiddenNameSql, visibleSummarySql } from '../db/visible-sql';
 import type { Services } from '../services';
 import { tickChapters, untickChapters } from './reads';
+
+/**
+ * Operations that replace something the reader set, with the id of what they change. Devices send their
+ * changes when they are online again, so the last one to arrive is not always the last one the reader made.
+ * Notes and theories are long texts and are not in this list, see `replaceText`.
+ */
+const REPLACES: { [T in OpType]?: (payload: OpPayload<T>) => Id } = {
+  'card.edit_summary': ({ cardId }) => cardId,
+  'card.edit_name': ({ cardId }) => cardId,
+  'card.edit_aliases': ({ cardId }) => cardId,
+  'mystery.edit_question': ({ mysteryId }) => mysteryId,
+  'mystery.set_status': ({ mysteryId }) => mysteryId,
+};
 
 interface Context {
   services: Services;
@@ -81,6 +96,69 @@ const findBook = ({ db, ownerId }: Context, bookId: Id): BookRow => {
   return book;
 };
 
+/** Remembers a change and returns true, or false when the reader has made a later one already. */
+const isLatest = ({ db, ownerId, at }: Context, change: OpType, targetId: Id): boolean =>
+  db
+    .prepare(
+      `INSERT INTO last_changes (owner_id, change, target_id, at) VALUES (?, ?, ?, ?)
+       ON CONFLICT DO UPDATE SET at = excluded.at WHERE excluded.at >= at`,
+    )
+    .run(ownerId, change, targetId, at).changes > 0;
+
+/**
+ * Decides which of two texts a note or a theory shows, and gives back the one that would be lost. An editor
+ * says from which text it started (`was`). When that is the stored one, nobody else changed it meanwhile.
+ */
+const replaceText = (
+  context: Context,
+  type: 'note.edit' | 'mystery.write_theory',
+  id: Id,
+  { stored, next, was }: { stored: string | null; next: string | null; was: string | null | undefined },
+): { shown: string | null; lost: string | null } => {
+  const isNewer = isLatest(context, type, id);
+  if (stored === next) return { shown: next, lost: null };
+  const knewStored = was === undefined ? isNewer : (was?.trim() || null) === stored;
+  if (knewStored) return { shown: next, lost: null };
+  return isNewer ? { shown: next, lost: stored } : { shown: stored, lost: next };
+};
+
+const insertNote = (
+  context: Context,
+  note: Pick<OpPayload<'note.add'>, 'noteId' | 'bookId' | 'targetType' | 'targetId' | 'text'>,
+): void => {
+  context.db
+    .prepare(
+      `INSERT INTO notes (id, owner_id, book_id, target_type, target_id, text, created_at, updated_at, rev)
+       VALUES (:noteId, :ownerId, :bookId, :targetType, :targetId, :text, :at, :at, :rev)`,
+    )
+    .run({ ...note, ownerId: context.ownerId, at: context.at, rev: context.rev() });
+};
+
+/**
+ * Ticks what the reader did not untick later. A device sends its ticks when it is online again, and showing a
+ * chapter that was unticked meanwhile is worse than asking for the tick once more.
+ */
+const tick = (context: Context, chapterIds: Id[]): void => {
+  const { db, ownerId, at, services } = context;
+  const refused = new Set(
+    db
+      .prepare<[Id, string, string], Id>(
+        `SELECT target_id FROM last_changes WHERE owner_id = ? AND change = 'read.untick'
+           AND target_id IN (SELECT value FROM json_each(?)) AND at > ?`,
+      )
+      .pluck()
+      .all(ownerId, JSON.stringify(chapterIds), at),
+  );
+  tickChapters(
+    services,
+    ownerId,
+    chapterIds.filter((id) => !refused.has(id)),
+    at,
+  );
+  // The device shows these as read until it gets their rows again.
+  if (refused.size > 0) touchChapterDependents(db, ownerId, [...refused], context.rev());
+};
+
 const checkChapters = (context: Context, bookId: Id, chapterIds: Id[]): void => {
   findBook(context, bookId);
   const wanted = new Set(chapterIds);
@@ -92,6 +170,23 @@ const checkChapters = (context: Context, bookId: Id, chapterIds: Id[]): void => 
     .pluck()
     .get(bookId, JSON.stringify([...wanted]));
   if (found !== wanted.size) throw new ApiError('not_found');
+};
+
+/** A mystery of a series has no book of its own. Then it is the latest book that the reader has begun. */
+const bookOfMystery = ({ db, ownerId }: Context, mysteryId: Id): Id => {
+  const bookId = db
+    .prepare<[Id, Id], Id>(
+      `SELECT b.id FROM mysteries m
+       JOIN books b ON b.owner_id = m.owner_id AND (b.id = m.book_id OR b.series_id = m.series_id)
+       WHERE m.id = ? AND m.owner_id = ? AND b.state = 'active' AND b.deleted_at IS NULL
+       ORDER BY EXISTS (
+         SELECT 1 FROM reads r JOIN chapters ch ON ch.id = r.chapter_id WHERE ch.book_id = b.id
+       ) DESC, b.series_number DESC LIMIT 1`,
+    )
+    .pluck()
+    .get(mysteryId, ownerId);
+  if (!bookId) throw new ApiError('not_found');
+  return bookId;
 };
 
 const addMystery = (context: Context, id: Id, bookId: Id, question: string): void => {
@@ -205,10 +300,12 @@ const SEEN: Record<OpPayload<'seen.mark'>['targetType'], Owned> = { card: 'cards
 const handlers: { [T in OpType]: (context: Context, payload: OpPayload<T>) => void } = {
   'read.tick': (context, { bookId, chapterIds }) => {
     checkChapters(context, bookId, chapterIds);
-    tickChapters(context.services, context.ownerId, chapterIds, context.at);
+    tick(context, chapterIds);
   },
   'read.untick': (context, { bookId, chapterIds }) => {
     checkChapters(context, bookId, chapterIds);
+    // Never refused, however old it is: hiding too much does no harm.
+    for (const id of chapterIds) isLatest(context, 'read.untick', id);
     untickChapters(context.services, context.ownerId, chapterIds);
   },
   'read.tick_up_to': (context, { bookId, chapterId }) => {
@@ -220,12 +317,46 @@ const handlers: { [T in OpType]: (context: Context, payload: OpPayload<T>) => vo
       )
       .pluck()
       .all(bookId, chapterId);
-    tickChapters(context.services, context.ownerId, chapterIds, context.at);
+    tick(context, chapterIds);
   },
 
-  'card.edit_summary': (context, { cardId, summary }) => {
+  'card.edit_summary': (context, { cardId, summary, chapterIds }) => {
     check(context, 'cards', cardId);
-    update(context, 'cards', cardId, { user_summary: summary });
+    const { db, ownerId } = context;
+    // A text that is hidden now stays, and comes back with its chapters.
+    const replaced = db
+      .prepare<[{ cardId: Id; ownerId: Id }], Id>(
+        `SELECT s.id FROM card_summaries s
+         WHERE s.card_id = :cardId AND s.origin = 'user' AND ${visibleSummarySql('s')}`,
+      )
+      .pluck()
+      .all({ cardId, ownerId });
+    for (const id of replaced) {
+      db.prepare('DELETE FROM card_summaries WHERE id = ?').run(id);
+      setDeps(db, 'card_summary', id, []);
+    }
+    if (summary !== null) {
+      const id = newId();
+      const needed = db
+        .prepare<[{ cardId: Id; ownerId: Id; ids: string | null }], Id>(
+          // A device that does not tell the chapters may have shown any summary of the card.
+          `SELECT ch.id FROM chapters ch WHERE ch.owner_id = :ownerId AND CASE WHEN :ids IS NULL
+             THEN EXISTS (
+               SELECT 1 FROM card_summaries s
+               JOIN deps d ON d.entity = 'card_summary' AND d.entity_id = s.id AND d.chapter_id = ch.id
+               WHERE s.card_id = :cardId
+             )
+             ELSE ch.id IN (SELECT value FROM json_each(:ids)) END`,
+        )
+        .pluck()
+        .all({ cardId, ownerId, ids: chapterIds ? JSON.stringify(chapterIds) : null });
+      db.prepare(
+        `INSERT INTO card_summaries (id, owner_id, card_id, text, origin, created_at)
+         VALUES (?, ?, ?, ?, 'user', ?)`,
+      ).run(id, ownerId, cardId, summary, context.at);
+      setDeps(db, 'card_summary', id, needed);
+    }
+    update(context, 'cards', cardId, {});
   },
   'card.edit_name': (context, { cardId, name }) => {
     check(context, 'cards', cardId);
@@ -235,7 +366,17 @@ const handlers: { [T in OpType]: (context: Context, payload: OpPayload<T>) => vo
   },
   'card.edit_aliases': (context, { cardId, aliases }) => {
     check(context, 'cards', cardId);
-    update(context, 'cards', cardId, { user_aliases: aliases && JSON.stringify(aliases) });
+    // The form did not show the names that are hidden now, so their absence does not mean that they were removed.
+    const hidden = context.db
+      .prepare<[{ cardId: Id; ownerId: Id }], string>(
+        `SELECT a.value FROM cards c, json_each(c.user_aliases) a
+         WHERE c.id = :cardId AND ${holdsHiddenNameSql('a.value', 'c')} ORDER BY a.key`,
+      )
+      .pluck()
+      .all({ cardId, ownerId: context.ownerId });
+    update(context, 'cards', cardId, {
+      user_aliases: aliases && JSON.stringify([...new Set([...aliases, ...hidden])]),
+    });
   },
   'card.set_hero': (context, { cardId, imageId }) => {
     check(context, 'cards', cardId);
@@ -270,26 +411,18 @@ const handlers: { [T in OpType]: (context: Context, payload: OpPayload<T>) => vo
     if (targetType === 'chapter') check(context, 'chapters', targetId);
     if (targetType === 'card') check(context, 'cards', targetId);
     if (targetType === 'mystery') check(context, 'mysteries', targetId);
-    context.db
-      .prepare(
-        `INSERT INTO notes (id, owner_id, book_id, target_type, target_id, text, created_at, updated_at, rev)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        noteId,
-        context.ownerId,
-        bookId,
-        targetType,
-        targetId,
-        text,
-        context.at,
-        context.at,
-        context.rev(),
-      );
+    insertNote(context, { noteId, bookId, targetType, targetId, text });
   },
-  'note.edit': (context, { noteId, text }) => {
-    check(context, 'notes', noteId);
-    update(context, 'notes', noteId, { text, updated_at: context.at });
+  'note.edit': (context, { noteId, text, was }) => {
+    const note = find<{
+      text: string;
+      bookId: Id;
+      targetType: OpPayload<'note.add'>['targetType'];
+      targetId: Id;
+    }>(context, 'notes', 'text, book_id AS bookId, target_type AS targetType, target_id AS targetId', noteId);
+    const { shown, lost } = replaceText(context, 'note.edit', noteId, { stored: note.text, next: text, was });
+    if (shown === text) update(context, 'notes', noteId, { text, updated_at: context.at });
+    if (lost !== null) insertNote(context, { ...note, noteId: newId(), text: lost });
   },
   'note.delete': (context, { noteId }) => {
     check(context, 'notes', noteId);
@@ -317,9 +450,28 @@ const handlers: { [T in OpType]: (context: Context, payload: OpPayload<T>) => vo
       .prepare('UPDATE questions SET rev = ? WHERE mystery_id = ? AND owner_id = ?')
       .run(context.rev(), mysteryId, context.ownerId);
   },
-  'mystery.write_theory': (context, { mysteryId, theory }) => {
-    check(context, 'mysteries', mysteryId);
-    update(context, 'mysteries', mysteryId, { user_theory: theory });
+  'mystery.write_theory': (context, { mysteryId, theory, was }) => {
+    const { stored } = find<{ stored: string | null }>(
+      context,
+      'mysteries',
+      'user_theory AS stored',
+      mysteryId,
+    );
+    const { shown, lost } = replaceText(context, 'mystery.write_theory', mysteryId, {
+      stored,
+      next: theory,
+      was,
+    });
+    update(context, 'mysteries', mysteryId, { user_theory: shown });
+    if (lost !== null) {
+      insertNote(context, {
+        noteId: newId(),
+        bookId: bookOfMystery(context, mysteryId),
+        targetType: 'mystery',
+        targetId: mysteryId,
+        text: lost,
+      });
+    }
   },
   'mystery.set_status': (context, { mysteryId, status, answer }) => {
     check(context, 'mysteries', mysteryId);
@@ -363,15 +515,15 @@ const handlers: { [T in OpType]: (context: Context, payload: OpPayload<T>) => vo
       state: string;
       answer: string | null;
       user_revealed_at: string | null;
-      taken: 0 | 1;
-    }>(
-      context,
-      'questions',
-      `book_id, text, state, answer, user_revealed_at,
-       EXISTS (SELECT 1 FROM mysteries m WHERE m.id = mystery_id AND m.deleted_at IS NULL) AS taken`,
-      questionId,
-    );
-    if (question.taken === 1) throw new ApiError('conflict');
+      mystery_id: Id | null;
+    }>(context, 'questions', 'book_id, text, state, answer, user_revealed_at, mystery_id', questionId);
+    // The reader is not told about a mystery that is hidden now, so the new one takes its place.
+    if (
+      question.mystery_id !== null &&
+      visibleRow(context.db, context.ownerId, 'mystery', question.mystery_id)
+    ) {
+      throw new ApiError('conflict');
+    }
     if (question.state === 'held' && question.user_revealed_at === null) throw new ApiError('content_hidden');
     const answer = question.answer === null ? null : (JSON.parse(question.answer) as AnswerBody);
     if (answer?.kind !== 'not_revealed' || answer.clues.length !== clueIds.length) {
@@ -459,5 +611,7 @@ export const applyOp = (services: Services, ownerId: Id, op: Op): void => {
   };
   // The schema of `Op` ties the payload to the type, which TypeScript cannot follow through the lookup.
   const handler = handlers[op.type] as (context: Context, payload: Op['payload']) => void;
+  const targetOf = REPLACES[op.type] as ((payload: Op['payload']) => Id) | undefined;
+  if (targetOf && !isLatest(context, op.type, targetOf(op.payload))) return;
   handler(context, op.payload);
 };

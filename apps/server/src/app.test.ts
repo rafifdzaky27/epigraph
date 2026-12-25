@@ -60,10 +60,31 @@ describe('config', () => {
   });
 
   it('listens on the local machine only without a login', () => {
-    const access = { AUTH_MODE: 'access', ACCESS_TEAM_DOMAIN: 'a', ACCESS_AUDIENCE: 'b' };
+    const access = {
+      AUTH_MODE: 'access',
+      ACCESS_TEAM_DOMAIN: 'a',
+      ACCESS_AUDIENCE: 'b',
+      PUBLIC_URL: 'https://app.example.test',
+    };
     expect(loadConfig({}).host).toBe('127.0.0.1');
     expect(loadConfig({ ...access, AI_ENGINE: 'cli', CLAUDE_CONFIG_DIR: '/x' }).host).toBe('0.0.0.0');
     expect(() => loadConfig(access)).toThrow(/AI_ENGINE: fake is only for/);
+  });
+
+  it('needs the https address of the app for a login, because changes are accepted only from there', () => {
+    const access = {
+      AUTH_MODE: 'access',
+      ACCESS_TEAM_DOMAIN: 'a',
+      ACCESS_AUDIENCE: 'b',
+      AI_ENGINE: 'cli',
+      CLAUDE_CONFIG_DIR: '/x',
+    };
+    expect(() => loadConfig(access)).toThrow(/PUBLIC_URL: is needed for AUTH_MODE=access/);
+    expect(() => loadConfig({ ...access, PUBLIC_URL: '' })).toThrow(/PUBLIC_URL: is needed/);
+    expect(() => loadConfig({ ...access, PUBLIC_URL: 'http://app.example.test' })).toThrow(
+      /PUBLIC_URL: must start with https/,
+    );
+    expect(loadConfig({ PUBLIC_URL: '' }).publicUrl).toBe('http://localhost:5173');
   });
 });
 

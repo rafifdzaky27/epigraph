@@ -1,8 +1,16 @@
-import { type Chapter, chapterLabel, chaptersUpTo, type Id, skippedChapters } from '@epigraph/shared';
+import {
+  type Chapter,
+  chapterLabel,
+  chaptersUpTo,
+  furthestRead,
+  type Id,
+  inReadingOrder,
+  skippedChapters,
+} from '@epigraph/shared';
+import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
 import { ChecksIcon } from '@phosphor-icons/react/dist/csr/Checks';
 import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
-import { XIcon } from '@phosphor-icons/react/dist/csr/X';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useBook, useChapters, useJobs, useOps, useRevealTitle } from '../../data';
 import { paths } from '../../routes';
@@ -11,6 +19,7 @@ import {
   Button,
   ChapterRow,
   ConfirmSheet,
+  ConnectionBanner,
   cx,
   EmptyState,
   Page,
@@ -20,17 +29,47 @@ import {
   StatusMessage,
   useIsWide,
 } from '../../ui';
+import { RefusedNotice } from '../notes/RefusedTexts';
 import styles from './Chapters.module.css';
 import { currentGroup, type Group, groupChapters, groupName, groupRange } from './groups';
+import { ReadChapterSheet } from './ReadChapterSheet';
+import { isLargeTick, isNextOnly, jumpOf, readAfter } from './ticks';
+import { UndoBar } from './UndoBar';
 
 /** What waits for an answer in a sheet. */
 type Asking =
-  | { kind: 'row'; chapter: Chapter }
-  | { kind: 'untick'; chapters: Chapter[] }
-  | { kind: 'upTo'; chapter: Chapter; count: number }
+  | { kind: 'unread'; chapter: Chapter }
+  /** One read chapter, or all of a part. */
+  | { kind: 'read'; title: string; chapters: Chapter[] }
+  | { kind: 'tick'; chapters: Chapter[] }
   | { kind: 'title'; chapter: Chapter };
 
-const counted = (n: number) => `${n} chapter${n === 1 ? '' : 's'}`;
+/** The last change of the ticks. `undo` holds exactly the chapters that it changed. */
+interface Change {
+  text: string;
+  undo: { ids: Id[]; wereRead: boolean } | null;
+}
+
+const heading = (chapter: Chapter) =>
+  chapter.title ? `${chapterLabel(chapter)}, ${chapter.title}` : chapterLabel(chapter);
+
+const named = (chapters: readonly Chapter[]) =>
+  chapters.length === 1 ? chapterLabel(chapters[0] as Chapter) : `${chapters.length} chapters`;
+
+/** What a large step does, for the question before it. */
+const consequence = (list: readonly Chapter[], chapters: readonly Chapter[]) => {
+  const last = chapterLabel(inReadingOrder(chapters).at(-1) as Chapter);
+  const from = furthestRead(list);
+  const jump = jumpOf(
+    list,
+    chapters.map((chapter) => chapter.id),
+  );
+  const place =
+    from && jump > 0
+      ? `${last} is ${jump === 1 ? '1 chapter' : `${jump} chapters`} past ${chapterLabel(from)}. `
+      : '';
+  return `${place}You will see what happens up to ${last}, and Claude writes the recaps that are missing, which uses your limit.`;
+};
 
 export const Chapters = () => {
   const bookId = useParams().bookId as Id;
@@ -45,6 +84,8 @@ export const Chapters = () => {
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [chosen, setChosen] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [change, setChange] = useState<Change | null>(null);
+  const content = useRef<HTMLDivElement>(null);
 
   if (book === null) {
     return (
@@ -80,18 +121,53 @@ export const Chapters = () => {
     }
   };
 
-  const tick = (ids: Id[]) => dispatch({ type: 'read.tick', payload: { bookId, chapterIds: ids } });
+  const setRead = (ids: Id[], read: boolean) =>
+    dispatch({ type: read ? 'read.tick' : 'read.untick', payload: { bookId, chapterIds: ids } });
 
+  const mark = (chosen: Chapter[], read: boolean) => {
+    const ids = chosen.map((chapter) => chapter.id);
+    setRead(ids, read);
+    setAsking(null);
+    setPicking(false);
+    setChange(
+      read && isNextOnly(list, ids)
+        ? null
+        : { text: `${named(chosen)} ${read ? 'ticked' : 'unticked'}.`, undo: { ids, wereRead: !read } },
+    );
+  };
+
+  const undo = () => {
+    if (!change?.undo) return;
+    setRead(change.undo.ids, change.undo.wereRead);
+    setChange({ text: 'Your ticks are back as they were.', undo: null });
+    // The button is gone now, and the focus must not go with it.
+    content.current?.focus({ preventScroll: true });
+  };
+
+  const tick = (unread: Chapter[]) => {
+    const ids = unread.map((chapter) => chapter.id);
+    if (isLargeTick(list, ids)) setAsking({ kind: 'tick', chapters: unread });
+    else mark(unread, true);
+  };
+
+  /** The reader says that `chapter` is the last one they have read. */
   const pick = (chapter: Chapter) => {
-    const count = chaptersUpTo(list, chapter.id).length;
-    if (count > 0) setAsking({ kind: 'upTo', chapter, count });
-    else setPicking(false);
+    const before = chaptersUpTo(list, chapter.id);
+    if (before.length > 0) tick(before);
+    else if (readAfter(list, chapter.ord).length > 0) {
+      setAsking({ kind: 'read', title: heading(chapter), chapters: [chapter] });
+    } else setPicking(false);
+  };
+
+  const more = (chapter: Chapter) => {
+    if (picking) pick(chapter);
+    else if (chapter.read) setAsking({ kind: 'read', title: heading(chapter), chapters: [chapter] });
+    else setAsking({ kind: 'unread', chapter });
   };
 
   const toggle = (chapter: Chapter) => {
-    if (picking) pick(chapter);
-    else if (chapter.read) setAsking({ kind: 'untick', chapters: [chapter] });
-    else tick([chapter.id]);
+    if (picking || chapter.read) more(chapter);
+    else tick([chapter]);
   };
 
   const row = (chapter: Chapter) => (
@@ -100,7 +176,7 @@ export const Chapters = () => {
         chapter={chapter}
         skipped={skipped.has(chapter.id)}
         onToggle={() => toggle(chapter)}
-        onMore={() => (picking ? pick(chapter) : setAsking({ kind: 'row', chapter }))}
+        onMore={() => more(chapter)}
         recapTo={picking ? undefined : paths.chapterRecap(bookId, chapter.id)}
         onShowTitle={picking ? undefined : () => setAsking({ kind: 'title', chapter })}
         onRetry={
@@ -116,7 +192,7 @@ export const Chapters = () => {
     </li>
   );
 
-  const head = (group: Group<Chapter>, open: boolean, onToggleOpen: () => void) => {
+  const head = (group: Group<Chapter>, open: boolean, onToggleOpen?: () => void) => {
     const title = groupName(group);
     const partTitle = group.type === 'part' && group.chapters.find((c) => c.partTitle)?.partTitle;
     const unread = group.chapters.filter((chapter) => !chapter.read);
@@ -130,9 +206,27 @@ export const Chapters = () => {
         onToggleTick={() => {
           const newest = group.chapters.at(-1);
           if (picking && newest) pick(newest);
-          else if (unread.length > 0) tick(unread.map((chapter) => chapter.id));
-          else setAsking({ kind: 'untick', chapters: group.chapters });
+          else if (unread.length > 0) tick(unread);
+          else setAsking({ kind: 'read', title, chapters: group.chapters });
         }}
+      />
+    );
+  };
+
+  const readSheet = (title: string, chapters: Chapter[]) => {
+    const last = inReadingOrder(chapters).at(-1) as Chapter;
+    const after = readAfter(list, last.ord);
+    const before = chaptersUpTo(list, last.id);
+    return (
+      <ReadChapterSheet
+        title={title}
+        count={chapters.length}
+        after={after.length}
+        before={before.length}
+        onGoBack={() => mark(after, false)}
+        onUntick={() => mark(chapters, false)}
+        onTickBefore={() => tick(before)}
+        onClose={() => setAsking(null)}
       />
     );
   };
@@ -181,112 +275,89 @@ export const Chapters = () => {
   return (
     <Page
       title="Chapters"
-      banner="all"
-      {...(listColumn && { list: listColumn, listLabel: 'Parts', column: 'left' as const })}
+      // Two columns of chapters need more than the width of a text, so the screen sets its own here.
+      {...(listColumn
+        ? { list: listColumn, listLabel: 'Parts', column: 'full' as const, banner: 'none' as const }
+        : { banner: 'all' as const })}
+      dock={
+        change?.undo && (
+          <UndoBar
+            key={change.undo.ids.join()}
+            text={change.text}
+            onUndo={undo}
+            onGone={() => setChange(null)}
+          />
+        )
+      }
     >
-      <ScreenTitle>Chapters</ScreenTitle>
-      <div className={styles.content}>
-        {pickButton && <div className={styles.pick}>{pickButton}</div>}
-        {notices}
-        {chapters?.length === 0 && (
-          <>
-            <EmptyState title="The chapters are not on this device yet." />
-            <SkeletonLines />
-          </>
-        )}
-        {wide && selected ? (
-          <div className={styles.detail}>
-            {selected.type !== 'single' && head(selected, true, () => undefined)}
-            <ul
-              className={styles.columns}
-              style={{ '--rows': Math.ceil(selected.chapters.length / 2) } as React.CSSProperties}
-            >
-              {selected.chapters.map(row)}
+      <p className="visually-hidden" role="status">
+        {change?.text}
+      </p>
+      <div ref={content} tabIndex={-1} className={cx(styles.screen, listColumn && styles.beside)}>
+        {listColumn && <ConnectionBanner withAi />}
+        <ScreenTitle>Chapters</ScreenTitle>
+        <div className={styles.content}>
+          {pickButton && <div className={styles.pick}>{pickButton}</div>}
+          <RefusedNotice />
+          {notices}
+          {chapters?.length === 0 && (
+            <>
+              <EmptyState title="The chapters are not on this device yet." />
+              <SkeletonLines />
+            </>
+          )}
+          {wide && selected ? (
+            <div className={styles.detail}>
+              {selected.type !== 'single' && head(selected, true)}
+              <ul
+                className={styles.columns}
+                style={{ '--rows': Math.ceil(selected.chapters.length / 2) } as React.CSSProperties}
+              >
+                {selected.chapters.map(row)}
+              </ul>
+            </div>
+          ) : (
+            <ul>
+              {groups.map((group) => {
+                if (group.type === 'single') return group.chapters.map(row);
+                const open = toggled[group.key] ?? group === current;
+                return (
+                  <li key={group.key}>
+                    {head(group, open, () => setToggled({ ...toggled, [group.key]: !open }))}
+                    {open && <ul>{group.chapters.map(row)}</ul>}
+                  </li>
+                );
+              })}
             </ul>
-          </div>
-        ) : (
-          <ul>
-            {groups.map((group) => {
-              if (group.type === 'single') return group.chapters.map(row);
-              const open = toggled[group.key] ?? group === current;
-              return (
-                <li key={group.key}>
-                  {head(group, open, () => setToggled({ ...toggled, [group.key]: !open }))}
-                  {open && <ul>{group.chapters.map(row)}</ul>}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+          )}
+        </div>
       </div>
 
-      {asking?.kind === 'row' && (
+      {asking?.kind === 'unread' && (
         <ActionSheet
           open
           onClose={() => setAsking(null)}
-          title={
-            asking.chapter.title
-              ? `${chapterLabel(asking.chapter)}, ${asking.chapter.title}`
-              : chapterLabel(asking.chapter)
-          }
+          title={heading(asking.chapter)}
           actions={[
-            asking.chapter.read
-              ? {
-                  icon: XIcon,
-                  label: 'Untick this chapter',
-                  onSelect: () => setAsking({ kind: 'untick', chapters: [asking.chapter] }),
-                }
-              : { icon: ChecksIcon, label: 'Tick this chapter', onSelect: () => tick([asking.chapter.id]) },
-            ...(chaptersUpTo(list, asking.chapter.id).length > 0
-              ? [
-                  {
-                    icon: ChecksIcon,
-                    label: 'Tick everything up to here',
-                    onSelect: () =>
-                      dispatch({
-                        type: 'read.tick_up_to',
-                        payload: { bookId, chapterId: asking.chapter.id },
-                      }),
-                  },
-                ]
-              : []),
+            { icon: CheckIcon, label: 'Tick this chapter', onSelect: () => tick([asking.chapter]) },
+            {
+              icon: ChecksIcon,
+              label: 'Tick everything up to here',
+              onSelect: () => tick(chaptersUpTo(list, asking.chapter.id)),
+            },
           ]}
         />
       )}
-      {asking?.kind === 'untick' && (
+      {asking?.kind === 'read' && readSheet(asking.title, asking.chapters)}
+      {asking?.kind === 'tick' && (
         <ConfirmSheet
           open
-          title={
-            asking.chapters.length === 1
-              ? `Untick ${chapterLabel(asking.chapters[0] as Chapter)}?`
-              : `Untick ${counted(asking.chapters.length)}?`
-          }
-          text="What came from there stays hidden until you tick it again. Your notes are kept."
-          safeLabel="Keep ticked"
-          revealLabel="Untick"
-          onSafe={() => setAsking(null)}
-          onReveal={() => {
-            dispatch({
-              type: 'read.untick',
-              payload: { bookId, chapterIds: asking.chapters.map((chapter) => chapter.id) },
-            });
-            setAsking(null);
-          }}
-        />
-      )}
-      {asking?.kind === 'upTo' && (
-        <ConfirmSheet
-          open
-          title={`Tick up to ${chapterLabel(asking.chapter)}?`}
-          text={`This marks ${counted(asking.count)} as read.`}
+          title={`Tick ${named(asking.chapters)}?`}
+          text={consequence(list, asking.chapters)}
           safeLabel="Cancel"
-          revealLabel="Tick"
+          revealLabel={`Tick ${named(asking.chapters)}`}
           onSafe={() => setAsking(null)}
-          onReveal={() => {
-            dispatch({ type: 'read.tick_up_to', payload: { bookId, chapterId: asking.chapter.id } });
-            setAsking(null);
-            setPicking(false);
-          }}
+          onReveal={() => mark(asking.chapters, true)}
         />
       )}
       {asking?.kind === 'title' && (

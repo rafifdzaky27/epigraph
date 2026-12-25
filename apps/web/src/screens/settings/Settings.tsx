@@ -17,6 +17,8 @@ import {
   StatusMessage,
   Switch,
 } from '../../ui';
+import { picturesLeft } from '../image-picker/quota';
+import { RefusedTexts } from '../notes/RefusedTexts';
 import { formatBytes, useDeviceStorage } from './device-storage';
 import { KosyncKeyDialog } from './KosyncKeyDialog';
 import { problemText } from './problem';
@@ -216,21 +218,24 @@ const Readest = ({ kosync }: { kosync: ServerStatus['kosync'] }) => {
   );
 };
 
-const Images = ({ pictures }: { pictures: ServerStatus['pictures'] | undefined }) => (
-  <>
-    {pictures && (
+const Images = ({ pictures }: { pictures: ServerStatus['pictures'] | undefined }) => {
+  const quota = pictures && picturesLeft(pictures);
+  return (
+    <>
+      {quota && (
+        <Setting
+          name="Generated pictures"
+          detail={`${quota.used} of ${quota.limit} used today. Resets at ${quota.resets}`}
+          trailing={`${quota.left} left`}
+        />
+      )}
       <Setting
-        name="Used today"
-        detail={`About ${pictures.limit} a day, resets at ${formatMoment(pictures.resetsAt)}`}
-        trailing={pictures.used}
+        name="Picture safety"
+        detail="A picture that may give something away stays blurred until you choose to show it"
       />
-    )}
-    <Setting
-      name="Picture safety"
-      detail="A picture that may give something away stays blurred until you choose to show it"
-    />
-  </>
-);
+    </>
+  );
+};
 
 const Spoilers = () => {
   const settings = useSettings();
@@ -311,6 +316,7 @@ export const Settings = () => {
   return (
     <Page title="Settings">
       <ScreenTitle>Settings</ScreenTitle>
+      <RefusedTexts />
       <Section title="Claude" gap={2} space={22}>
         {status ? (
           <Claude ai={status.ai} />

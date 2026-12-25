@@ -1,6 +1,6 @@
 import type { Icon } from '@phosphor-icons/react';
 import { XIcon } from '@phosphor-icons/react/dist/csr/X';
-import { type CSSProperties, type ReactNode, useId, useLayoutEffect, useRef } from 'react';
+import { type CSSProperties, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button, IconButton } from './buttons';
 import { cx } from './helpers';
 import styles from './sheet.module.css';
@@ -133,6 +133,43 @@ export const SafeAnswers = ({ safeLabel, revealLabel, onSafe, onReveal }: SafeAn
     </Button>
   </div>
 );
+
+export interface DiscardButtonProps {
+  /** True while there is text that would be lost. Then it asks first. */
+  typed: boolean;
+  fullWidth?: boolean;
+  children?: string;
+  onDiscard(): void;
+}
+
+/** The way out of an editor without saving. */
+export const DiscardButton = ({
+  typed,
+  fullWidth = false,
+  children = 'Cancel',
+  onDiscard,
+}: DiscardButtonProps) => {
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <Button variant="outline" fullWidth={fullWidth} onClick={() => (typed ? setAsking(true) : onDiscard())}>
+        {children}
+      </Button>
+      <ConfirmSheet
+        open={asking}
+        title="Discard what you wrote?"
+        text="It has not been saved."
+        safeLabel="Keep"
+        revealLabel="Discard"
+        onSafe={() => setAsking(false)}
+        onReveal={() => {
+          setAsking(false);
+          onDiscard();
+        }}
+      />
+    </>
+  );
+};
 
 export interface ActionSheetProps {
   open: boolean;

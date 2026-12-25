@@ -26,6 +26,7 @@ export const fakeOutput = <T extends AiTask>(
       return ord === undefined ? null : (recapOutputs[ord] ?? null);
     },
     audit: (): AiAudit => ({ items: [] }),
+    search: () => ({ names: [], words: [] }),
     answer: () => {
       const ords = chapterOrdsInPrompt(prompt);
       const match = answerOutputs

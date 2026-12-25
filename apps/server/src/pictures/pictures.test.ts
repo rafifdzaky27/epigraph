@@ -24,10 +24,11 @@ import {
 } from '@epigraph/shared/fixtures/tiny-novel';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { visibleRow } from '../db/visible';
-import { storeTinyNovel } from '../db/visible-fixture';
+import { setDeps, visibleRow } from '../db/visible';
+import { insertRow, storeTinyNovel } from '../db/visible-fixture';
 import { temporaryFolder } from '../epub/test-epub';
 import { JobError, type JobHandler, type JobRun } from '../jobs/index';
+import { applyOps } from '../ops/index';
 import { createTestServices } from '../testing/index';
 import {
   describePicture,
@@ -322,6 +323,36 @@ describe('search', () => {
     }
   });
 
+  it('takes the artist from the end of a title and holds it back with the picture', async () => {
+    offer(2);
+    const body = web.search.body as { results: { title: string }[] };
+    for (const result of body.results) {
+      result.title = 'Saved by the hand of the keeper by Jo Doe on DeviantArt';
+    }
+    const { search, post } = setUp({
+      check: (key) => (key === 'picture-1' ? { verdict: 'spoiler' } : {}),
+    });
+    const { candidates } = await search(card);
+    expect(candidates.map((item) => item.artist)).toEqual([null, 'Jo Doe']);
+    const shown = await post(`/api/pictures/candidates/${candidates[0]?.id}/reveal`);
+    expect(await shown.json()).toMatchObject({ artist: 'Jo Doe' });
+  });
+
+  it('ends without telling the AI anything when a chapter is unticked while pictures load', async () => {
+    offer(2);
+    const { start, run, services, untick, db, ownerId } = setUp({ read: allOrds(6) });
+    const name = { id: newId(), owner_id: ownerId, card_id: tessa, created_at: now() };
+    insertRow(db, 'card_names', { ...name, name: 'Zephyrine', role: 'name' });
+    setDeps(db, 'card_name', name.id, [fixtureIds.chapter(6)]);
+    const { id } = await start('search', card);
+    web.pages.set('/art-0.png', (response) => {
+      untick(6);
+      response.writeHead(200, { 'content-type': 'image/png' }).end(art(0));
+    });
+    expect(await codeOf(run(runSearchJob, { targetId: id }))).toBe('ai_cancelled');
+    expect(services.engine.calls).toEqual([]);
+  });
+
   it('answers with the stored result and searches again only when asked', async () => {
     offer(1);
     const { search, start, services } = setUp();
@@ -401,13 +432,73 @@ describe('choosing', () => {
       imageIn(await post(`/api/pictures/candidates/${candidate?.id}/choose`, { as: 'hero' }));
     const image = await choose();
     expect(image).toMatchObject({ origin: 'fanart', artist: 'Painter 0', files: candidate?.files });
-    expect(new Set(image.deps)).toEqual(new Set([fixtureIds.chapter(1), fixtureIds.chapter(4)]));
+    // The lines of Chapter 4 also name a card whose name comes from the prologue.
+    expect(new Set(image.deps)).toEqual(new Set([0, 1, 4].map(fixtureIds.chapter)));
     expect((await choose()).id).toBe(image.id);
     expect(visibleRow(db, ownerId, 'card', tessa)?.data.heroImageId).toBe(image.id);
 
     untick(4);
     expect(visibleRow(db, ownerId, 'image', image.id)).toBeNull();
     expect((await get(request.id)).candidates).toEqual([]);
+  });
+
+  it('hides a picture with the chapter that gave the card its name, or a fact its dependency', async () => {
+    offer(2);
+    const { search, post, db, ownerId, untick } = setUp({
+      read: allOrds(6),
+      check: (key) => ({
+        chapters: ['ch-1'],
+        description: key === 'picture-1' ? 'Zephyrine by the sea' : 'A rock in the sea',
+      }),
+    });
+    const id = newId();
+    insertRow(db, 'card_names', {
+      id,
+      owner_id: ownerId,
+      card_id: tessa,
+      name: 'Zephyrine',
+      role: 'name',
+      created_at: now(),
+    });
+    setDeps(db, 'card_name', id, [fixtureIds.chapter(6)]);
+    const fact = visibleRow(db, ownerId, 'card', tessa)?.data.facts[0];
+    expect(fact?.chapterId).toBe(fixtureIds.chapter(1));
+    setDeps(db, 'card_fact', fact?.id ?? '', [fixtureIds.chapter(1), fixtureIds.chapter(5)]);
+
+    const request = await search(card);
+    expect(web.requests.some((path) => path.includes('Zephyrine'))).toBe(true);
+    expect(request.candidates).toHaveLength(2);
+    for (const candidate of request.candidates) {
+      const image = await imageIn(
+        await post(`/api/pictures/candidates/${candidate.id}/choose`, { as: 'hero' }),
+      );
+      expect(image.deps).toEqual(expect.arrayContaining([1, 5, 6].map(fixtureIds.chapter)));
+      untick(6);
+      expect(visibleRow(db, ownerId, 'image', image.id)).toBeNull();
+      db.prepare('INSERT INTO reads (owner_id, chapter_id, at) VALUES (?, ?, ?)').run(
+        ownerId,
+        fixtureIds.chapter(6),
+        now(),
+      );
+    }
+  });
+
+  it('hides a description with the chapter of an alias in it, also when the AI names another chapter', async () => {
+    offer(1);
+    const { search, get, db, ownerId, untick } = setUp({
+      read: allOrds(6),
+      check: () => ({ chapters: ['ch-1'], description: 'The girl they call Tideborn' }),
+    });
+    const alias = { id: newId(), owner_id: ownerId, card_id: tessa, created_at: now() };
+    insertRow(db, 'card_names', { ...alias, name: 'Tideborn', role: 'alias' });
+    setDeps(db, 'card_name', alias.id, [fixtureIds.chapter(6)]);
+    const fact = { id: newId(), owner_id: ownerId, card_id: tessa, created_at: now() };
+    insertRow(db, 'card_facts', { ...fact, chapter_id: fixtureIds.chapter(6), text: 'Called Tideborn.' });
+    setDeps(db, 'card_fact', fact.id, [fixtureIds.chapter(6)]);
+    const { id, candidates } = await search(card);
+    expect(candidates.map((item) => item.description)).toEqual(['The girl they call Tideborn']);
+    untick(6);
+    expect((await get(id)).candidates).toEqual([]);
   });
 
   it('gives the book a new hero with its colours, and a recap block another picture', async () => {
@@ -524,6 +615,35 @@ describe('generation', () => {
     expect(image.generated).toEqual({ referenceImageIds: [], closeToReference: false, textOnly: true });
   });
 
+  it('sends nothing to the image service after a chapter behind the facts was unticked', async () => {
+    offer(1);
+    const { start, run, untick } = setUp({ facts });
+    const { id } = await start('generate', card);
+    web.pages.set('/art-0.png', (response) => {
+      // The AI has read the chapters already. The check of the references does not start any more.
+      untick(1);
+      response.writeHead(200, { 'content-type': 'image/png' }).end(art(0));
+    });
+    expect(await codeOf(run(runGenerateJob, { targetId: id }))).toBe('ai_cancelled');
+    expect(web.forms).toHaveLength(0);
+  });
+
+  it('stops between two generated pictures when a chapter is unticked', async () => {
+    const test = setUp({ facts });
+    test.services.config.pictures.searxngUrl = null;
+    const { id } = await test.start('generate', card);
+    const answer = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const response = await answer(input, init);
+      test.untick(1);
+      return response;
+    });
+    const checks = () => test.services.engine.calls.filter((call) => call.task === 'picture_check').length;
+    expect(await codeOf(test.run(runGenerateJob, { targetId: id }))).toBe('ai_cancelled');
+    expect(web.forms).toHaveLength(2);
+    expect(checks()).toBe(0);
+  });
+
   it('works from the text alone when the search is blocked', async () => {
     web.search.status = 503;
     const { candidates, references } = await setUp({ facts }).generate(card);
@@ -615,6 +735,51 @@ describe('pictures of a recap', () => {
     const calls = web.requests.length;
     await work();
     expect(web.requests).toHaveLength(calls);
+  });
+
+  it('stops when the recap is hidden, and starts again with the chapter that it cites', async () => {
+    offer(1);
+    const test = setUp({ read: allOrds(6) });
+    const { wish, work, read } = withWish(test, null);
+    const { db, ownerId, services } = test;
+    const recapId = read()?.id as Id;
+    const others = [2, 3].map((n) => ({ ...wish, blockId: newId(), search: `more ${n}` }));
+    db.prepare('UPDATE recaps SET wishes = ? WHERE id = ?').run(JSON.stringify([wish, ...others]), recapId);
+    // It cites Chapter 5, which is unticked while the first picture loads.
+    setDeps(db, 'recap', recapId, [fixtureIds.chapter(1), fixtureIds.chapter(5)]);
+    web.pages.set('/art-0.png', (response) => {
+      test.untick(5);
+      response.writeHead(200, { 'content-type': 'image/png' }).end(art(0));
+    });
+    await work();
+    expect(web.requests.filter((path) => path.startsWith('/search'))).toHaveLength(1);
+    expect(services.engine.calls).toEqual([]);
+    await work();
+    expect(web.requests.filter((path) => path.startsWith('/search'))).toHaveLength(1);
+
+    services.jobs.added.length = 0;
+    applyOps(services, ownerId, [
+      {
+        opId: newId(),
+        type: 'read.tick',
+        payload: { bookId: fixtureIds.book, chapterIds: [fixtureIds.chapter(5)] },
+        at: now(),
+      },
+    ]);
+    expect(services.jobs.added).toMatchObject([{ kind: 'recap_pictures', targetId: recapId }]);
+  });
+
+  it('leaves out a wish whose words come from an unticked chapter', async () => {
+    offer(1);
+    const test = setUp({ read: allOrds(6) });
+    const { wish, work, read } = withWish(test, null);
+    test.db
+      .prepare('UPDATE recaps SET wishes = ? WHERE id = ?')
+      .run(JSON.stringify([{ ...wish, deps: [fixtureIds.chapter(5)] }]), read()?.id);
+    test.untick(5);
+    await work();
+    expect(web.requests).toEqual([]);
+    expect(read()?.picturesState).toBe('done');
   });
 
   it('counts pictures that may be spoilers and shows none of them', async () => {

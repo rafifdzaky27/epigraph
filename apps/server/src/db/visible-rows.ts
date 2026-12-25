@@ -16,15 +16,18 @@ import type {
   SyncRowOf,
   SyncType,
 } from '@epigraph/shared';
+import { holdsName } from './holds-name';
 import type { Db } from './index';
 import {
   activeBookSql,
   type DepEntity,
+  holdsHiddenNameSql,
   POSITION,
   visibleCardSql,
   visibleImageSql,
   visibleMysterySql,
   visibleSql,
+  visibleSummarySql,
 } from './visible-sql';
 
 /** Turns table rows into the rows of a device. Used only by `visible.ts`. */
@@ -69,7 +72,16 @@ const TABLES: Record<SyncType, Table> = {
     visible: visibleSql('recap', 't.id'),
     scope: 't.book_id = :bookId',
   },
-  card: { name: 'cards', columns: 't.*', visible: visibleCardSql('t'), scope: IN_SERIES },
+  card: {
+    name: 'cards',
+    columns: `t.*,
+      CASE WHEN t.user_name IS NOT NULL AND NOT ${holdsHiddenNameSql('t.user_name', 't')}
+        THEN t.user_name END AS shown_name,
+      (SELECT json_group_array(a.value ORDER BY a.key) FROM json_each(t.user_aliases) a
+        WHERE NOT ${holdsHiddenNameSql('a.value', 't')}) AS shown_aliases`,
+    visible: visibleCardSql('t'),
+    scope: IN_SERIES,
+  },
   relationship: {
     name: 'relationships',
     columns: 't.*',
@@ -163,6 +175,8 @@ interface Reader {
   all<R>(sql: string, ids: Iterable<Id | null>): R[];
   /** In reading order. Every id has an entry. */
   deps(entity: DepEntity, ids: Id[]): (id: Id) => Dependencies;
+  /** Only the `last` of `deps`, for rows with so many dependencies that reading them all takes long. */
+  places(entity: DepEntity, ids: Id[]): (id: Id) => Pick<Dependencies, 'last'>;
 }
 
 const createReader = (db: Db, ownerId: Id): Reader => {
@@ -186,6 +200,17 @@ const createReader = (db: Db, ownerId: Id): Reader => {
         found.set(row.entity_id, entry);
       }
       return (id) => found.get(id) ?? { chapterIds: [], last: 0 };
+    },
+    places(entity, ids) {
+      const rows = all<{ entity_id: Id; last: number }>(
+        `SELECT d.entity_id, max(${POSITION}) AS last
+         FROM deps d JOIN chapters ch ON ch.id = d.chapter_id JOIN books b ON b.id = ch.book_id
+         WHERE d.entity = '${entity}' AND d.entity_id IN (SELECT value FROM json_each(:ids))
+         GROUP BY d.entity_id`,
+        ids,
+      );
+      const found = new Map(rows.map((row) => [row.entity_id, row]));
+      return (id) => found.get(id) ?? { last: 0 };
     },
   };
 };
@@ -253,9 +278,10 @@ interface RawRows {
     series_id: Id | null;
     book_id: Id | null;
     kind: Card['kind'];
-    user_name: string | null;
     user_aliases: string | null;
-    user_summary: string | null;
+    /** The name and the aliases of the reader without those that hold a hidden name of the book. */
+    shown_name: string | null;
+    shown_aliases: string;
     user_hero_image_id: Id | null;
     user_hero_removed: number;
     hero_image_id: Id | null;
@@ -509,9 +535,9 @@ const buildRecaps = (read: Reader, recaps: RawRows['recap'][]): EntityMap['recap
 
 const buildCards = (read: Reader, cards: RawRows['card'][]): Card[] => {
   const ids = cards.map((card) => card.id);
-  const childrenSql = (table: string, entity: DepEntity) =>
+  const childrenSql = (table: string, entity: DepEntity, visible = visibleSql(entity, 'x.id')) =>
     `SELECT x.* FROM ${table} x WHERE x.owner_id = :ownerId
-     AND x.card_id IN (SELECT value FROM json_each(:ids)) AND ${visibleSql(entity, 'x.id')} ORDER BY x.id`;
+     AND x.card_id IN (SELECT value FROM json_each(:ids)) AND ${visible} ORDER BY x.id`;
 
   const factRows = read.all<{
     id: Id;
@@ -528,10 +554,13 @@ const buildCards = (read: Reader, cards: RawRows['card'][]): Card[] => {
     role: 'name' | 'alias';
     created_at: string;
   }>(childrenSql('card_names', 'card_name'), ids);
-  const summaryRows = read.all<{ id: Id; card_id: Id; text: string; created_at: string }>(
-    childrenSql('card_summaries', 'card_summary'),
-    ids,
-  );
+  const summaryRows = read.all<{
+    id: Id;
+    card_id: Id;
+    text: string;
+    origin: 'ai' | 'user';
+    created_at: string;
+  }>(childrenSql('card_summaries', 'card_summary', visibleSummarySql('x')), ids);
   const imageRows = read.all<{ card_id: Id; image_id: Id; role: CardImage['role'] }>(
     `SELECT x.card_id, x.image_id, x.role FROM card_images x JOIN images i ON i.id = x.image_id
      WHERE x.card_id IN (SELECT value FROM json_each(:ids)) AND ${visibleImageSql('i')}
@@ -551,26 +580,50 @@ const buildCards = (read: Reader, cards: RawRows['card'][]): Card[] => {
   const idsOf = (rows: { id: Id }[]) => rows.map((row) => row.id);
   const factDeps = read.deps('card_fact', idsOf(factRows));
   const nameDeps = read.deps('card_name', idsOf(nameRows));
-  const summaryDeps = read.deps('card_summary', idsOf(summaryRows));
   // Rows arrive ordered by id, and sorting is stable, so the id decides between equal places.
-  const inOrder = <R extends { id: Id; card_id: Id }>(rows: R[], deps: (id: Id) => Dependencies) =>
+  const inOrder = <R extends { id: Id; card_id: Id }>(
+    rows: R[],
+    deps: (id: Id) => Pick<Dependencies, 'last'>,
+  ) =>
     groupBy(
       [...rows].sort((a, b) => deps(a.id).last - deps(b.id).last),
       (row) => row.card_id,
     );
   const facts = inOrder(factRows, factDeps);
   const names = inOrder(nameRows, nameDeps);
-  const summaries = inOrder(summaryRows, summaryDeps);
+  // Each summary rests on all chapters before it, so only the shown ones may read their dependencies.
+  const summaries = inOrder(summaryRows, read.places('card_summary', idsOf(summaryRows)));
+  const shownSummaries = new Map(
+    ids.map((id) => {
+      const book = summaries(id).findLast((row) => row.origin === 'ai');
+      return [id, { book, shown: summaries(id).findLast((row) => row.origin === 'user') ?? book }];
+    }),
+  );
+  const summaryDeps = read.deps(
+    'card_summary',
+    [...shownSummaries.values()].flatMap(({ shown }) => shown?.id ?? []),
+  );
   const images = groupBy(imageRows, (row) => row.card_id);
 
   return cards.map((card) => {
     const ownFacts = facts(card.id);
     const ownNames = names(card.id);
-    const summary = summaries(card.id).at(-1);
+    const { book: bookSummary, shown: summary } = shownSummaries.get(card.id) ?? {};
     const bookName = (ownNames.findLast((row) => row.role === 'name') ?? ownNames.at(-1))?.name;
-    const name = card.user_name ?? bookName ?? '';
-    const aliases = new Set(ownNames.map((row) => row.name));
-    aliases.delete(name);
+    const name = card.shown_name ?? bookName ?? '';
+    const bookAliases = new Set(ownNames.map((row) => row.name));
+    bookAliases.delete(name);
+    const aliases = card.user_aliases === null ? [...bookAliases] : parseJson<string[]>(card.shown_aliases);
+    /** Where the book first gives this name, or else each name that the text holds. */
+    const depsOfName = (text: string): Id[] => {
+      const same = ownNames.find((row) => row.name === text);
+      const held = same
+        ? [same]
+        : ownNames
+            .filter((row) => holdsName(text, row.name))
+            .flatMap((row) => ownNames.find((first) => holdsName(first.name, row.name)) ?? []);
+      return held.flatMap((row) => nameDeps(row.id).chapterIds);
+    };
     const hero = [card.user_hero_image_id, card.hero_image_id].find((id) => id !== null && heroes.has(id));
     return {
       id: card.id,
@@ -578,12 +631,17 @@ const buildCards = (read: Reader, cards: RawRows['card'][]): Card[] => {
       bookId: card.book_id,
       kind: card.kind,
       name,
-      aliases: card.user_aliases === null ? [...aliases] : parseJson<string[]>(card.user_aliases),
-      summary: card.user_summary ?? summary?.text ?? '',
+      aliases,
+      summary: summary?.text ?? '',
       edited: {
-        name: card.user_name !== null,
+        name: card.shown_name !== null,
         aliases: card.user_aliases !== null,
-        summary: card.user_summary !== null,
+        summary: summary?.origin === 'user',
+      },
+      textDeps: {
+        name: [...new Set(depsOfName(name))],
+        aliases: [...new Set(aliases.flatMap(depsOfName))],
+        summary: summary ? summaryDeps(summary.id).chapterIds : [],
       },
       heroImageId: card.user_hero_removed === 1 ? null : (hero ?? null),
       images: images(card.id).map((row) => ({ imageId: row.image_id, role: row.role })),
@@ -597,7 +655,7 @@ const buildCards = (read: Reader, cards: RawRows['card'][]): Card[] => {
       })),
       latestChapterId: ownFacts.at(-1)?.chapter_id ?? '',
       updatedAt: latest(
-        [...ownFacts, ...ownNames, ...(summary ? [summary] : [])].map((row) => row.created_at),
+        [...ownFacts, ...ownNames, ...(bookSummary ? [bookSummary] : [])].map((row) => row.created_at),
       ),
       seenAt: card.seen_at,
     };
@@ -752,7 +810,8 @@ const buildImages = (read: Reader, images: RawRows['image'][]): Image[] => {
       deps: deps(image.id).chapterIds,
       chapterId: image.chapter_id,
       description: blurOnly ? null : image.description,
-      artist: image.artist,
+      // It can be a piece of the title of the web page.
+      artist: blurOnly ? null : image.artist,
       sourceName: image.source_name,
       // Web addresses often contain the title of a picture.
       sourceUrl: blurOnly ? null : image.source_url,

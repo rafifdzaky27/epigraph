@@ -1,4 +1,4 @@
-import { type Card, type Id, normalizeText, type Relationship } from '@epigraph/shared';
+import { type AiSearch, type Card, type Id, normalizeText, type Relationship } from '@epigraph/shared';
 import type { Passage } from '../../db/visible';
 
 const MAX_CARDS = 8;
@@ -68,8 +68,13 @@ export interface SearchQuery {
   weight: number;
 }
 
-/** The question in its own words with all names of its cards, then one search per card. */
-export const searchQueries = (question: string, matched: Card[], previous: string | null): SearchQuery[] => {
+/** The question in its own words with all names of its cards, the words of the AI, then one search per card. */
+export const searchQueries = (
+  question: string,
+  matched: Card[],
+  previous: string | null,
+  terms: AiSearch | null = null,
+): SearchQuery[] => {
   const searched = matched.slice(0, CARDS_WITH_SEARCH);
   const queries: SearchQuery[] = [
     {
@@ -79,6 +84,7 @@ export const searchQueries = (question: string, matched: Card[], previous: strin
       ].join(' '),
       weight: 2,
     },
+    { text: contentWords(terms?.words.join(' ') ?? '').join(' '), weight: 2 },
     ...searched.map((card) => ({ text: namesOf(card).flatMap(contentWords).join(' '), weight: 1 })),
     { text: previous === null ? '' : contentWords(previous).join(' '), weight: 1 },
   ];

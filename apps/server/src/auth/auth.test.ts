@@ -77,6 +77,25 @@ describe('access token', () => {
     expect(plain.status).toBe(403);
   });
 
+  it('lets a known login in while the address of the keys does not answer', async () => {
+    const { app } = accessApp();
+    const working = globalThis.fetch;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const jwt = await token({}, { expires: '24h' });
+      expect(await session(app, jwt)).toBe(200);
+      vi.stubGlobal('fetch', async () => {
+        throw new TypeError('fetch failed');
+      });
+      vi.setSystemTime(Date.now() + 20 * 60 * 60 * 1000);
+      expect(await session(app, jwt)).toBe(200);
+      expect(await session(app, await token({}, { key: foreign }))).toBe(403);
+    } finally {
+      vi.useRealTimers();
+      vi.stubGlobal('fetch', working);
+    }
+  });
+
   it('gives an empty database to the first address only', async () => {
     const { app, db } = accessApp();
     db.exec('DELETE FROM settings; DELETE FROM users');
@@ -108,6 +127,21 @@ describe('changes', () => {
     expect(await post(app, { ...header, origin: 'http://127.0.0.1:5173' })).toBe(200);
     expect(await post(app, { ...header, origin: 'https://evil.example.test' })).toBe(403);
     expect(await post(app, { origin: 'http://127.0.0.1:5173' })).toBe(403);
+  });
+});
+
+describe('dev mode', () => {
+  it('answers only under a name of this machine, so that no other site can point its own name here', async () => {
+    const { app } = createTestServices();
+    const status = async (host: string, path = '/api/session') =>
+      (await app.request(`http://${host}${path}`)).status;
+    for (const host of ['127.0.0.1:8080', 'localhost:5173', '[::1]:8080', 'app.localhost']) {
+      expect(await status(host), host).toBe(200);
+    }
+    for (const host of ['evil.example.test:8080', '192.168.1.5:8080', 'localhost.example.test']) {
+      expect(await status(host), host).toBe(403);
+      expect(await status(host, '/img/x'), host).toBe(403);
+    }
   });
 });
 

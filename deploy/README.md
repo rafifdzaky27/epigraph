@@ -37,9 +37,15 @@ This creates the folders, the backup user (id 10001), empty settings files and t
 ssh -t SERVER 'sudo cat /etc/epigraph-backup/restic-password'
 ```
 
-**3. Set up Cloudflare.** Create the Access application for the hostname first, then a tunnel for Epigraph only, with that hostname routed to `http://app:8080`. The path `/kosync/*` is used by the reading app, which cannot sign in, so it needs a bypass policy. The server protects it with its own key.
+**3. Set up Cloudflare**, in this order:
 
-**4. Fill in the settings** on the server with an editor. A deploy never overwrites them.
+1. An Access application for the hostname, with an Allow policy for the email address of the reader. Its audience tag is `ACCESS_AUDIENCE`.
+2. A second Access application for the path `/kosync/*` of the same hostname, with a **Service Auth** policy for one service token. Its audience tag is `ACCESS_SYNC_AUDIENCE`. The reading app cannot show a login page, but it can send the two headers of the token, `CF-Access-Client-Id` and `CF-Access-Client-Secret`, next to its sync key.
+3. A tunnel for Epigraph only, with the hostname routed to `http://app:8080`.
+
+Only when a reading app cannot send headers: give the second application a Bypass policy and leave `ACCESS_SYNC_AUDIENCE` empty. A bypass sends no token, so the server would refuse every sync with that value set. Then the sync key alone protects this path, and the app says so in its log at the start.
+
+**4. Fill in the settings** on the server with an editor. A deploy never overwrites them. `PUBLIC_URL` is the `https://` address of the app. Without it nothing can be saved, so `activate.sh` and the app refuse to start.
 
 | File in `/opt/epigraph` | Values |
 | --- | --- |
@@ -98,7 +104,7 @@ sudo -u epigraph sh -c 'set -a; . /etc/epigraph-backup/env; restic -r "$RESTIC_O
 
 ### Restoring
 
-This replaces the live data. The old data is moved to `/srv/epigraph/data.before-<time>`; keep it until you have checked the result.
+This replaces the live data. The old data is moved to `/srv/epigraph/data.before-<time>`; keep it until you have checked the result. Every device loads its data again at the next sync, and what was changed after the backup is gone, except changes that a device has not sent yet.
 
 ```bash
 cd /opt/epigraph

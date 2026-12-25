@@ -142,13 +142,97 @@ const outline = (at: Point, name: string): Box => {
   return { x: at.x - w / 2 - 6, y: at.y - 20, w: w + 12, h: h + 40 };
 };
 
+interface Link {
+  from: Id;
+  to: Id;
+  label: string;
+}
+
+/** A shorter piece of a line looks like a mistake beside a name. */
+const isVisible = ([a, b]: Segment): boolean => Math.hypot(b.x - a.x, b.y - a.y) >= 10;
+
+/** From the middle outwards. */
+const LABEL_SHARES = [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75];
+
+/** The box is higher than its letters, to leave space for the line. Only the letters must not touch. */
+const letters = (box: Box): Box => ({ ...box, y: box.y + 5, h: box.h - 10 });
+
+/** Gives each link a free place for its word, in the given order, or none. */
+const placeLabels = <T extends Link>(
+  links: readonly T[],
+  at: (id: Id) => Point,
+  names: readonly Box[],
+): (T & { box: Box | undefined })[] => {
+  const taken = [...names];
+  return links.map((link) => {
+    const box = LABEL_SHARES.map((share) =>
+      labelBox(along(at(link.from), at(link.to), share), link.label),
+    ).find((option) => !taken.some((other) => overlaps(letters(option), other)));
+    if (box) taken.push(letters(box));
+    return { ...link, box };
+  });
+};
+
+/** Names are wide, so the map is stretched sideways. Smallest first. */
+const STRETCHES = [
+  [1.5, 0.85],
+  [1.3, 1],
+  [1.5, 1],
+  [1.7, 1],
+  [1.5, 1.15],
+  [1.7, 1.3],
+] as const;
+
+const extent = (boxes: readonly Box[]) => {
+  const PAD = 16;
+  const left = Math.min(...boxes.map(({ x }) => x)) - PAD;
+  const top = Math.min(...boxes.map(({ y }) => y)) - PAD;
+  return {
+    left,
+    top,
+    width: Math.ceil(Math.max(...boxes.map(({ x, w }) => x + w)) - left + PAD),
+    height: Math.ceil(Math.max(...boxes.map(({ y, h }) => y + h)) - top + PAD),
+  };
+};
+
+/** Moves names apart that touch. */
+const separate = (points: readonly Point[], names: readonly string[]): Point[] => {
+  const moved = points.map((point) => ({ ...point }));
+  const sizes = names.map((name) => outline({ x: 0, y: 0 }, name));
+  const boxOf = (at: Point, index: number): Box => {
+    const { x, y, w, h } = sizes[index] ?? { x: 0, y: 0, w: 0, h: 0 };
+    return { x: at.x + x, y: at.y + y, w, h };
+  };
+  for (let round = 0; round < 200; round += 1) {
+    let touched = false;
+    moved.forEach((a, i) => {
+      moved.forEach((b, j) => {
+        if (j <= i) return;
+        const first = boxOf(a, i);
+        const second = boxOf(b, j);
+        if (!overlaps(first, second)) return;
+        touched = true;
+        const x = Math.min(first.x + first.w, second.x + second.w) - Math.max(first.x, second.x) + 2;
+        const y = Math.min(first.y + first.h, second.y + second.h) - Math.max(first.y, second.y) + 2;
+        const sideways = x < y;
+        const shift = (sideways ? x : y) / 2;
+        const sign = (sideways ? a.x <= b.x : a.y <= b.y) ? 1 : -1;
+        a[sideways ? 'x' : 'y'] -= shift * sign;
+        b[sideways ? 'x' : 'y'] += shift * sign;
+      });
+    });
+    if (!touched) break;
+  }
+  return moved;
+};
+
 /**
  * Finds places for people so that related ones stand near each other. The same people always get the same
  * places: there is no chance in it, and who is open makes no difference.
  */
 export const placePeople = (
   people: readonly { id: Id; name: string }[],
-  links: readonly { from: Id; to: Id }[],
+  links: readonly Link[],
 ): Map<Id, Point> => {
   const sorted = [...people].sort((a, b) => a.id.localeCompare(b.id));
   const index = new Map(sorted.map(({ id }, at) => [id, at]));
@@ -158,8 +242,6 @@ export const placePeople = (
     return a === undefined || b === undefined || a === b ? [] : [[a, b] as const];
   });
   const IDEAL = 150;
-  // Names are wide, so the map is stretched sideways.
-  const STRETCH = 1.3;
   const points = sorted.map((_, at): Point => {
     // Golden angle: evenly spread without any two people in one line.
     const angle = at * 2.39996;
@@ -224,42 +306,39 @@ export const placePeople = (
       point.y += move.y * step;
     });
   }
-  // Any turn of the result is as good as another, so take the one that suits a wide window best.
-  const turned = Array.from({ length: 24 }, (_, step) => {
-    const angle = (step / 24) * Math.PI;
-    return points.map(({ x, y }) => ({
-      x: (x * Math.cos(angle) - y * Math.sin(angle)) * STRETCH,
-      y: x * Math.sin(angle) + y * Math.cos(angle),
-    }));
-  });
-  const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
-  const room = (list: Point[]) =>
-    Math.max((spread(list.map(({ x }) => x)) + 120) / 680, (spread(list.map(({ y }) => y)) + 70) / 520);
-  const best = turned.reduce((a, b) => (room(b) < room(a) - 0.001 ? b : a));
-  points.splice(0, points.length, ...best);
-
-  // Moves names apart that still touch.
-  for (let round = 0; round < 200; round += 1) {
-    let moved = false;
-    points.forEach((a, i) => {
-      points.forEach((b, j) => {
-        if (j <= i) return;
-        const first = outline(a, sorted[i]?.name ?? '');
-        const second = outline(b, sorted[j]?.name ?? '');
-        if (!overlaps(first, second)) return;
-        moved = true;
-        const x = Math.min(first.x + first.w, second.x + second.w) - Math.max(first.x, second.x) + 2;
-        const y = Math.min(first.y + first.h, second.y + second.h) - Math.max(first.y, second.y) + 2;
-        const sideways = x < y;
-        const shift = (sideways ? x : y) / 2;
-        const sign = (sideways ? a.x <= b.x : a.y <= b.y) ? 1 : -1;
-        a[sideways ? 'x' : 'y'] -= shift * sign;
-        b[sideways ? 'x' : 'y'] += shift * sign;
-      });
-    });
-    if (!moved) break;
-  }
-  return new Map(sorted.map(({ id }, at) => [id, points[at] ?? { x: 0, y: 0 }]));
+  // Any turn of the result is as good as another. The best one fits a wide window and has room for the word on
+  // every line. When no turn has, the map grows.
+  const cost = (list: readonly Point[]) => {
+    const at = (id: Id) => list[index.get(id) ?? -1] ?? { x: 0, y: 0 };
+    const { width, height } = extent(sorted.map(({ id, name }) => outline(at(id), name)));
+    const around = new Map(sorted.map(({ id, name }) => [id, pointBoxes(at(id), name, SUBJECT)]));
+    const unclear = placeLabels(links, at, [...around.values()].flat()).filter(
+      ({ from, to, box }) =>
+        !box ||
+        !connect(at(from), at(to), {
+          a: around.get(from) ?? [],
+          b: around.get(to) ?? [],
+          gaps: [box],
+        }).some(isVisible),
+    );
+    return Math.max(1, width / 760, height / 570) + unclear.length * 0.25;
+  };
+  const options = STRETCHES.flatMap(([across, down]) =>
+    Array.from({ length: 24 }, (_, step) => {
+      const angle = (step / 24) * Math.PI;
+      const turned = points.map(({ x, y }) => ({
+        x: (x * Math.cos(angle) - y * Math.sin(angle)) * across,
+        y: (x * Math.sin(angle) + y * Math.cos(angle)) * down,
+      }));
+      const list = separate(
+        turned,
+        sorted.map(({ name }) => name),
+      );
+      return { list, cost: cost(list) };
+    }),
+  );
+  const best = options.reduce((a, b) => (b.cost < a.cost - 0.001 ? b : a)).list;
+  return new Map(sorted.map(({ id }, at) => [id, best[at] ?? { x: 0, y: 0 }]));
 };
 
 /** Everyone around a person, with the relationships between the others in the background. */
@@ -267,18 +346,15 @@ export const layoutWhole = (
   subjectId: Id,
   people: readonly { id: Id; name: string }[],
   /** One entry for each pair. */
-  links: readonly { from: Id; to: Id; label: string }[],
+  links: readonly Link[],
 ): MapDrawing => {
   const places = placePeople(people, links);
-  const outlines = people.map(({ id, name }) => outline(places.get(id) ?? { x: 0, y: 0 }, name));
-  const PAD = 16;
-  const left = Math.min(...outlines.map(({ x }) => x)) - PAD;
-  const top = Math.min(...outlines.map(({ y }) => y)) - PAD;
-  const width = Math.ceil(Math.max(...outlines.map(({ x, w }) => x + w)) - left + PAD);
-  const height = Math.ceil(Math.max(...outlines.map(({ y, h }) => y + h)) - top + PAD);
+  const place = (id: Id) => places.get(id) ?? { x: 0, y: 0 };
+  const outlines = people.map(({ id, name }) => outline(place(id), name));
+  const { left, top, width, height } = extent(outlines);
 
   const nodes = people.map(({ id, name }): MapNode => {
-    const at = places.get(id) ?? { x: 0, y: 0 };
+    const at = place(id);
     return { id, name, at: { x: at.x - left, y: at.y - top }, look: id === subjectId ? SUBJECT : NAME };
   });
   const byId = new Map(nodes.map((node) => [node.id, node]));
@@ -288,19 +364,8 @@ export const layoutWhole = (
     const own = ({ from, to }: { from: Id; to: Id }) => Number(from === subjectId || to === subjectId);
     return own(b) - own(a);
   });
-  const labelled = sorted.map((link) => {
-    const a = byId.get(link.from)?.at ?? { x: 0, y: 0 };
-    const b = byId.get(link.to)?.at ?? { x: 0, y: 0 };
-    const boxes = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74].map((share) =>
-      labelBox(along(a, b, share), link.label),
-    );
-    // The box is higher than its letters, to leave space for the line. Only the letters must not touch.
-    const letters = (box: Box): Box => ({ ...box, y: box.y + 5, h: box.h - 10 });
-    // Without a free place the word is left out. It is in the list of either person.
-    const box = boxes.find((option) => !taken.some((other) => overlaps(letters(option), other)));
-    if (box) taken.push(letters(box));
-    return { ...link, box };
-  });
+  // Without a free place the word is left out. It is in the list of either person.
+  const labelled = placeLabels(sorted, (id) => byId.get(id)?.at ?? { x: 0, y: 0 }, taken);
   const lines = labelled.flatMap(({ from, to, label, box }): MapLine[] => {
     const a = byId.get(from);
     const b = byId.get(to);
@@ -319,7 +384,7 @@ export const layoutWhole = (
             ...labelled.flatMap((other) => other.box ?? []),
             ...others.flatMap((node) => pointBoxes(node.at, node.name, node.look)),
           ],
-        }),
+        }).filter(isVisible),
       },
     ];
   });

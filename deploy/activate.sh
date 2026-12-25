@@ -15,6 +15,8 @@ for name in access.env workers-ai.env tunnel.env searxng.env; do
 done
 if [ -z "${ALLOW_UNCONFIGURED:-}" ]; then
   grep -qx 'AUTH_MODE=access' access.env || { echo "access.env must contain AUTH_MODE=access" >&2; exit 1; }
+  grep -Eq "^PUBLIC_URL=[\"']?https://[^/]" access.env ||
+    { echo "access.env must contain PUBLIC_URL=https://<hostname of the app>" >&2; exit 1; }
   grep -q '^TUNNEL_TOKEN=.' tunnel.env || { echo "tunnel.env has no TUNNEL_TOKEN" >&2; exit 1; }
 fi
 touch .env

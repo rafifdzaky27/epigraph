@@ -45,17 +45,27 @@ export const registerServiceWorker = async (onChange: (update: AppUpdate) => voi
     isActivating = true;
     await updateServiceWorker();
   };
+  const onNeedReload = () => {
+    if (isReplaced) return;
+    isReplaced = true;
+    if (isActivating) apply();
+    applyIfUnseen();
+  };
+  // The plugin does not report a change to a page that was opened before there was any service worker. The
+  // first worker of such a page is not an update.
+  const workers = navigator.serviceWorker;
+  let hasWorker = Boolean(workers?.controller);
+  workers?.addEventListener('controllerchange', () => {
+    if (hasWorker) onNeedReload();
+    hasWorker = true;
+  });
   const updateServiceWorker = registerSW({
     onNeedRefresh() {
       isWaiting = true;
       applyIfUnseen();
     },
     // Without this the plugin starts every open window again, also one with unsaved text.
-    onNeedReload() {
-      isReplaced = true;
-      if (isActivating) apply();
-      applyIfUnseen();
-    },
+    onNeedReload,
     onRegisteredSW(_url, registration) {
       const check = () => {
         if (!document.hidden && navigator.onLine) registration?.update().catch(() => undefined);

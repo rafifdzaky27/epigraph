@@ -37,7 +37,7 @@ The server reads its settings from the environment. `apps/server/.env.example` l
 
 | Module | Folder | Slot | Exports | Uses |
 |---|---|---|---|---|
-| Database | `db` (`index`, `migrate`) | Foundation, done | `openDb`, `migrate`, `transact`, `currentRev`, `nextRev` | |
+| Database | `db` (`index`, `migrate`) | Foundation, done | `openDb`, `migrate`, `transact`, `currentRev`, `nextRev`, `holdsName` (also as the SQL function `holds_name`) | |
 | Visibility | `db/visible.ts` | S1 | `visibleSql`, `setDeps`, `changedRows`, `visibleIds`, `visibleRow`, `touchChapterDependents`, `readChapterTexts`, `searchPassages`, `promptContext`, `visibleFile` | `db` |
 | Sync | `sync` | S1 | `pullChanges`, `syncRoutes` | `changedRows`, `visibleIds`, `currentRev`, `serverStatus` |
 | Events | `events` | S1 | `createEventBus` (done), `eventRoutes` | `currentRev` |
@@ -57,11 +57,12 @@ The server reads its settings from the environment. `apps/server/.env.example` l
 
 ### Rules between server modules
 
-- **Ticks.** `read.*` operations and `confirmBook` write `reads`, call `touchChapterDependents`, and queue a `recap` job for each ticked chapter without a recap, with `dedupeKey` `recap:<chapter id>` and `ord` for the reading order. Unticking cancels waiting recaps with the same key.
-- **New or known.** `publishRecap` compares a new card (name, any name of the card, same kind) and a new mystery (question) with all rows of the owner in the same series, hidden ones too. A match gets the new content. The hidden row is never shown to the AI for this.
-- **Dependencies.** Names, facts, summaries, relationships, mysteries, clues and proposed answers each depend on the chapter they were made from. A summary also depends on every chapter whose facts were in its prompt. Recaps and answers depend on every chapter they quote.
+- **Ticks.** `read.*` operations and `confirmBook` write `reads`, call `touchChapterDependents`, and queue a `recap` job for each ticked chapter without a recap, with `dedupeKey` `recap:<chapter id>` and `ord` for the reading order. Unticking cancels waiting recaps with the same key. The time of each untick is kept in `last_changes`, and an older tick does nothing. Skipped chapters get a new rev, so that the device sees their true state.
+- **New or known.** `publishRecap` compares a new card (name, same kind) and a new mystery (question) with all rows of the owner in the same series, hidden ones too. A match gets the new content. A name or alias of a card counts when its chapters lie before the new one and are ticked. A hidden or later name counts only when it is the single main name of the card, never as an alias, because two names on one card can be the secret of that chapter. Names from the reader never count. The hidden row is never shown to the AI for this.
+- **Dependencies.** Names, facts, summaries, relationships, mysteries, clues and proposed answers each depend on the chapter they were made from. A summary also depends on every chapter whose facts were in its prompt. Recaps and answers depend on every chapter they quote. A text that uses a name also depends on the chapter that first prints it (`createNameSources`).
+- **Text of the reader.** A summary of the reader is a row in `card_summaries` with origin `user` and its own dependencies. `user_name` and `user_aliases` go through `holdsHiddenNameSql` before they are shown.
 - **Paused jobs.** `usage_limit` and `login_required` pause all AI jobs. `ServerStatus.ai` and `resumesAt` tell the device until when.
-- **Pictures.** A picture is `doubtful` when the check was not sure. Then the device gets `blurOnly: true`, only the file id of the blurred copy, and no description. `/img/<file id>` checks the same rule on each request.
+- **Pictures.** A picture is `doubtful` when the check was not sure. Then the device gets `blurOnly: true`, only the file id of the blurred copy, no description, artist or web address. `/img/<file id>` checks the same rule on each request. A job calls `requireTicked` directly before words of the book leave the server.
 
 ## Web, `apps/web/src`
 
@@ -72,6 +73,7 @@ The server reads its settings from the environment. `apps/server/.env.example` l
 | Sync and outbox | `data` (new files) | W1 | A second `DataHooks` on Dexie, put into `data/index.ts` | `request`, `applyOp`, `select*` |
 | Offline app | `pwa` | W1 | `registerServiceWorker`, `sw.ts` | |
 | Theme and components | `theme`, `ui` | W2 | `applyTheme`, tokens, the components named in `ui/index.ts` | `splitMarks`, `imageSource` |
+| Shell | `shell` | W2 | `AppShell`, `ScreenError`, `watchViewport` | `applyTheme` |
 | Diagrams | `diagrams` | W3 | `DiagramView` | |
 | Relationship map | `screens/relationship-map` | W3 | Screen | `useRelationships`, `useCard` |
 | Library, Add book, Settings | `screens/{library,add-book,settings}` | W4 | Screens | `useLibrary`, `useBookImport`, `useStatus`, `useJobs`, `useSettings`, `useCreateKosyncKey` |
@@ -84,6 +86,9 @@ The server reads its settings from the environment. `apps/server/.env.example` l
 
 - Read with hooks, change with `useOps().dispatch({ type, payload })`, create ids with `newId()`. Never call `fetch` or Dexie in a screen.
 - `undefined` means "a few milliseconds more", so show nothing. `null` means "not there for this reader".
+- `Page` holds the scrolling, the space for the status bar, the navigation and the keyboard. `watchViewport` gives the styles `data-keyboard`, `--keyboard` and `--view-top`. Put buttons that must stay above the keyboard into `dock`.
+- Use the text fields of `ui`. A plain `<input>` for text needs `ref={blurOnLeave}`. For a field on the next screen, call `openKeyboard` inside the tap.
+- Glass is for the navigation, the Menu button and its panel only.
 - Build links with `paths` from `routes.ts`. The image picker reads its target from `?card=`, or `?recap=` and `?block=`. Without them it chooses the hero picture of the book.
 - The recap and answer blocks are shown in the given order. `splitMarks` cuts a text at its marks. When `useCard` or `useMystery` has no row for a mark, show plain text.
 - Show pictures with `imageSource(image, variant)`. It falls back to the blurred copy by itself. `held.reveal` asks for the clear one.

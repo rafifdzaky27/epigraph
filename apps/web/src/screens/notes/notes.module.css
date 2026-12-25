@@ -39,3 +39,23 @@
 :global(body:has([data-note-editor]) [data-bottom-nav]) {
   display: none;
 }
+
+.kept {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.kept > p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.keptActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.refused {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}

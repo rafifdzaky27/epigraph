@@ -127,6 +127,7 @@ const Gallery = () => {
   const [filter, setFilter] = useState<Filter>('open');
   const [dialog, setDialog] = useState<Dialog>(null);
   const [text, setText] = useState('');
+  const [question, setQuestion] = useState('');
   const [on, setOn] = useState(true);
   const [open, setOpen] = useState(true);
   const [ticked, setTicked] = useState(true);
@@ -156,7 +157,14 @@ const Gallery = () => {
           </>
         }
         behind={wide && picture}
-        dock={<QuestionField placeholder="Ask about what you have read" onSubmit={nothing} />}
+        dock={
+          <QuestionField
+            placeholder="Ask about what you have read"
+            value={question}
+            onChange={setQuestion}
+            onSubmit={nothing}
+          />
+        }
       >
         {!wide && picture}
         <ScreenTitle detail="Every shared component">Components</ScreenTitle>

@@ -5,7 +5,7 @@ import {
   LAMP_MYSTERY,
   tinyNovelRows,
 } from '@epigraph/shared/fixtures/tiny-novel';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -74,6 +74,65 @@ describe('mysteries', () => {
     await click('Save theory');
     expect(lampRow()?.theory).toBe('Someone came back.');
     expect(screen.getByRole('button', { name: 'Edit theory' })).toHaveFocus();
+  });
+
+  describe('while the reader is writing', () => {
+    /** The last chapter before an answer is suggested. */
+    const before = allOrds(9).findLast((ord) => {
+      const rows = rowsFrom(tinyNovelRows({ read: allOrds(ord) }));
+      return rows.mystery.get(lamp)?.answers.length === 0;
+    }) as number;
+    const tickUpTo = (ord: number) =>
+      act(() => fixtureStore.reset(rowsFrom(tinyNovelRows({ read: allOrds(ord) }))));
+    const solveElsewhere = () =>
+      act(() =>
+        fixtureStore.dispatch({
+          type: 'mystery.set_status',
+          payload: { mysteryId: lamp, status: 'solved', answer: 'Found elsewhere' },
+        }),
+      );
+    beforeEach(() => {
+      localStorage.clear();
+      tickUpTo(before);
+    });
+
+    it('shows a suggested answer above an open clue, and takes the clues away after saving', async () => {
+      open(paths.mysteryDetail(book, lamp));
+      await userEvent.click(await screen.findByRole('button', { name: 'Add clue' }));
+      const box = screen.getByLabelText('What did you notice?');
+      tickUpTo(before + 1);
+      const answer = screen.getByRole('heading', { name: 'Suggested answer' });
+      expect(answer.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(box).toHaveFocus();
+      await userEvent.type(box, 'The oil was fresh.');
+      await click('Save clue');
+      expect(lampRow()?.clues.at(-1)?.text).toBe('The oil was fresh.');
+      expect(screen.queryByRole('heading', { name: 'Clues so far' })).not.toBeInTheDocument();
+    });
+
+    it('keeps the form for a solved mystery open when an answer is suggested', async () => {
+      open(paths.mysteryDetail(book, lamp));
+      await userEvent.click(await screen.findByRole('button', { name: 'Mark as solved' }));
+      const box = screen.getByLabelText('Answer (optional)');
+      await userEvent.type(box, 'It was the keeper');
+      tickUpTo(before + 1);
+      expect(box).toBeInTheDocument();
+      expect(box).toHaveValue('It was the keeper');
+      await click('Mark as solved');
+      expect(lampRow()).toMatchObject({ status: 'solved', readerAnswer: 'It was the keeper' });
+    });
+
+    it('keeps a theory open when the mystery is solved on another device', async () => {
+      open(paths.mysteryDetail(book, lamp));
+      await userEvent.click(await screen.findByRole('button', { name: 'Write a theory' }));
+      const box = screen.getByLabelText('Your theory');
+      await userEvent.type(box, 'Someone came back');
+      solveElsewhere();
+      expect(box).toBeInTheDocument();
+      await click('Save theory');
+      expect(lampRow()?.theory).toBe('Someone came back');
+      expect(screen.queryByRole('button', { name: /theory/ })).not.toBeInTheDocument();
+    });
   });
 
   it('deletes only after a confirmation', async () => {

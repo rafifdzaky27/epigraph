@@ -6,20 +6,26 @@ const FIELDS = 'textarea, input, [contenteditable]';
 const NOT_TEXT = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'file']);
 
 let holds = 0;
+let unsaved = 0;
 const typedIn = new Set<HTMLElement>();
 const listeners = new Set<() => void>();
 const changed = () => {
   for (const listener of listeners) listener();
 };
 
-/** Keeps updates away until the returned function is called. */
-export const holdUpdates = (): (() => void) => {
+/**
+ * Keeps updates away until the returned function is called. With `isUnsaved` the browser also asks before the
+ * reader closes the page.
+ */
+export const holdUpdates = (isUnsaved = false): (() => void) => {
   let isHeld = true;
   holds += 1;
+  if (isUnsaved) unsaved += 1;
   return () => {
     if (!isHeld) return;
     isHeld = false;
     holds -= 1;
+    if (isUnsaved) unsaved -= 1;
     changed();
   };
 };
@@ -63,9 +69,9 @@ export const watchBusy = (listener: () => void): void => {
     for (const type of ['focusin', 'focusout', 'click']) {
       document.addEventListener(type, () => setTimeout(changed), true);
     }
-    // Asks before the page closes with unsaved text. Browsers on phones ignore it.
+    // Asks before the page closes with text that is stored nowhere. Browsers on phones ignore it.
     window.addEventListener('beforeunload', (event) => {
-      if (hasTypedText()) event.preventDefault();
+      if (unsaved > 0 || hasTypedText()) event.preventDefault();
     });
   }
   listeners.add(listener);

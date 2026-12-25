@@ -36,6 +36,7 @@ const setUp = () => {
     link,
     start: vi.fn(() => link.set({ ...link.get() })),
     sync: vi.fn(async () => undefined),
+    isBehind: vi.fn(() => false),
     wake: vi.fn(async () => undefined),
     hear: vi.fn(async () => undefined),
     refreshStatus: vi.fn(async () => undefined),
@@ -107,6 +108,36 @@ it('syncs every 30 seconds and on focus only while the stream is closed', () => 
   vi.advanceTimersByTime(SYNC_POLL_MS * 2);
   window.dispatchEvent(new Event('focus'));
   expect(device.sync).toHaveBeenCalledTimes(2);
+});
+
+it('repeats a sync that failed although the stream is open', () => {
+  const { device } = setUp();
+  stream().open();
+  device.isBehind.mockReturnValue(true);
+  vi.advanceTimersByTime(SYNC_POLL_MS);
+  expect(device.sync).toHaveBeenCalledTimes(1);
+  window.dispatchEvent(new Event('focus'));
+  expect(device.sync).toHaveBeenCalledTimes(2);
+  device.isBehind.mockReturnValue(false);
+  vi.advanceTimersByTime(SYNC_POLL_MS);
+  expect(device.sync).toHaveBeenCalledTimes(2);
+});
+
+it('opens a stream again that has been silent for too long', () => {
+  setUp();
+  stream().open();
+  vi.advanceTimersByTime(SYNC_POLL_MS * 4);
+  stream().say({ type: 'status' });
+  vi.advanceTimersByTime(SYNC_POLL_MS * 4);
+  expect(FakeStream.all).toHaveLength(1);
+  vi.advanceTimersByTime(SYNC_POLL_MS);
+  expect(FakeStream.all).toHaveLength(2);
+  expect(FakeStream.all[0]?.readyState).toBe(2);
+  // Somebody who comes back to the window does not wait that long.
+  stream().open();
+  vi.advanceTimersByTime(SYNC_POLL_MS + 1000);
+  window.dispatchEvent(new Event('focus'));
+  expect(FakeStream.all).toHaveLength(3);
 });
 
 it('does nothing while hidden and checks the login when it is looked at again', async () => {

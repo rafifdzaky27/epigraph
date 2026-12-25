@@ -60,9 +60,10 @@ export const withOnly = <T>(db: Db, ownerId: Id, chapterIds: Id[], work: () => T
  */
 export const contextAsOf = (db: Db, scope: ReadScope): PromptContext =>
   withOnly(db, scope.ownerId, [...scope.chapters.values()], () => {
-    db.prepare(
-      'UPDATE cards SET user_name = NULL, user_aliases = NULL, user_summary = NULL WHERE owner_id = ?',
-    ).run(scope.ownerId);
+    db.prepare('UPDATE cards SET user_name = NULL, user_aliases = NULL WHERE owner_id = ?').run(
+      scope.ownerId,
+    );
+    db.prepare("DELETE FROM card_summaries WHERE owner_id = ? AND origin = 'user'").run(scope.ownerId);
     return promptContext(db, scope.ownerId, scope.bookId);
   });
 

@@ -1,11 +1,13 @@
 import type { Chapter } from '@epigraph/shared';
 import { allOrds, fixtureIds, tinyNovelRows } from '@epigraph/shared/fixtures/tiny-novel';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { useRefusedTexts } from '../../data';
 import { fixtureStore, rowsFrom } from '../../data/fixture';
 import { paths, patterns } from '../../routes';
+import { Ask } from '../ask/Ask';
 import { BookHome } from './BookHome';
 import { chapterInSentence, positionLabel } from './position';
 
@@ -19,11 +21,15 @@ const open = () => {
     ],
     { initialEntries: [paths.bookHome(fixtureIds.book)] },
   );
-  render(<RouterProvider router={router} />);
-  return router;
+  return render(<RouterProvider router={router} />);
 };
 
 const chapterAt = (ord: number) => fixtureStore.rows().chapter.get(fixtureIds.chapter(ord)) as Chapter;
+
+vi.mock('../../data', async (original) => {
+  const data = await original<typeof import('../../data')>();
+  return { ...data, useRefusedTexts: vi.fn(data.useRefusedTexts) };
+});
 
 beforeEach(() => fixtureStore.reset(rowsAt(9)));
 
@@ -89,14 +95,51 @@ it('says that a chapter is being summarised and links to the last finished recap
   );
 });
 
-it('sends a question and opens Ask', async () => {
-  const router = open();
-  await userEvent.type(screen.getByRole('textbox'), 'Who lights the lamp?{Enter}');
-  expect(await screen.findByText('Other screen')).toBeInTheDocument();
-  expect(router.state.location.pathname).toBe(paths.ask(fixtureIds.book));
-  expect([...fixtureStore.rows().question.values()].map(({ text }) => text)).toContain(
-    'Who lights the lamp?',
+it('opens Ask with the field focused, and keeps what is typed while Ask loads', async () => {
+  localStorage.clear();
+  const router = createMemoryRouter(
+    [
+      { path: patterns.bookHome, element: <BookHome /> },
+      {
+        path: patterns.ask,
+        lazy: async () => {
+          await new Promise((done) => setTimeout(done, 60));
+          return { Component: Ask };
+        },
+      },
+    ],
+    { initialEntries: [paths.bookHome(fixtureIds.book)] },
   );
+  render(<RouterProvider router={router} />);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  // Safari opens the keyboard only for a focus that happens inside the tap itself.
+  fireEvent.click(screen.getByRole('link', { name: 'Ask about anything up to Chapter 8' }));
+  expect(document.activeElement).toBeInstanceOf(HTMLInputElement);
+  await userEvent.keyboard('Who');
+  const field = await screen.findByRole('textbox', { name: /^Ask about anything/ });
+  expect(field).toHaveFocus();
+  await userEvent.keyboard(' lit it?');
+  expect(field).toHaveValue('Who lit it?');
+  expect(document.querySelectorAll('input')).toHaveLength(1);
+});
+
+it('makes the letters of a title smaller by the lines it needs, not by its length', () => {
+  let lines = { base: 1, long: 1 };
+  vi.spyOn(window, 'getComputedStyle').mockReturnValue({ lineHeight: '40px' } as CSSStyleDeclaration);
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return 40 * (this.dataset.size ? lines.long : lines.base);
+  });
+  const size = () => {
+    window.dispatchEvent(new Event('resize'));
+    return document.querySelector<HTMLElement>('h1')?.dataset.size;
+  };
+  open();
+  expect(size()).toBeUndefined();
+  lines = { base: 2, long: 2 };
+  expect(size()).toBe('long');
+  lines = { base: 3, long: 3 };
+  expect(size()).toBe('longest');
+  vi.restoreAllMocks();
 });
 
 it('changes the picture at once and never links to the page of a hidden one', async () => {
@@ -120,4 +163,18 @@ it('names positions without a total where the book has none', () => {
   if (!first) throw new Error('The fixture has no chapters');
   expect(positionLabel(chapters)).toBe('Prologue');
   expect(chapterInSentence(first)).toBe('the Prologue');
+});
+
+it('says when something the reader wrote was not saved, and is silent otherwise', () => {
+  const { unmount } = open();
+  expect(screen.queryByText(/could not be saved/)).toBeNull();
+  unmount();
+  vi.mocked(useRefusedTexts).mockReturnValue({
+    texts: [{ id: 'refused', kind: 'note', text: 'My note', writtenAt: '2026-01-05T09:00:00.000Z' }],
+    forget: async () => undefined,
+  } as ReturnType<typeof useRefusedTexts>);
+  open();
+  expect(screen.getByText(/could not be saved/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', paths.settings());
+  vi.mocked(useRefusedTexts).mockReset();
 });

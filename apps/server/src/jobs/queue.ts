@@ -17,6 +17,7 @@ import {
 } from '@epigraph/shared';
 import type { AiEngine } from '../ai/index';
 import { transact } from '../db/index';
+import { describeError } from '../describe-error';
 import type { Services } from '../services';
 import { BACKGROUND_KINDS, EngineState, isPauseReason } from './engine-state';
 import { showOnTarget } from './targets';
@@ -71,13 +72,6 @@ const retryDelay = (job: JobRow, error: unknown): number | null => {
   if (!later || job.kind === 'question') return null;
   // Spread a little, so that jobs which failed together do not return together.
   return (BACKOFF_MS[job.attempts - 1] ?? 0) * (1 + Math.random() * 0.2);
-};
-
-/** Names the error and the place in the code. Its message may hold story text, so that stays out. */
-const describe = (error: unknown): string => {
-  if (!(error instanceof Error)) return 'unknown error';
-  const place = error.stack?.split('\n').find((line) => line.trimStart().startsWith('at '));
-  return `${error.name} ${place?.trim() ?? ''}`.trim();
 };
 
 export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
@@ -241,7 +235,7 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
     }
     slots[index] = null;
     if (!db.open) return;
-    const detail = error === undefined ? null : (notes.failure ?? describe(error));
+    const detail = error === undefined ? null : (notes.failure ?? describeError(error));
     if (detail && !signal.aborted) {
       const code = error instanceof JobError || error instanceof ApiError ? error.code : 'internal';
       console.error(`Job ${job.id} (${job.kind}, try ${job.attempts}): ${code}. ${detail}`);
@@ -261,7 +255,7 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
     const running: Running = { row, controller, settled: Promise.resolve() };
     slots[index] = running;
     running.settled = execute(index, row, handler, controller.signal).catch((error) => {
-      console.error(`Job ${row.id} could not be closed: ${describe(error)}`);
+      console.error(`Job ${row.id} could not be closed: ${describeError(error)}`);
     });
     events.publish(row.owner_id, { type: 'status' });
   };
@@ -310,7 +304,7 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
         look();
       } catch (error) {
         // For example a full disk. Reading still works, so the server stays up and looks again later.
-        console.error(`The job queue could not continue: ${describe(error)}`);
+        console.error(`The job queue could not continue: ${describeError(error)}`);
       }
     });
   };

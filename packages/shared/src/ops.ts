@@ -17,7 +17,12 @@ export const OP_SCHEMAS = {
   'read.tick_up_to': z.object({ bookId: Id, chapterId: Id }),
 
   /** Null goes back to the text from the book. The same holds for the name and the aliases. */
-  'card.edit_summary': z.object({ cardId: Id, summary: z.string().trim().min(1).max(4000).nullable() }),
+  'card.edit_summary': z.object({
+    cardId: Id,
+    summary: z.string().trim().min(1).max(4000).nullable(),
+    /** `textDeps.summary` of the card when the reader began to edit. The new text is hidden with them. */
+    chapterIds: z.array(Id).optional(),
+  }),
   'card.edit_name': z.object({ cardId: Id, name: z.string().trim().min(1).max(200).nullable() }),
   'card.edit_aliases': z.object({
     cardId: Id,
@@ -35,7 +40,16 @@ export const OP_SCHEMAS = {
     targetId: Id,
     text: z.string().trim().min(1).max(20_000),
   }),
-  'note.edit': z.object({ noteId: Id, text: z.string().trim().min(1).max(20_000) }),
+  /**
+   * `was` is the text that the editor started from. When another device has stored a different one meanwhile,
+   * the newer of the two stays and the other becomes a note of its own. The same holds for a theory, whose
+   * other text becomes a note on the mystery.
+   */
+  'note.edit': z.object({
+    noteId: Id,
+    text: z.string().trim().min(1).max(20_000),
+    was: z.string().max(20_000).optional(),
+  }),
   'note.delete': z.object({ noteId: Id }),
 
   'mystery.add': z.object({
@@ -51,6 +65,7 @@ export const OP_SCHEMAS = {
   'mystery.write_theory': z.object({
     mysteryId: Id,
     theory: z.string().trim().min(1).max(20_000).nullable(),
+    was: z.string().max(20_000).nullable().optional(),
   }),
   /** `answer` is the reader's own text and is kept only for `solved`. */
   'mystery.set_status': z.object({
@@ -124,7 +139,8 @@ export const OpResult = z.object({
   opId: z.string(),
   /**
    * `applied` also covers operations that were applied by an earlier request. After `rejected` the
-   * device drops the operation and syncs from 0 to undo its local change.
+   * device drops the operation and syncs from 0 to undo its local change. The error is `internal` when the
+   * server failed on this one operation, which it would do again.
    */
   status: z.enum(['applied', 'rejected']),
   error: ErrorCode.nullable(),

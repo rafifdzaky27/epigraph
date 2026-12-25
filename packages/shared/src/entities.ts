@@ -161,6 +161,13 @@ export const Card = z.object({
   summary: z.string(),
   /** Which of the three fields above hold the reader's own text. */
   edited: z.object({ name: z.boolean(), aliases: z.boolean(), summary: z.boolean() }),
+  /**
+   * The chapters behind the same three fields, used like `deps`. They can be chapters that no fact of the
+   * card comes from. Text of the reader needs the chapters of the book text that it holds or was made from.
+   */
+  textDeps: z
+    .object({ name: z.array(Id), aliases: z.array(Id), summary: z.array(Id) })
+    .default(() => ({ name: [], aliases: [], summary: [] })),
   heroImageId: Id.nullable(),
   images: z.array(CardImage),
   /** In reading order. Never empty. */
@@ -287,7 +294,7 @@ export const Image = z.object({
   deps: z.array(Id),
   /** For pictures from the book: the chapter that unlocks them. */
   chapterId: Id.nullable(),
-  /** What it shows. Null while `blurOnly` is true. */
+  /** What it shows. This, the artist and the web address are null while `blurOnly` is true. */
   description: z.string().nullable(),
   artist: z.string().nullable(),
   sourceName: z.string().nullable(),

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactElement } from 'react';
+import { type ReactElement, useState } from 'react';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import {
@@ -77,9 +77,14 @@ it('takes Escape and a tap beside the question as the safe answer', async () => 
   expect(onReveal).not.toHaveBeenCalled();
 });
 
+const OwnQuestion = ({ onSubmit }: { onSubmit(text: string): unknown }) => {
+  const [value, setValue] = useState('');
+  return <QuestionField placeholder="Ask" value={value} onChange={setValue} onSubmit={onSubmit} />;
+};
+
 it('keeps the question when sending fails and clears it when it worked', async () => {
   const onSubmit = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined);
-  show(<QuestionField placeholder="Ask" onSubmit={onSubmit} />);
+  show(<OwnQuestion onSubmit={onSubmit} />);
   const field = screen.getByRole('textbox', { name: 'Ask' });
   await userEvent.type(field, ' Who lit the lamp? {Enter}');
   expect(onSubmit).toHaveBeenCalledWith('Who lit the lamp?');
@@ -100,6 +105,19 @@ it('shows the one reason that matters most, and the reset time of the limit', ()
     'Claude limit reached. New work continues at Mon 18:40.',
   );
   expect(formatMoment(resetsAt, new Date(2026, 0, 5, 9))).toBe('18:40');
+});
+
+it('says first that nothing can be saved, whatever else is wrong', () => {
+  const connection = { state: 'offline', storage: 'memory', retry: nothing, signIn: nothing } as const;
+  const { rerender } = show(<StatusBanner connection={connection} />);
+  const banner = screen.getByRole('status');
+  expect(banner).toHaveTextContent('No internet, and this browser cannot save anything right now.');
+  expect(banner).not.toHaveTextContent('stays readable');
+  rerender(<StatusBanner connection={{ ...connection, state: 'login' }} />);
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Your session has ended, and this browser cannot save',
+  );
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
 });
 
 it('moves between tabs with the arrow keys', async () => {

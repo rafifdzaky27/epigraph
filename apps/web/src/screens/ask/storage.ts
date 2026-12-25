@@ -1,5 +1,6 @@
-import type { Id } from '@epigraph/shared';
-import { useSyncExternalStore } from 'react';
+import type { Chapter, Id } from '@epigraph/shared';
+import { useMemo, useSyncExternalStore } from 'react';
+import { type Draft, readItem, useDraft, writeItem } from '../../ui';
 
 /** A question that was sent from here and that the server has not confirmed yet. */
 export interface Unsent {
@@ -8,41 +9,44 @@ export interface Unsent {
   /** Questions that existed when it was sent, to recognise it once it arrives. */
   knownIds: Id[];
   sending: boolean;
+  /** Chapters that a suggested question was made from. Missing for the reader's own words. */
+  deps?: Id[];
 }
 
-const draftKey = (bookId: Id) => `epigraph.ask.draft.${bookId}`;
-const unsentKey = (bookId: Id) => `epigraph.ask.unsent.${bookId}`;
+/** The question that waits in the field. The first screen of the book opens it. */
+export const useQuestionDraft = (bookId: Id, chapters: readonly Chapter[]): Draft<string> => {
+  const ticked = useMemo(() => new Set(chapters.filter(({ read }) => read).map(({ id }) => id)), [chapters]);
+  return useDraft<string>(`ask.${bookId}`, ticked);
+};
 
-// Holds what the browser refuses to store, for as long as the page is open.
-const memory = new Map<string, string>();
+/** One reader and one book. */
+export const placeOf = (userId: Id, bookId: Id): string => `${userId}.${bookId}`;
 
-const readItem = (key: string): string | null => {
+const suggestedKey = (place: string) => `epigraph.ask.suggested.${place}`;
+
+/**
+ * The chapters behind the suggested questions that were asked on this device, by question. A suggestion is
+ * text from the book, so it is not shown while one of them is not ticked. The server keeps no such list.
+ */
+export const suggestedDeps = (place: string): Record<Id, Id[]> => {
   try {
-    return memory.get(key) ?? localStorage.getItem(key);
+    return JSON.parse(readItem(suggestedKey(place)) ?? '{}') as Record<Id, Id[]>;
   } catch {
-    return memory.get(key) ?? null;
+    return {};
   }
 };
 
-const writeItem = (key: string, value: string | null) => {
-  memory.delete(key);
-  try {
-    if (value) localStorage.setItem(key, value);
-    else localStorage.removeItem(key);
-  } catch {
-    if (value) memory.set(key, value);
-  }
-};
+export const rememberSuggested = (place: string, questionId: Id, deps: Id[]): void =>
+  writeItem(suggestedKey(place), JSON.stringify({ ...suggestedDeps(place), [questionId]: deps }));
 
-export const loadDraft = (bookId: Id): string => readItem(draftKey(bookId)) ?? '';
-export const saveDraft = (bookId: Id, text: string): void => writeItem(draftKey(bookId), text || null);
+const unsentKey = (place: string) => `epigraph.ask.unsent.${place}`;
 
-const cache = new Map<Id, Unsent[]>();
+const cache = new Map<string, Unsent[]>();
 const listeners = new Set<() => void>();
 
-const load = (bookId: Id): Unsent[] => {
+const load = (place: string): Unsent[] => {
   try {
-    const stored = JSON.parse(readItem(unsentKey(bookId)) ?? '[]') as Unsent[];
+    const stored = JSON.parse(readItem(unsentKey(place)) ?? '[]') as Unsent[];
     // Nothing is still on its way after the page was loaded again.
     return stored.map((entry) => ({ ...entry, sending: false }));
   } catch {
@@ -50,31 +54,31 @@ const load = (bookId: Id): Unsent[] => {
   }
 };
 
-export const unsentOf = (bookId: Id): Unsent[] => {
-  let list = cache.get(bookId);
+export const unsentOf = (place: string): Unsent[] => {
+  let list = cache.get(place);
   if (!list) {
-    list = load(bookId);
-    cache.set(bookId, list);
+    list = load(place);
+    cache.set(place, list);
   }
   return list;
 };
 
-const setUnsent = (bookId: Id, list: Unsent[]) => {
-  cache.set(bookId, list);
-  writeItem(unsentKey(bookId), list.length > 0 ? JSON.stringify(list) : null);
+const setUnsent = (place: string, list: Unsent[]) => {
+  cache.set(place, list);
+  writeItem(unsentKey(place), list.length > 0 ? JSON.stringify(list) : null);
   for (const listener of listeners) listener();
 };
 
-export const putUnsent = (bookId: Id, entry: Unsent): void => {
-  const list = unsentOf(bookId);
+export const putUnsent = (place: string, entry: Unsent): void => {
+  const list = unsentOf(place);
   const known = list.some((item) => item.key === entry.key);
-  setUnsent(bookId, known ? list.map((item) => (item.key === entry.key ? entry : item)) : [...list, entry]);
+  setUnsent(place, known ? list.map((item) => (item.key === entry.key ? entry : item)) : [...list, entry]);
 };
 
-export const dropUnsent = (bookId: Id, key: string): void =>
+export const dropUnsent = (place: string, key: string): void =>
   setUnsent(
-    bookId,
-    unsentOf(bookId).filter((item) => item.key !== key),
+    place,
+    unsentOf(place).filter((item) => item.key !== key),
   );
 
 const subscribe = (listener: () => void) => {
@@ -82,4 +86,4 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
-export const useUnsent = (bookId: Id): Unsent[] => useSyncExternalStore(subscribe, () => unsentOf(bookId));
+export const useUnsent = (place: string): Unsent[] => useSyncExternalStore(subscribe, () => unsentOf(place));

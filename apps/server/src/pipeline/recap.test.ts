@@ -4,6 +4,7 @@ import {
   type Block,
   type Id,
   type Mystery,
+  newId,
   type RichText,
   type SyncRow,
   type SyncRowOf,
@@ -235,6 +236,56 @@ describe('a whole novel', () => {
     }
     untick(db, 10);
     expectRows(rowsOf(db, ownerId), tinyNovelRows({ read: allOrds(4) }));
+  });
+
+  it.each(['alias', 'name'] as const)(
+    'does not join two people of a skipped chapter whose link is hidden, when it was told as the %s',
+    async (role) => {
+      const link = base(10);
+      // Chapter 9 says that Isolde is the keeper, this time on her card and not with a second one.
+      const cards = link.cards
+        .filter((card) => card.name !== 'The keeper')
+        .map((card) => {
+          if (card.name !== 'Isolde Venn') return card;
+          if (role === 'name') return { ...card, ref: 'Isolde Venn', name: 'The keeper' };
+          const quote = 'The keeper put down the scissors';
+          return { ...card, aliases: [{ name: 'The keeper', chapter: 'ch-10', quote }] };
+        });
+      const { services, db, ownerId } = setup([], {
+        answer: ({ task, subject }) =>
+          task === 'recap' && subject.endsWith('10') ? { ...link, cards, relationships: [] } : undefined,
+      });
+      const read = async (ord: number) => {
+        tick(db, ownerId, [ord]);
+        await recap(services, ownerId, ord);
+      };
+      for (const ord of [0, 1, 2, 3, 4, 5, 6, 7, 9, 10]) await read(ord);
+      const named = (name: string) =>
+        dataOf(rowsOf(db, ownerId), 'card').filter((card) => [card.name, ...card.aliases].includes(name));
+      const [isolde] = named('Isolde Venn');
+      expect(named('The keeper').map((card) => card.id)).toEqual([isolde?.id]);
+
+      untick(db, 10);
+      expect(named('The keeper')).toEqual([]);
+      await read(8);
+      const [keeper] = named('The keeper');
+      expect(keeper).toBeDefined();
+      expect(keeper?.id).not.toBe(isolde?.id);
+      expect(named('Isolde Venn')).toHaveLength(1);
+      expect([keeper?.name, ...(keeper?.aliases ?? [])]).not.toContain('Isolde Venn');
+    },
+  );
+
+  it('finds the hidden card of a skipped chapter again by its only name', async () => {
+    const namesIn = (ord: number) => base(ord).cards.map((card) => card.name);
+    const [early, late] = [1, 10];
+    const shared = namesIn(early).filter((name) => namesIn(late).includes(name));
+    expect(shared).not.toEqual([]);
+    const { services, db, ownerId } = setup([early, late]);
+    await recap(services, ownerId, late);
+    untick(db, late);
+    await recap(services, ownerId, early);
+    expect(countOf(db, 'cards')).toBe(new Set([...namesIn(early), ...namesIn(late)]).size);
   });
 });
 
@@ -548,7 +599,11 @@ describe('what the reader wrote', () => {
     const { services, db, ownerId } = setup([0, 1]);
     await recap(services, ownerId, 0);
     const odile = dataOf(rowsOf(db, ownerId), 'card').find((card) => card.name === 'Odile Venn');
-    db.prepare("UPDATE cards SET user_summary = 'My words', user_name = 'Gran' WHERE id = ?").run(odile?.id);
+    db.prepare("UPDATE cards SET user_name = 'Gran' WHERE id = ?").run(odile?.id);
+    db.prepare(
+      `INSERT INTO card_summaries (id, owner_id, card_id, text, origin, created_at)
+       VALUES (?, ?, ?, 'My words', 'user', ?)`,
+    ).run(newId(), ownerId, odile?.id, AT);
     db.prepare("UPDATE mysteries SET user_theory = 'My theory', user_status = 'open'").run();
     await recap(services, ownerId, 1);
 
@@ -828,9 +883,13 @@ describe('what the prompts say', () => {
     const { services, db, ownerId } = setup([0, 1]);
     await recap(services, ownerId, 0);
     const odile = dataOf(rowsOf(db, ownerId), 'card').find((card) => card.name === 'Odile Venn');
+    db.prepare(`UPDATE cards SET user_name = 'Gran', user_aliases = '["Granny"]' WHERE id = ?`).run(
+      odile?.id,
+    );
     db.prepare(
-      `UPDATE cards SET user_name = 'Gran', user_aliases = '["Granny"]', user_summary = 'Mine' WHERE id = ?`,
-    ).run(odile?.id);
+      `INSERT INTO card_summaries (id, owner_id, card_id, text, origin, created_at)
+       VALUES (?, ?, ?, 'Mine', 'user', ?)`,
+    ).run(newId(), ownerId, odile?.id, AT);
     await recap(services, ownerId, 1);
     const prompt = services.engine.calls.at(-2)?.prompt;
     expect(prompt).toContain('name="Odile Venn"');

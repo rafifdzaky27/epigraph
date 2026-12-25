@@ -119,6 +119,7 @@ const connection = {
   signIn: () => undefined,
 } as const;
 
+const refusedTexts: ReturnType<DataHooks['useRefusedTexts']> = { texts: [], forget: async () => undefined };
 const cancel = async (id: Id) => fixtureStore.cancelQuestion(id);
 const retry = async (id: Id) => fixtureStore.retryQuestion(id);
 
@@ -157,6 +158,7 @@ export const fixtureHooks: DataHooks = {
   useSettings: () => useRows((rows) => [...rows.settings.values()][0], []),
   useStatus: () => status,
   useJobs: () => ({ jobs: status.jobs, retry: async () => undefined }),
+  useRefusedTexts: () => refusedTexts,
   useOps: () => ({ dispatch: fixtureStore.dispatch, pending: 0 }),
   useConnection: () => connection,
   usePicturePicker,

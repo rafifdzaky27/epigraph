@@ -17,14 +17,18 @@ import {
   TextLink,
   useIsWide,
 } from '../../ui';
-import { NoteEditor, type NoteLink, parseLink } from './NoteEditor';
+import { type NoteLink, useNoteDraft } from './draft';
+import { NoteEditor, parseLink } from './NoteEditor';
 import styles from './notes.module.css';
+import { RefusedTexts } from './RefusedTexts';
 
 const rowLink = ({ note, target }: NoteView) =>
   target
     ? // A note about the book shows the same open book as one about a chapter.
       { ...target, kind: note.targetType === 'book' ? ('chapter' as const) : note.targetType }
     : undefined;
+
+const linkOf = ({ note }: NoteView): NoteLink => ({ type: note.targetType, id: note.targetId });
 
 const NoMatch = ({ search, onClear }: { search: string; onClear(): void }) => (
   <EmptyState
@@ -57,6 +61,9 @@ export const Notes = () => {
 
   const noteId = params.get('note');
   const target = parseLink(params.get('target'));
+  const aboutBook: NoteLink = { type: 'book', id: bookId };
+  const draft = useNoteDraft(noteId, target ?? aboutBook);
+  const isWaiting = useNoteDraft(null, aboutBook).value !== null;
   const writing = !noteId && (target !== null || params.has('new'));
   const editing = noteId !== null || writing;
   // Whoever came from another screen goes back there when done.
@@ -76,6 +83,7 @@ export const Notes = () => {
 
   const list = paths.notes(bookId);
   const addAddress = `${list}?new=1`;
+  const addLabel = isWaiting ? 'Continue note' : 'Add note';
   const first = notes.find((row) => row.note.id !== change?.gone);
   if (wide && !editing && first) return <Navigate replace to={`${list}?note=${first.note.id}`} />;
 
@@ -83,19 +91,23 @@ export const Notes = () => {
   const leave = () => (key === 'default' ? navigate(list, { replace: true }) : navigate(-1));
   const save = (text: string, link: NoteLink) => {
     const id: Id = view?.note.id ?? newId();
-    if (view) dispatch({ type: 'note.edit', payload: { noteId: id, text } });
-    else {
+    if (view) {
+      const was = draft.value?.was ?? view.note.text;
+      dispatch({ type: 'note.edit', payload: { noteId: id, text, was } });
+    } else {
       dispatch({
         type: 'note.add',
         payload: { noteId: id, bookId, targetType: link.type, targetId: link.id, text },
       });
     }
+    draft.clear();
     // Beside the list the saved note stays open.
     if (wide && !cameToEdit.current) navigate(`${list}?note=${id}`, { replace: true, state: { made: id } });
     else leave();
   };
   const remove = () => {
     if (!view) return;
+    draft.clear();
     if (cameToEdit.current || !wide) leave();
     else navigate(list, { replace: true, state: { gone: view.note.id } });
     dispatch({ type: 'note.delete', payload: { noteId: view.note.id } });
@@ -109,7 +121,7 @@ export const Notes = () => {
         {searchField}
         <div>
           <Button variant="outline" icon={PlusIcon} to={addAddress}>
-            Add note
+            {addLabel}
           </Button>
         </div>
       </div>
@@ -129,12 +141,17 @@ export const Notes = () => {
   return (
     <Page
       title={editing ? (view ? 'Edit note' : 'New note') : 'Notes'}
-      close={editing && !wide ? { label: 'Close', onClick: leave } : undefined}
+      // Beside the list another note is one tap away. Whoever came to write one needs the way back.
+      close={
+        editing && (!wide || cameToEdit.current || notes.length === 0)
+          ? { label: 'Close', onClick: leave }
+          : undefined
+      }
       list={column || undefined}
       listLabel="Notes"
       column={notes.length === 0 && !editing ? 'left' : 'reading'}
     >
-      {noteId && !view ? (
+      {noteId && !view && !draft.value ? (
         noteId !== change?.made &&
         noteId !== change?.gone && (
           <EmptyState
@@ -147,13 +164,16 @@ export const Notes = () => {
           key={params.toString()}
           bookId={bookId}
           view={view}
-          initialLink={target ?? { type: 'book', id: bookId }}
+          draft={draft}
+          isGone={noteId !== null && view === null}
+          initialLink={view ? linkOf(view) : (target ?? aboutBook)}
           onSave={save}
           onDelete={remove}
         />
       ) : (
         <>
           <ScreenTitle>Notes</ScreenTitle>
+          <RefusedTexts />
           {notes.length === 0 ? (
             <div className={styles.body}>
               <EmptyState
@@ -161,7 +181,7 @@ export const Notes = () => {
                 detail="Write one on any chapter, card or mystery. They all come together here."
                 action={
                   <Button variant="outline" fullWidth icon={PlusIcon} to={addAddress}>
-                    Add note
+                    {addLabel}
                   </Button>
                 }
               />
@@ -184,12 +204,13 @@ export const Notes = () => {
                 </RowList>
               )}
               <Button variant="outline" fullWidth icon={PlusIcon} to={addAddress}>
-                Add note
+                {addLabel}
               </Button>
             </div>
           )}
         </>
       )}
+      {editing && <RefusedTexts />}
     </Page>
   );
 };

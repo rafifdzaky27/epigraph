@@ -109,6 +109,18 @@ describe('a new version', () => {
     expect(update?.available).toBe(true);
   });
 
+  it('is used at once when the page was opened before there was any service worker', async () => {
+    const workers = new EventTarget();
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { serviceWorker: workers }));
+    await register();
+    // The first worker of all.
+    workers.dispatchEvent(new Event('controllerchange'));
+    expect(update).toBeNull();
+    workers.dispatchEvent(new Event('controllerchange'));
+    expect(update?.available).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
   it('that another window started does not take the text of this one', async () => {
     const { callbacks } = await register();
     type(field(), 'A long theory');

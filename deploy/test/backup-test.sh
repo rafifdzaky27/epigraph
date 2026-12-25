@@ -18,6 +18,8 @@ db="$DATA_DIR/epigraph.db"
 for migration in /migrations/*.sql; do sqlite3 -bail "$db" <"$migration"; done
 sqlite3 "$db" 'PRAGMA journal_mode=WAL' >/dev/null
 sqlite3 "$db" "CREATE TABLE probe (value TEXT); INSERT INTO probe VALUES ('kept')"
+sqlite3 "$db" "INSERT INTO users (id, email, name, rev, created_at) VALUES ('u', 'reader@localhost', 'Reader', 5, '');
+  INSERT INTO settings (id, owner_id, rev) VALUES ('s', 'u', 3)"
 echo picture >"$DATA_DIR/files/one"
 echo partial >"$DATA_DIR/files/two.tmp"
 
@@ -29,6 +31,7 @@ sqlite3 "$db" "UPDATE probe SET value = 'changed'"
 rm "$DATA_DIR/files/one"
 /deploy/restore.sh apply latest >/dev/null || fail "apply"
 [ "$(sqlite3 "$db" 'SELECT value FROM probe')" = kept ] || fail "row not restored"
+[ "$(sqlite3 "$db" 'SELECT u.rev, s.rev FROM users u, settings s')" = '1000005|1000005' ] || fail "revs not raised"
 [ "$(cat "$DATA_DIR/files/one")" = picture ] || fail "file not restored"
 [ ! -e "$DATA_DIR/files/two.tmp" ] || fail "temporary file was backed up"
 [ "$(sqlite3 "$base"/data.before-*/epigraph.db 'SELECT value FROM probe')" = changed ] || fail "old data not kept"

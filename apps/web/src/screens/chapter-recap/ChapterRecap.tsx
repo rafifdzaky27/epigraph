@@ -26,7 +26,7 @@ export const ChapterRecap = () => {
       banner={view && !body ? 'all' : 'connection'}
     >
       {view && chapter && (
-        // The key starts every chapter afresh: closed scenes, no open picture, no half-written note.
+        // The key starts every chapter afresh: closed scenes and no open picture.
         <div key={chapter.id}>
           <ScreenTitle>
             {chapterLabel(chapter)}
