@@ -27,8 +27,12 @@ import { attribute, clip, plain, readUpTo, tieText } from './text';
 
 const TIMEOUT_MS = 12 * 60_000;
 const MAX_TERMS = 16;
+/** From this many facts on, a card always gets a text about the whole of it. */
+const FACTS_TO_REWRITE = 3;
 /** Ties that say the same in both directions. */
 const MUTUAL = new Set(['sibling', 'spouse', 'relative', 'ally', 'enemy', 'same_as']);
+/** Two people are at most one of these to each other. */
+const CLOSE_FAMILY = new Set(['parent', 'sibling', 'spouse']);
 
 /** `from`: every chapter whose text the AI got for this word. */
 type NewTerm = AiTerms['cards'][number] & { from: Id[] };
@@ -136,6 +140,12 @@ export const runReview: JobHandler = async ({ ownerId, bookId, signal }, service
 
   const ties = passageLines(tiePassages(chapters, context.cards), keys);
   const words = frequentWords(chapters, context.cards);
+  // The list is made here, because the AI skips most of them when it has to find them itself.
+  const rewrite = context.cards.flatMap((card, index) =>
+    card.kind !== 'term' && card.facts.length >= FACTS_TO_REWRITE
+      ? [`<card key="card-${index + 1}" name="${attribute(card.name)}" />`]
+      : [],
+  );
   const review = await engine.run({
     task: 'review',
     subject: scope.key,
@@ -144,6 +154,7 @@ export const runReview: JobHandler = async ({ ownerId, bookId, signal }, service
       knowledge.text,
       `<passages>\n${ties}\n</passages>`,
       `<words>${words.join(', ')}</words>`,
+      `<rewrite>\n${rewrite.join('\n')}\n</rewrite>`,
       reader,
     ].join('\n\n'),
     schema: AiReview,
@@ -332,6 +343,22 @@ const store = (
     // A quote with both names stands on its own. For "his son" another chapter may have said who that is.
     const names = [from, to].every((card) => sureNames(card).some((name) => holdsName(tie.quote, name)));
     setDeps(db, 'relationship', id, names ? depsFor([label], [chapterId]) : all);
+  }
+
+  // An early guess of a narrator ("perhaps his sister") gives way to what a later chapter says.
+  const placeOf = new Map(all.map((id, i) => [id, i]));
+  const family = context.relationships.filter((tie) => CLOSE_FAMILY.has(tie.type));
+  const isSamePair = (a: (typeof family)[number], b: (typeof family)[number]) =>
+    [a.fromCardId, a.toCardId].sort().join() === [b.fromCardId, b.toCardId].sort().join();
+  for (const tie of family) {
+    const isOutdated = family.some(
+      (other) =>
+        other.type !== tie.type &&
+        isSamePair(tie, other) &&
+        (placeOf.get(other.chapterId) ?? 0) > (placeOf.get(tie.chapterId) ?? 0),
+    );
+    if (!isOutdated) continue;
+    db.prepare('UPDATE relationships SET deleted_at = ?, rev = ? WHERE id = ?').run(at, rev, tie.id);
   }
 
   const taken = new Set(

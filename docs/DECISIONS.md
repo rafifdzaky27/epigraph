@@ -91,8 +91,19 @@ These win over the design specification and the research notes when they disagre
 
 - A recap sees one chapter, so names, relationships and basic words of the world can stay incomplete. After three recaps, and again after eight new ones, one job (kind `recap` without a chapter) looks at all cards of the book together.
 - It adds what is missing: a summary that starts with who somebody is, a better main name, relationships, cards for words of the world, suggested answers. It merges mysteries that ask the same thing. Text, names and answers from the reader are never touched.
+- The program lists the cards that need a new text: all except terms with three facts or more. Left to find them itself, the AI skipped most main characters.
+- When a later chapter corrects a close family tie, for example a sister who turns out to be a daughter, the older tie is removed.
 - What it concludes depends on every chapter it was given, not only on the quoted one. Unticking a chapter therefore hides more than strictly needed, and never less.
 - Acknowledgments, endorsements and captions of maps are not chapters.
+
+## Recaps that explain (version 2)
+
+- A recap must help somebody who is lost: who is there, where they are, what they do and why. "What happens" is a list of parts with a title for each event, and up to five parts have a picture above their text.
+- A picture in a recap shows the event, the place, the creature or the thing. A portrait explains nothing there, so faces stand small in "Who is in this chapter".
+- "If something is unclear" answers what a reader may ask after the chapter, as far as the text does. A rule of the world is never completed by a guess.
+- Fan art for a moment is searched with short words, first the moment, then what makes it special, then the place. It is judged with the text of the recap. When nothing fits and a recap has fewer than two pictures, the moment is drawn.
+- A caption goes with its picture. When a picture is exchanged, its own description becomes the caption.
+- Older recaps are written again by themselves, the latest chapter first and two at a time. The old version stays until the new one is ready. Marks, notes and ticks are not touched.
 
 ## When the Claude limit is near or reached
 

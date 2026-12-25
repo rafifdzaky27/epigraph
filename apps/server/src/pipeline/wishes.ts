@@ -11,6 +11,12 @@ export interface PictureWish extends Pick<AiPictureWish, 'subject' | 'caption' |
   cardId: Id | null;
   /** The chapters behind the caption and the search words, which can hold names that the recap does not. */
   deps: Id[];
+  /** Wider words for the search, from the first ones on. */
+  otherSearches?: string[];
+  /** What to draw when nobody has painted the moment. Holds no names. */
+  drawing?: string;
+  /** The search has ended without a picture. */
+  searched?: boolean;
   /** The picture that a search with these words found. Its caption is that of the wish. */
   found?: Id;
 }

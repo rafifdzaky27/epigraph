@@ -31,6 +31,8 @@ export type RichText = z.infer<typeof RichText>;
 export const TextBlock = z.object({
   type: z.literal('text'),
   id: Id,
+  /** A few words above the text. Notes that are only one statement have none. */
+  title: z.string().min(1).max(120).optional(),
   body: RichText,
   sources: z.array(Source),
 });
@@ -61,7 +63,10 @@ export const Block = z.discriminatedUnion('type', [TextBlock, PictureBlock, Diag
 export type Block = z.infer<typeof Block>;
 
 /** Pictures and diagrams together, in the main points of one recap. */
-export const MAX_RECAP_VISUALS = 3;
+export const MAX_RECAP_VISUALS = 5;
+
+/** Recaps below this version retell a chapter without explaining it, and are written again. */
+export const RECAP_VERSION = 2;
 
 export const RecapScene = z.object({
   id: Id,
@@ -74,8 +79,12 @@ export type RecapScene = z.infer<typeof RecapScene>;
 export const RecapBody = z.object({
   /** One or two sentences. Book home joins the latest ones into "Previously on". */
   summary: z.string().min(1).max(600),
-  /** About five main points, each a text block, with visuals below the point they explain. */
+  /** Absent in the first recaps. See `RECAP_VERSION`. */
+  version: z.int().optional(),
+  /** The parts of the chapter, each a text block with a title. Its visuals follow it. */
   blocks: z.array(Block).min(1),
+  /** Rules, words and reasons that a reader can stumble over. */
+  explained: z.array(TextBlock).optional(),
   missed: z.array(TextBlock),
   scenes: z.array(RecapScene),
   /** Cards and mysteries that appear in this chapter, in order of importance. */

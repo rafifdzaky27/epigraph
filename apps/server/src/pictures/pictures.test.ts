@@ -29,9 +29,7 @@ import { insertRow, storeTinyNovel } from '../db/visible-fixture';
 import { temporaryFolder } from '../epub/test-epub';
 import { JobError, type JobHandler, type JobRun } from '../jobs/index';
 import { applyOps } from '../ops/index';
-import { pictureWishes } from '../pipeline/wishes';
 import { createTestServices } from '../testing/index';
-import { cardWishes } from './card-wishes';
 import {
   describePicture,
   pictureQuota,
@@ -43,6 +41,7 @@ import {
 import { removeOrnaments } from './ornaments';
 import { resumePictureWork } from './resume';
 import { storeImage } from './store';
+import { subjectOf } from './subject';
 
 // The fake web runs on this machine. Every other private address stays refused.
 vi.mock('./address', async (original) => {
@@ -725,7 +724,7 @@ describe('pictures of a recap', () => {
       blockId: newId(),
       afterBlockId: blocks[0]?.id,
       cardId,
-      subject: 'character',
+      subject: cardId === null ? 'scene' : 'place',
       caption: 'A girl reads a ledger',
       search: 'girl ledger',
     };
@@ -812,34 +811,78 @@ describe('pictures of a recap', () => {
     expect(read()?.body?.blocks.some((block) => block.type === 'picture')).toBe(false);
   });
 
-  it('shows cards of the recap when it asked for no picture, and tries none twice in vain', async () => {
+  it('adds no picture that the recap did not ask for', async () => {
     offer(3);
     const test = setUp();
-    const { db, ownerId } = test;
     const { work, read } = withWish(test, null);
-    db.prepare("UPDATE recaps SET wishes = '[]' WHERE id = ?").run(read()?.id);
+    test.db.prepare("UPDATE recaps SET wishes = '[]' WHERE id = ?").run(read()?.id);
     await work();
-    const blocks = read()?.body?.blocks ?? [];
-    const pictures = blocks.flatMap((block) => (block.type === 'picture' ? [block] : []));
-    expect(pictures.length).toBeGreaterThan(0);
-    for (const picture of pictures) {
-      const above = blocks[blocks.indexOf(picture) - 1];
-      const text = above?.type === 'text' ? above.body.text : '';
-      expect(text.toLowerCase()).toContain(picture.caption.toLowerCase());
-      // The card keeps the other safe ones for the next recaps.
-      expect(visibleRow(db, ownerId, 'card', picture.cardId as Id)?.data.images.length).toBeGreaterThan(1);
-    }
+    expect(read()?.body?.blocks.some((block) => block.type === 'picture')).toBe(false);
+    expect(read()?.picturesState).toBe('done');
+  });
 
-    const other = setUp({ check: () => ({ verdict: 'unrelated' }) });
-    const empty = withWish(other, null);
-    other.db.prepare("UPDATE recaps SET wishes = '[]' WHERE id = ?").run(empty.read()?.id);
-    await empty.work();
-    expect(empty.read()?.body?.blocks.some((block) => block.type === 'picture')).toBe(false);
-    expect(empty.read()?.body?.doubtfulPictures).toBe(0);
-    const tried = pictureWishes(other.db, other.ownerId, empty.read()?.id as Id).map((wish) => wish.cardId);
-    expect(tried.length).toBeGreaterThan(0);
-    const next = cardWishes(other.db, other.ownerId, empty.read()?.body as RecapBody, []);
-    expect(next.filter((wish) => tried.includes(wish.cardId))).toEqual([]);
+  /** Gives the wish of the recap wider words and something to draw. */
+  const widen = (test: ReturnType<typeof setUp>, { wish, read }: ReturnType<typeof withWish>) => {
+    const wider = { ...wish, otherSearches: ['harbour'], drawing: 'A girl reads a thick book at a desk.' };
+    test.db.prepare('UPDATE recaps SET wishes = ? WHERE id = ?').run(JSON.stringify([wider]), read()?.id);
+  };
+
+  it('goes on with wider words when the first find nothing, and draws nothing then', async () => {
+    offer(1);
+    const found = web.search.body;
+    const test = setUp();
+    const recap = withWish(test, null);
+    widen(test, recap);
+    const answer = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+      const words = new URL(String(input)).searchParams.get('q');
+      if (words) web.search.body = words.includes('harbour') ? found : { results: [] };
+      return answer(input, init);
+    });
+    await recap.work();
+    expect(recap.read()?.body?.blocks[1]).toMatchObject({ type: 'picture', caption: recap.wish.caption });
+    expect(web.forms).toEqual([]);
+  });
+
+  it('waits for the quota of the next day with a drawing, and does not search again then', async () => {
+    const test = setUp({ requestsPerDay: 0 });
+    const recap = withWish(test, null);
+    widen(test, recap);
+    expect(await codeOf(recap.work())).toBe('picture_quota');
+    expect(recap.read()?.picturesState).toBe('searching');
+    const searches = () => web.requests.filter((path) => path.includes('ledger')).length;
+    const before = searches();
+    test.services.config.pictures.requestsPerDay = 20;
+    await recap.work();
+    expect(searches()).toBe(before);
+    expect(recap.read()?.picturesState).toBe('done');
+    expect(web.forms).toHaveLength(1);
+  });
+
+  it('draws a moment that nobody has painted, once and without names', async () => {
+    const test = setUp();
+    const recap = withWish(test, null);
+    widen(test, recap);
+    await recap.work();
+    const [, block] = recap.read()?.body?.blocks ?? [];
+    expect(block).toMatchObject({ type: 'picture', caption: recap.wish.caption });
+    const image =
+      block?.type === 'picture' && visibleRow(test.db, test.ownerId, 'image', block.imageId)?.data;
+    expect(image).toMatchObject({ origin: 'ai' });
+    expect(web.forms).toHaveLength(1);
+    expect(String(web.forms[0]?.get('prompt'))).toContain('A girl reads a thick book at a desk.');
+    await recap.work();
+    expect(web.forms).toHaveLength(1);
+  });
+
+  it('takes no portrait and no poor picture for a moment', async () => {
+    offer(2);
+    const test = setUp({ check: (key) => (key === 'picture-1' ? { shows: 'unclear' } : { fit: 2 }) });
+    const { work, read } = withWish(test, null);
+    await work();
+    expect(read()?.body?.blocks.some((block) => block.type === 'picture')).toBe(false);
+    const systems = test.services.engine.calls.filter((call) => call.task === 'picture_check');
+    expect(systems[0]?.system).toContain('only a portrait');
   });
 
   it('gives a card fan art, or draws it when there is none', async () => {
@@ -882,6 +925,30 @@ describe('pictures of a recap', () => {
       waitUntil: pictureQuota(drawn.services, drawn.ownerId).resetsAt,
     });
     expect(web.forms).toHaveLength(4);
+  });
+
+  it('searches a main character by the group that the reader knows them from', () => {
+    const { db, ownerId } = setUp();
+    const query = () => subjectOf(db, ownerId, card).otherQueries ?? [];
+    expect(query().some((words) => words.includes('portrait'))).toBe(false);
+    const group = db.prepare('SELECT * FROM cards WHERE id = ?').get(card.cardId) as Record<string, string>;
+    const groupId = newId();
+    insertRow(db, 'cards', { ...group, id: groupId, kind: 'group', hero_image_id: null });
+    const name = newId();
+    const known = db.prepare('SELECT * FROM card_names WHERE card_id = ? LIMIT 1').get(card.cardId) as object;
+    insertRow(db, 'card_names', { ...known, id: name, card_id: groupId, name: 'Lamp Crew', role: 'name' });
+    setDeps(db, 'card_name', name, [fixtureIds.chapter(0)]);
+    const fact = db.prepare('SELECT * FROM card_facts WHERE card_id = ? LIMIT 1').get(card.cardId) as object;
+    for (let n = 0; n < 10; n += 1) {
+      const id = newId();
+      insertRow(db, 'card_facts', { ...fact, id, text: 'She works in the Lamp Crew.' });
+      setDeps(db, 'card_fact', id, [fixtureIds.chapter(0)]);
+      const other = newId();
+      insertRow(db, 'card_facts', { ...fact, id: other, card_id: groupId, text: 'They light lamps.' });
+      setDeps(db, 'card_fact', other, [fixtureIds.chapter(0)]);
+    }
+    expect(query()[0]).toMatch(/Lamp Crew art$/);
+    expect(query()[1]).toContain('portrait');
   });
 
   it('never gives two cards the same face, and tries other words before it draws', async () => {
@@ -988,20 +1055,23 @@ describe('pictures of a recap', () => {
     expect(web.forms).toHaveLength(0);
   });
 
-  it('uses a stored picture of the card without a search', async () => {
+  it('falls back to a stored picture of the place, and says what that one shows', async () => {
     offer(1);
     const test = setUp();
     const { candidates } = await test.search(card);
     await test.post(`/api/pictures/candidates/${candidates[0]?.id}/choose`, { as: 'hero' });
+    web.search.body = { results: [] };
     const { work, read } = withWish(test, tessa);
-    const calls = web.requests.length;
     await work();
-    // It was not found for the words of the wish, so it is named after the card.
-    expect(read()?.body?.blocks[1]).toMatchObject({
-      type: 'picture',
-      caption: expect.stringMatching(/^Tessa/),
-    });
-    expect(web.requests.slice(calls).filter((path) => path.includes('ledger'))).toEqual([]);
+    expect(read()?.body?.blocks[1]).toMatchObject({ type: 'picture', caption: 'A girl on a rock' });
+  });
+
+  it('describes a picture that shows only something close to the moment', async () => {
+    offer(1);
+    const test = setUp({ check: () => ({ shows: 'subject_with_others', fit: 3 }) });
+    const { work, read } = withWish(test, null);
+    await work();
+    expect(read()?.body?.blocks[1]).toMatchObject({ type: 'picture', caption: 'A girl on a rock' });
   });
 
   it('finishes without a picture when the search stays blocked', async () => {

@@ -104,7 +104,7 @@ export interface Suggestion {
   position: ReadingPosition;
   /** The chapter the other app is in. */
   chapter: Chapter;
-  /** What `Update` ticks. Never empty: without anything to tick there is no suggestion. */
+  /** The unread chapters before it. Empty when only the chapter that is open there is unread. */
   toTick: Chapter[];
 }
 

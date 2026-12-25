@@ -52,14 +52,20 @@ it('shows the whole recap with its picture, cards and mysteries', async () => {
     .getAllByRole('heading', { level: 2 })
     .map((heading) => heading.textContent);
   expect(headings).toEqual([
-    'Main points',
+    'What happens',
+    'Who is in this chapter',
+    'If something is unclear',
     'You might have missed',
     'Scene by scene',
-    'Who and what is in this chapter',
     'Mysteries in this chapter',
     'My notes',
   ]);
-  await userEvent.click(screen.getByRole('button', { name: /^Open picture/ }));
+  const part = screen.getByRole('heading', { level: 3, name: 'The masked keeper' });
+  const picture = screen.getByRole('button', { name: /^Open picture/ });
+  // The picture stands between the title and the text that explains it.
+  expect(part.compareDocumentPosition(picture)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(screen.getByText('Why does the keeper wear a mask?')).toBeInTheDocument();
+  await userEvent.click(picture);
   const viewer = within(screen.getByRole('dialog'));
   expect(viewer.getByRole('link', { name: 'Open card' })).toBeInTheDocument();
   await userEvent.click(viewer.getByRole('button', { name: 'Remove from recap' }));
@@ -121,7 +127,7 @@ it('says that pictures are still being searched', () => {
   prepare({}, { picturesState: 'searching' });
   open(8);
   expect(screen.getByText('Finding pictures. You can already read the recap.')).toBeInTheDocument();
-  expect(screen.getByText('Main points')).toBeInTheDocument();
+  expect(screen.getByText('What happens')).toBeInTheDocument();
   expect(recapAt(8).picturesState).toBe('searching');
 });
 

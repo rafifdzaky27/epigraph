@@ -111,7 +111,11 @@ export const fitDiagram = (diagram: AiDiagram): AiDiagram => {
 
 const visualItem = (key: string, visual: AiVisual): AuditItem =>
   visual.type === 'picture'
-    ? { key, text: `Picture. ${visual.caption}. Search: ${visual.search}`, quotes: [] }
+    ? {
+        key,
+        text: `Picture. ${[visual.caption, visual.drawing, `Search: ${[visual.search, ...visual.otherSearches].join(' / ')}`].join('. ')}`,
+        quotes: [],
+      }
     : {
         key,
         text: `Diagram. ${[visual.caption, ...diagramTexts(visual.diagram)].filter(Boolean).join('. ')}`,
@@ -124,9 +128,12 @@ export const recapItems = (recap: AiRecap): AuditItem[] => {
   return [
     item('summary', recap.summary),
     ...recap.points.flatMap((point, i) => [
-      item(`points.${i}`, point.text, words(point.quotes)),
+      item(`points.${i}`, `${point.title}. ${point.text}`, words(point.quotes)),
       ...(point.visual ? [visualItem(`points.${i}.visual`, point.visual)] : []),
     ]),
+    ...recap.explained.map((entry, i) =>
+      item(`explained.${i}`, `${entry.title} ${entry.text}`, words(entry.quotes)),
+    ),
     ...recap.missed.map((entry, i) => item(`missed.${i}`, entry.text, words(entry.quotes))),
     ...recap.scenes.map((scene, i) =>
       item(`scenes.${i}`, `${scene.title}. ${scene.text}`, words(scene.quotes)),
@@ -169,6 +176,7 @@ export const rewritableText = (recap: AiRecap, key: string): string | null => {
   const [i, j] = [Number(first), Number(second)];
   if (key === 'summary') return recap.summary;
   if (list === 'points' && part === undefined) return recap.points[i]?.text ?? null;
+  if (list === 'explained') return recap.explained[i]?.text ?? null;
   if (list === 'missed') return recap.missed[i]?.text ?? null;
   if (list === 'scenes') return recap.scenes[i]?.text ?? null;
   if (list === 'cards' && part === 'summary') return recap.cards[i]?.summary ?? null;
@@ -181,6 +189,8 @@ export const rewritableText = (recap: AiRecap, key: string): string | null => {
 export const subjectOf = (recap: AiRecap, key: string): string | null => {
   const [list, first] = key.split('.');
   const i = Number(first);
+  if (list === 'points') return recap.points[i]?.title ?? null;
+  if (list === 'explained') return recap.explained[i]?.title ?? null;
   if (list === 'scenes') return recap.scenes[i]?.title ?? null;
   if (list === 'cards') return recap.cards[i]?.name ?? null;
   if (list === 'mysteries') return recap.mysteries[i]?.question ?? null;
@@ -205,6 +215,7 @@ export const replaceItems = (recap: AiRecap, by: ReadonlyMap<string, Replacement
     ...recap,
     summary: by.get('summary')?.text ?? recap.summary,
     points: whole('points', recap.points),
+    explained: whole('explained', recap.explained),
     missed: whole('missed', recap.missed),
     scenes: whole('scenes', recap.scenes),
     cards: recap.cards.map((card, i) => ({
@@ -230,6 +241,7 @@ export const removeItems = (recap: AiRecap, keys: ReadonlySet<string>): AiRecap 
       'points',
       recap.points.map((point, i) => (keys.has(`points.${i}.visual`) ? { ...point, visual: null } : point)),
     ),
+    explained: keep('explained', recap.explained),
     missed: keep('missed', recap.missed),
     scenes: keep('scenes', recap.scenes),
     cards: keep(

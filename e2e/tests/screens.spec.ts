@@ -93,8 +93,9 @@ test('a position from the reading app is a suggestion that the reader accepts', 
   await expect(page.getByText(/Last heard from Tablet/)).toBeVisible();
 
   await page.goto(home);
-  await expect(page.getByText('Readest says you reached Chapter 6. Update?')).toBeVisible();
-  await page.getByRole('button', { name: 'Update', exact: true }).click();
+  await expect(page.getByText(/^In Readest you are in Chapter 6\. Mark .* as read/)).toBeVisible();
+  await page.getByRole('button', { name: 'Mark as read', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Read the Chapter 5 recap' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Mark Chapter 6 as read' })).toBeVisible();
+  await expect(page.getByText('Reading Chapter 6 in Readest')).toBeVisible();
 });

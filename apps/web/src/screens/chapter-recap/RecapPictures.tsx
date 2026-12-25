@@ -18,13 +18,15 @@ import {
 
 export type RecapPicture = { block: PictureBlock; image: Image };
 
-/** The pictures of a recap that are on the device. A recap has at most three visuals. */
+/** The pictures of a recap that are on the device. One hook for each of the `MAX_RECAP_VISUALS`. */
 export const useRecapPictures = (blocks: readonly Block[]): RecapPicture[] => {
   const pictures = blocks.filter((block) => block.type === 'picture');
   const images = [
     useImage(pictures[0]?.imageId ?? null),
     useImage(pictures[1]?.imageId ?? null),
     useImage(pictures[2]?.imageId ?? null),
+    useImage(pictures[3]?.imageId ?? null),
+    useImage(pictures[4]?.imageId ?? null),
   ];
   return pictures.flatMap((block, index) => {
     const image = images[index];

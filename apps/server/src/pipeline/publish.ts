@@ -3,6 +3,7 @@ import {
   type AiMention,
   type AiQuote,
   type AiRecap,
+  type AiRecapParts,
   type AiText,
   type Block,
   type CardKind,
@@ -13,18 +14,21 @@ import {
   newId,
   normalizeText,
   now,
+  RECAP_VERSION,
   RecapBody,
   type RichText,
   resolveDiagram,
   type Source,
+  type TextBlock,
   uniqueSources,
 } from '@epigraph/shared';
-import { nextRev, transact } from '../db/index';
+import { type Db, nextRev, transact } from '../db/index';
 import { setDeps, touchChapterDependents } from '../db/visible';
 import { JobError } from '../jobs/index';
+import { recapPicturesOrd } from '../pictures/card-wishes';
 import type { Services } from '../services';
 import { type KnownRefs, lookUp } from './context';
-import { areTicked, createEvidence, readScope } from './evidence';
+import { areTicked, createEvidence, type Evidence, readScope } from './evidence';
 import { diagramTexts } from './items';
 import { createNameSources, type KnownName } from './names';
 import { planReview } from './review-plan';
@@ -48,6 +52,9 @@ export interface RecapDraft {
 
 const MAX_CAPTION = 200;
 const MAX_SUMMARY = 600;
+const MAX_TITLE = 120;
+const MAX_DRAWING = 700;
+const MAX_OTHER_SEARCHES = 2;
 
 /**
  * Stores everything one chapter produced in one transaction: recap, names, facts, summaries, relationships,
@@ -71,15 +78,91 @@ const textsOf = (body: RecapBody): string[] => [
   body.summary,
   ...body.blocks.flatMap((block) =>
     block.type === 'text'
-      ? [block.body.text]
+      ? [block.title ?? '', block.body.text]
       : block.type === 'diagram'
         ? [block.caption, ...diagramTexts(block.diagram)]
         : [],
   ),
+  ...(body.explained ?? []).flatMap((item) => [item.title ?? '', item.body.text]),
   ...body.missed.map((item) => item.body.text),
   ...body.scenes.flatMap((scene) => [scene.title, scene.body.text]),
   ...body.suggestedQuestions,
 ];
+
+const ordOf = (db: Db, chapterId: Id): number =>
+  db.prepare<[Id], number>('SELECT ord FROM chapters WHERE id = ?').pluck().get(chapterId) ?? 0;
+
+const citedBy = (body: RecapBody): Id[] =>
+  [
+    ...body.blocks.flatMap((block) => (block.type === 'picture' ? [] : block.sources)),
+    ...[...(body.explained ?? []), ...body.missed, ...body.scenes].flatMap((item) => item.sources),
+  ].map((source) => source.chapterId);
+
+/** Everything of the wishes that the image search or the image service gets to see. */
+const wordsOf = (wishes: PictureWish[]): string[] =>
+  wishes.flatMap((wish) => [wish.caption, wish.search, ...(wish.otherSearches ?? []), wish.drawing ?? '']);
+
+/** Turns the explained parts of the AI output into stored blocks and picture wishes. */
+const createParts = ({
+  output,
+  markOf,
+  cardOf,
+  evidence,
+  depsFor,
+  seen,
+}: {
+  output: AiRecapParts;
+  markOf: (mention: AiMention) => MarkRequest[];
+  cardOf: (ref: string) => Id | null;
+  evidence: Evidence;
+  depsFor: (texts: string[]) => Set<Id>;
+  seen: Set<string>;
+}) => {
+  const sourcesOf = (quotes: AiQuote[]): Source[] =>
+    uniqueSources(quotes.map(evidence.source).filter((source) => source !== null));
+  const rich = (item: AiText): { body: RichText; sources: Source[] } => ({
+    body: markText(item.text.trim(), item.mentions.flatMap(markOf), seen),
+    sources: sourcesOf(item.quotes),
+  });
+  // An earlier chapter can be unticked at the last moment. Then its quotes have no source any more.
+  const supported = <T extends AiText>(items: T[]) =>
+    items.filter((item) => item.text.trim() !== '' && sourcesOf(item.quotes).length > 0);
+  const titled = (item: AiText & { title: string }): TextBlock => {
+    const title = clip(item.title, MAX_TITLE);
+    return { type: 'text', id: newId(), ...(title && { title }), ...rich(item) };
+  };
+
+  const wishes: PictureWish[] = [];
+  let visuals = 0;
+  const blocks = supported(output.points).flatMap((point): Block[] => {
+    const text = titled(point);
+    const { visual } = point;
+    if (!visual || visuals >= MAX_RECAP_VISUALS) return [text];
+    if (visual.type === 'picture') {
+      visuals += 1;
+      // A face explains nothing about a moment. Whoever is in it, the search is for the moment.
+      const isScene = visual.subject === 'character' || visual.subject === 'scene';
+      const wish = {
+        blockId: newId(),
+        afterBlockId: text.id,
+        subject: isScene ? ('scene' as const) : visual.subject,
+        cardId: isScene || visual.card === null ? null : cardOf(visual.card),
+        caption: clip(visual.caption, MAX_CAPTION),
+        search: visual.search,
+        otherSearches: visual.otherSearches.slice(0, MAX_OTHER_SEARCHES),
+        drawing: clip(visual.drawing, MAX_DRAWING),
+        deps: [],
+      };
+      wishes.push({ ...wish, deps: [...depsFor(wordsOf([wish]))] });
+      return [text];
+    }
+    const resolved = resolveDiagram(visual.diagram, { card: cardOf, source: evidence.source });
+    if (!resolved) return [text];
+    visuals += 1;
+    return [text, { type: 'diagram', id: newId(), caption: clip(visual.caption, MAX_CAPTION), ...resolved }];
+  });
+  return { rich, supported, blocks, explained: supported(output.explained).map(titled), wishes };
+};
 
 const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: number | null } => {
   const { ownerId, bookId, chapterId, output, refs } = draft;
@@ -332,43 +415,21 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
     const targetId = kind === 'card' ? cardOf(ref) : mysteryOf(ref);
     return targetId ? [{ phrase, target: kind, targetId }] : [];
   };
-  const rich = (item: AiText): { body: RichText; sources: Source[] } => ({
-    body: markText(item.text.trim(), item.mentions.flatMap(markOf), seen),
-    sources: sourcesOf(item.quotes),
-  });
-  // An earlier chapter can be unticked at the last moment. Then its quotes have no source any more.
-  const supported = <T extends AiText>(items: T[]) =>
-    items.filter((item) => item.text.trim() !== '' && sourcesOf(item.quotes).length > 0);
-
-  const wishes: PictureWish[] = [];
-  let visuals = 0;
-  const blocks = supported(output.points).flatMap((point): Block[] => {
-    const text: Block = { type: 'text', id: newId(), ...rich(point) };
-    const { visual } = point;
-    if (!visual || visuals >= MAX_RECAP_VISUALS) return [text];
-    if (visual.type === 'picture') {
-      visuals += 1;
-      wishes.push({
-        blockId: newId(),
-        afterBlockId: text.id,
-        subject: visual.subject,
-        cardId: visual.card === null ? null : cardOf(visual.card),
-        caption: clip(visual.caption, MAX_CAPTION),
-        search: visual.search,
-        deps: [...depsFor([visual.caption, visual.search])],
-      });
-      return [text];
-    }
-    const resolved = resolveDiagram(visual.diagram, { card: cardOf, source: evidence.source });
-    if (!resolved) return [text];
-    visuals += 1;
-    return [text, { type: 'diagram', id: newId(), caption: clip(visual.caption, MAX_CAPTION), ...resolved }];
+  const { rich, supported, blocks, explained, wishes } = createParts({
+    output,
+    markOf,
+    cardOf,
+    evidence,
+    depsFor,
+    seen,
   });
   if (blocks.length === 0) throw new JobError('ai_cancelled', { reason: 'cancelled', retry: true });
 
   const body = RecapBody.parse({
+    version: RECAP_VERSION,
     summary: clip(output.summary, MAX_SUMMARY),
     blocks,
+    explained,
     missed: supported(output.missed).map((item) => ({ type: 'text', id: newId(), ...rich(item) })),
     scenes: supported(output.scenes).map((scene) => ({
       id: newId(),
@@ -383,10 +444,7 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
       .slice(0, 5),
     doubtfulPictures: 0,
   } satisfies RecapBody);
-  const cited = [
-    ...body.blocks.flatMap((block) => (block.type === 'picture' ? [] : block.sources)),
-    ...[...body.missed, ...body.scenes].flatMap((item) => item.sources),
-  ].map((source) => source.chapterId);
+  const cited = citedBy(body);
 
   db.prepare(
     `INSERT INTO recaps (id, owner_id, book_id, chapter_id, body, held, pictures_state, wishes, rev, created_at)
@@ -403,7 +461,7 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
     rev,
     at,
   );
-  setDeps(db, 'recap', recapId, depsFor([...textsOf(body), ...wishes.map((wish) => wish.caption)], cited));
+  setDeps(db, 'recap', recapId, depsFor([...textsOf(body), ...wordsOf(wishes)], cited));
   db.prepare('UPDATE chapters SET recap_state = ?, recap_error = NULL, rev = ? WHERE id = ?').run(
     draft.held ? 'held' : 'ready',
     rev,
@@ -417,7 +475,79 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
     bookId,
     chapterId,
     targetId: recapId,
+    ord: recapPicturesOrd(ordOf(db, chapterId)),
     dedupeKey: `recap_pictures:${recapId}`,
   });
   return { recapId, rev };
+};
+
+export type RecapPartsDraft = Pick<
+  RecapDraft,
+  'ownerId' | 'bookId' | 'chapterId' | 'refs' | 'names' | 'contextChapterIds'
+> & { recapId: Id; output: AiRecapParts };
+
+/**
+ * Puts newly written parts into an older recap and searches its pictures again. Its summary, details, cards and
+ * mysteries stay. Does nothing when the recap is gone or was written again already.
+ */
+export const publishRecapParts = (services: Services, draft: RecapPartsDraft): void => {
+  const { db, events, jobs } = services;
+  const { ownerId, bookId, chapterId, recapId, refs } = draft;
+  const rev = transact(db, () => {
+    const stored = db
+      .prepare<[Id, Id], string>('SELECT body FROM recaps WHERE id = ? AND owner_id = ? AND held = 0')
+      .pluck()
+      .get(recapId, ownerId);
+    const old = stored && (JSON.parse(stored) as RecapBody);
+    if (!old || (old.version ?? 1) >= RECAP_VERSION) return null;
+    const scope = readScope(db, ownerId, chapterId);
+    if (!scope || !areTicked(db, ownerId, draft.contextChapterIds)) {
+      throw new JobError('ai_cancelled', { reason: 'cancelled', retry: scope !== null });
+    }
+    const evidence = createEvidence(db, scope);
+    const sourcesOfNames = createNameSources(evidence.chapters(), draft.names);
+    const depsFor = (texts: string[], quoted: Id[] = []): Set<Id> => {
+      const chapters = new Set([chapterId, ...quoted]);
+      for (const text of texts) for (const id of sourcesOfNames(text, chapters)) chapters.add(id);
+      return chapters;
+    };
+    const cardOf = (ref: string) => lookUp(refs.cards, ref);
+    const seen = new Set<string>();
+    const { blocks, explained, wishes } = createParts({
+      output: draft.output,
+      markOf: ({ phrase, kind, ref }) => {
+        const targetId = kind === 'card' ? cardOf(ref) : lookUp(refs.mysteries, ref);
+        return targetId ? [{ phrase, target: kind, targetId }] : [];
+      },
+      cardOf,
+      evidence,
+      depsFor,
+      seen,
+    });
+    if (blocks.length === 0) throw new JobError('ai_bad_output', { reason: 'bad_output' });
+    const body = RecapBody.parse({
+      ...old,
+      version: RECAP_VERSION,
+      blocks,
+      explained,
+      doubtfulPictures: 0,
+    } satisfies RecapBody);
+    const next = nextRev(db, ownerId);
+    db.prepare(
+      "UPDATE recaps SET body = ?, wishes = ?, pictures_state = 'searching', rev = ? WHERE id = ?",
+    ).run(JSON.stringify(body), JSON.stringify(wishes), next, recapId);
+    setDeps(db, 'recap', recapId, depsFor([...textsOf(body), ...wordsOf(wishes)], citedBy(body)));
+    jobs.enqueue(ownerId, {
+      kind: 'recap_pictures',
+      bookId,
+      chapterId,
+      targetId: recapId,
+      ord: recapPicturesOrd(ordOf(db, chapterId)),
+      dedupeKey: `recap_pictures:${recapId}`,
+    });
+    return next;
+  });
+  if (rev === null) return;
+  events.publish(ownerId, { type: 'sync', rev });
+  jobs.wake();
 };

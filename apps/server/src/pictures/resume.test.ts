@@ -1,11 +1,11 @@
-import { type Id, newId, type RecapBody } from '@epigraph/shared';
+import { type Id, newId, RECAP_VERSION, type RecapBody } from '@epigraph/shared';
 import { allOrds, fixtureCardId, fixtureIds, fixtureImage } from '@epigraph/shared/fixtures/tiny-novel';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Db } from '../db/index';
 import { setDeps, visibleRow } from '../db/visible';
 import { insertRow, storeTinyNovel } from '../db/visible-fixture';
 import { temporaryFolder } from '../epub/test-epub';
 import { createTestServices } from '../testing/index';
-import { spreadPictures } from './recap-pictures';
 import { resumePictureWork } from './resume';
 import { storeImage } from './store';
 
@@ -110,6 +110,8 @@ describe('pictures of cards in recaps', () => {
       const old = JSON.parse(recaps.find((recap) => recap.id === id)?.body as string) as RecapBody;
       const body: RecapBody = {
         ...old,
+        // The first recaps showed faces, and are the only ones in which they are exchanged.
+        version: undefined,
         cardIds: [odile, tessa],
         blocks: [
           { type: 'text', id: textId, body: { text, marks: [] }, sources: [] },
@@ -149,6 +151,11 @@ describe('pictures of cards in recaps', () => {
     };
     return { services, db, ownerId, recaps, write, give, shown, addFacts };
   };
+  /** Turns a recap into one of the current version, in which a caption tells what is to be seen. */
+  const renew = (db: Db, id: Id, wishes: object[]) =>
+    db
+      .prepare("UPDATE recaps SET body = json_set(body, '$.version', ?), wishes = ? WHERE id = ?")
+      .run(RECAP_VERSION, JSON.stringify(wishes), id);
   const placesOf = (shown: { imageId: Id }[][], imageId: Id) =>
     shown.flatMap((blocks, place) => (blocks.some((block) => block.imageId === imageId) ? [place] : []));
 
@@ -195,17 +202,34 @@ describe('pictures of cards in recaps', () => {
     expect(third).toMatchObject([{ imageId: stored, caption: 'The door' }]);
   });
 
-  it('gives recaps a main character as soon as it has a picture, but no poor or hidden one', () => {
-    const { db, ownerId, give, shown, addFacts } = setUp('Odile and Tessa open the door.', allOrds(4));
+  it('never puts another picture above the caption of a moment', async () => {
+    const { services, db, recaps, write, give, shown } = setUp('Tessa opens the door.');
+    const [ofCard, other, ofMoment] = [give(tessa), give(tessa), give(odile)];
+    db.prepare('UPDATE images SET description = ? WHERE id = ?').run('A girl on a rock', other);
+    const [first, second] = recaps.map(({ id }) => id) as [Id, Id];
+    const block = (imageId: Id) => ({ id: newId(), imageId, caption: 'The door', cardId: tessa });
+    const found = block(ofMoment);
+    write(first, [block(ofCard), found]);
+    renew(db, first, [{ blockId: found.id, cardId: tessa, found: ofMoment }]);
+    // The same picture of the card again, one chapter later.
+    write(second, [block(ofCard)]);
+    renew(db, second, []);
+    await resumePictureWork(services);
+    expect(shown().slice(0, 2)).toMatchObject([
+      [
+        { imageId: ofCard, caption: 'The door' },
+        { imageId: ofMoment, caption: 'The door' },
+      ],
+      [{ imageId: other, caption: 'A girl on a rock' }],
+    ]);
+  });
+
+  it('adds no face to a recap, because it explains nothing there', async () => {
+    const { services, give, shown, addFacts } = setUp('Odile and Tessa open the door.', allOrds(4));
     addFacts(tessa);
     give(odile);
-    spreadPictures(db, ownerId);
-    expect(shown()[0]).toMatchObject([{ cardId: odile, caption: 'Odile' }]);
-    give(tessa, { fit: 2 });
-    give(tessa, { chapter: 5 });
-    expect(spreadPictures(db, ownerId)).toBeNull();
-    const imageId = give(tessa);
-    expect(spreadPictures(db, ownerId)).not.toBeNull();
-    expect(shown()[0]).toContainEqual(expect.objectContaining({ imageId, cardId: tessa, caption: 'Tessa' }));
+    give(tessa);
+    await resumePictureWork(services);
+    expect(shown().flat()).toEqual([]);
   });
 });

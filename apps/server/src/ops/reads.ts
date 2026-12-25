@@ -1,6 +1,7 @@
 import type { Id, Timestamp } from '@epigraph/shared';
 import { type Db, nextRev, transact } from '../db/index';
 import { touchChapterDependents } from '../db/visible';
+import { planOutdated } from '../pipeline/outdated';
 import type { Services } from '../services';
 
 interface ChapterRow {
@@ -73,6 +74,7 @@ export const tickChapters = (services: Services, ownerId: Id, chapterIds: Id[], 
     }
     const ids = added.map((chapter) => chapter.id);
     resumePictures(services, ownerId, ids);
+    planOutdated(services);
     touchChapterDependents(db, ownerId, ids, nextRev(db, ownerId));
   });
 };

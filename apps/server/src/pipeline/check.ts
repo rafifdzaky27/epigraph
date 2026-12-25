@@ -49,6 +49,7 @@ export const checkQuotes = (recap: AiRecap, evidence: Evidence): AiRecap => {
         ? { ...point, visual: { ...point.visual, diagram: diagram(point.visual.diagram) } }
         : point,
     ),
+    explained: proven(recap.explained),
     missed: proven(recap.missed),
     scenes: proven(recap.scenes),
     cards: recap.cards.map((card) => ({
@@ -132,11 +133,14 @@ export const itemsWithUnknownNames = (recap: AiRecap, known: string): Set<string
   const statements = recapItems(recap)
     .filter(({ key }) => !/^cards\.\d+$/.test(key))
     .map(({ key, text }) => ({ key, words: capitalWords(rewritableText(recap, key) ?? text) }));
-  recap.scenes.forEach(({ title }, i) => {
+  const titles = (['points', 'explained', 'scenes'] as const).flatMap((list) =>
+    recap[list].map(({ title }, i) => ({ key: `${list}.${i}`, title })),
+  );
+  titles.forEach(({ key, title }) => {
     const titleWords = capitalWords(title);
     const opens = isTitleCase(title);
     statements.push({
-      key: `scenes.${i}`,
+      key,
       words: titleWords.map((item) => ({ ...item, opens: item.opens || opens })),
     });
   });

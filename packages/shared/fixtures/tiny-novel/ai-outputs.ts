@@ -28,11 +28,12 @@ const say = (text: string, quotes: AiQuote[], mentions: AiMention[] = []): AiTex
   mentions,
 });
 const point = (
+  title: string,
   text: string,
   quotes: AiQuote[],
   mentions: AiMention[] = [],
   visual: AiRecap['points'][number]['visual'] = null,
-): AiRecap['points'][number] => ({ ...say(text, quotes, mentions), visual });
+): AiRecap['points'][number] => ({ title, ...say(text, quotes, mentions), visual });
 const scene = (title: string, text: string, quotes: AiQuote[]): AiRecap['scenes'][number] => ({
   title,
   ...say(text, quotes),
@@ -62,6 +63,7 @@ const clue = (
   clues: clues.map(([text, quote]) => ({ text, quote })),
 });
 const recap = (parts: Partial<AiRecap> & Pick<AiRecap, 'summary' | 'points'>): AiRecap => ({
+  explained: [],
   missed: [],
   scenes: [],
   cards: [],
@@ -140,11 +142,13 @@ export const recapOutputs: Record<number, AiRecap> = {
     summary: 'The keeper of Gull Rock is buried and his door is locked, but the lamp burns that same night.',
     points: [
       point(
+        'The keeper is buried and the door is locked',
         'The old keeper of Gull Rock is buried and the lighthouse is locked behind him. No one in the town has another key.',
         [at(0, 'Nobody in Harrow Quay had a second key')],
         [card('Gull Rock')],
       ),
       point(
+        'The lamp burns without a keeper',
         'The lamp burns anyway, turning nine times with perfect timing. Odile Venn sees it and keeps it to herself.',
         [
           at(0, 'Nine, then a pause, then nine again'),
@@ -193,6 +197,7 @@ export const recapOutputs: Record<number, AiRecap> = {
     summary: 'Tessa finds her grandmother’s secret ledger of the lamp, and we hear that her mother drowned.',
     points: [
       point(
+        'Tessa finds the ledger',
         'Tessa Venn finds a ledger in which her grandmother has noted the lamp every night. Odile refuses to explain it.',
         [
           at(1, 'Lamp lit, it said, and then an hour, night after night'),
@@ -201,6 +206,7 @@ export const recapOutputs: Record<number, AiRecap> = {
         [card('Tessa Venn'), card('Odile Venn', 'Odile')],
       ),
       point(
+        'What happened to Isolde',
         'Tessa’s mother Isolde drowned off Gull Rock nine winters ago. The family hardly speaks of her.',
         [at(1, 'She had drowned off Gull Rock nine winters ago')],
         [card('Isolde Venn', 'Isolde')],
@@ -260,6 +266,7 @@ export const recapOutputs: Record<number, AiRecap> = {
     summary: 'Tessa and Pim walk to Gull Rock at low water and meet a tall grey bird on the Drowned Stair.',
     points: [
       point(
+        'The walk to Gull Rock',
         'At low water Tessa and her brother Pim walk half a mile north over the stones to Gull Rock.',
         [at(2, 'Gull Rock stands half a mile north of Harrow Quay')],
         [card('Pim Venn', 'Pim'), card('Gull Rock')],
@@ -294,11 +301,13 @@ export const recapOutputs: Record<number, AiRecap> = {
         },
       ),
       point(
+        'The stair into black water',
         'Under the lighthouse a stair leads down into black water. Fishermen stay away from the Drowned Stair.',
         [at(2, 'called it the Drowned Stair and would not anchor near it')],
         [card('Drowned Stair')],
       ),
       point(
+        'A grey bird answers Pim',
         'A grey bird as tall as Pim sits there and repeats his words in his own voice.',
         [at(2, 'It was as tall as Pim, with a beak like a bent spoon')],
         [card('Grey bird', 'grey bird')],
@@ -348,6 +357,7 @@ export const recapOutputs: Record<number, AiRecap> = {
     summary: 'Corvin Hale explains that the bird is a tollbird: it only repeats what somebody really said.',
     points: [
       point(
+        'Corvin Hale names the bird',
         'The salt merchant Corvin Hale tells the children that the bird is a tollbird, which repeats sounds it has heard.',
         [at(3, 'It keeps the last sound it was given and pays it out later')],
         [card('Corvin Hale'), card('Tollbird', 'tollbird')],
@@ -357,11 +367,15 @@ export const recapOutputs: Record<number, AiRecap> = {
           card: 'Tollbird',
           caption: 'A tollbird, tall and grey with a spoon-shaped beak',
           search: 'tall grey bird spoon beak',
+          otherSearches: ['shoebill bird'],
+          drawing: 'A tall grey bird with a spoon-shaped beak stands on wet stones.',
         },
       ),
-      point('Tollbirds never invent anything, so whatever one says was once said by a person.', [
-        at(3, 'So whatever it says, somebody said it first'),
-      ]),
+      point(
+        'Why a tollbird cannot lie',
+        'Tollbirds never invent anything, so whatever one says was once said by a person.',
+        [at(3, 'So whatever it says, somebody said it first')],
+      ),
     ],
     missed: [
       say('Corvin knew Tessa’s mother, and she was curious about the bird too.', [
@@ -395,14 +409,17 @@ export const recapOutputs: Record<number, AiRecap> = {
     summary: 'At a bad supper we see how little Marten and Odile Venn tell the children.',
     points: [
       point(
+        'The Venns at dinner',
         'Marten Venn, a boatbuilder, is Odile’s son and was married to Isolde.',
         [at(4, 'Odile Venn passed her son the salt'), at(4, 'I married a woman who liked everything')],
         [card('Marten Venn')],
         familyTree,
       ),
-      point('He notices that Odile is writing in the ledger again, and she does not answer.', [
-        at(4, 'you have been writing in that book again'),
-      ]),
+      point(
+        'Marten sees the ledger',
+        'He notices that Odile is writing in the ledger again, and she does not answer.',
+        [at(4, 'you have been writing in that book again')],
+      ),
     ],
     missed: [
       say('When Pim asks about his mother, Marten leaves and stays away until dark.', [
@@ -457,6 +474,7 @@ export const recapOutputs: Record<number, AiRecap> = {
       'The Lamp Watch rows out to catch whoever lights the lamp and fails, but Tessa sees a lantern move.',
     points: [
       point(
+        'Four boats on one rope',
         'The Lamp Watch rows out in four boats on one rope, with Odile in the lead and Marten behind her.',
         [at(5, 'four boats joined by one tarred rope')],
         [card('Lamp Watch')],
@@ -512,11 +530,12 @@ export const recapOutputs: Record<number, AiRecap> = {
         },
       ),
       point(
+        'The lamp goes dark',
         'The lamp goes dark as they come near and is lit again once they turn back.',
         [at(5, 'the boats turned for home, and behind them it was lit again')],
         [mystery('The lamp goes dark', LAMP_MYSTERY)],
       ),
-      point('Tessa, hidden under the nets, sees a lantern cross the gallery.', [
+      point('A lantern on the gallery', 'Tessa, hidden under the nets, sees a lantern cross the gallery.', [
         at(5, 'she saw a lantern cross the gallery'),
       ]),
     ],
@@ -557,11 +576,13 @@ export const recapOutputs: Record<number, AiRecap> = {
     summary: 'Alone on the Drowned Stair, Tessa hears three knocks from under the stone.',
     points: [
       point(
+        'Tessa goes down alone',
         'Tessa returns alone when the sea is far out and the Drowned Stair is dry further down than usual.',
         [at(6, 'the Drowned Stair was dry to the seventeenth step')],
         [card('Drowned Stair')],
       ),
       point(
+        'Something answers from below',
         'Something knocks three times from below, and stops when she knocks back.',
         [at(6, 'three slow knocks, from under the stone'), at(6, 'The knocking stopped at once')],
         [mystery('Something knocks three times', KNOCK_MYSTERY)],
@@ -598,11 +619,13 @@ export const recapOutputs: Record<number, AiRecap> = {
     summary: 'Corvin Hale leaves supplies on the stones each month and is paid in salt lanterns.',
     points: [
       point(
+        'The load on the stones',
         'Corvin Hale secretly leaves oil, candles, bread and ink on the stones each month.',
         [at(7, 'packed a crate that he entered in no book')],
         [card('Corvin Hale')],
       ),
       point(
+        'What Corvin is paid',
         'He is paid with a finely cut salt lantern, made by someone he has never asked about.',
         [at(7, 'one salt lantern, cut so finely that the light came through it pink')],
         [card('Salt lantern', 'salt lantern')],
@@ -639,6 +662,7 @@ export const recapOutputs: Record<number, AiRecap> = {
     summary: 'Tessa walks into the lighthouse and meets a masked keeper who knows her grandmother’s name.',
     points: [
       point(
+        'The masked keeper',
         'The lighthouse door is open, and Tessa meets a masked keeper at the lamp.',
         [at(8, 'with a mask of sailcloth and one fishskin glove')],
         [card('The keeper', 'masked keeper')],
@@ -648,11 +672,21 @@ export const recapOutputs: Record<number, AiRecap> = {
           card: 'The keeper',
           caption: 'The keeper in a long coat and a sailcloth mask',
           search: 'lighthouse keeper sailcloth mask long coat',
+          otherSearches: [],
+          drawing: 'A person in a long coat and a sailcloth mask stands beside a lamp.',
         },
       ),
-      point('The keeper sends her away with a message for Odile.', [
+      point('A message for Odile', 'The keeper sends her away with a message for Odile.', [
         at(8, 'Tell Odile that the lamp is in order'),
       ]),
+    ],
+    explained: [
+      {
+        title: 'Why does the keeper wear a mask?',
+        ...say('The keeper does not say. It is still open who is behind it.', [
+          at(8, 'with a mask of sailcloth and one fishskin glove'),
+        ]),
+      },
     ],
     missed: [
       say('The keeper trims the wick with the left hand, like whoever cuts the salt lanterns.', [
@@ -689,11 +723,13 @@ export const recapOutputs: Record<number, AiRecap> = {
     summary: 'During slackwater the tollbird sings in the voice of Pim’s mother.',
     points: [
       point(
+        'The sea stands still',
         'Twice a month the sea stands still for an hour, called slackwater, and the tollbird sings.',
         [at(9, 'Twice a month the sea stands still for an hour')],
         [card('Slackwater', 'slackwater')],
       ),
       point(
+        'The bird sings a wrong word',
         'It sings a skipping song with the mistake that Isolde always made. Pim has heard it for years.',
         [at(9, 'She always got the third line wrong')],
         [card('Isolde Venn', 'Isolde')],
@@ -728,11 +764,13 @@ export const recapOutputs: Record<number, AiRecap> = {
       'The keeper takes off the mask. She is Isolde, who never drowned and has lit the lamp ever since.',
     points: [
       point(
+        'Tessa works it out',
         'Tessa reasons that someone must have sung to the bird this year, and asks the keeper to take off the mask.',
         [at(10, 'Somebody sang to it this year')],
         [card('The keeper', 'keeper')],
       ),
       point(
+        'The mask comes off',
         'The keeper is Isolde Venn. She did not drown, and she has lit the lamp every night.',
         [
           at(10, 'I did not drown'),
@@ -823,11 +861,13 @@ export const recapOutputs: Record<number, AiRecap> = {
     summary: 'Marten has known for years that Isolde is alive. He swore not to ask what she is guarding.',
     points: [
       point(
+        'Nine letters in a tin',
         'Marten has nine letters to Gull Rock in a tin, none of them sent.',
         [at(11, 'nine letters, one for each winter')],
         [card('Marten Venn', 'Marten')],
       ),
       point(
+        'What Marten swore',
         'He saw Isolde at the lamp in the first year, and she made him swear not to ask what she guards.',
         [at(11, 'I saw her at the lamp the first year'), at(11, 'That I would not ask what she is guarding')],
       ),
@@ -860,11 +900,14 @@ export const recapOutputs: Record<number, AiRecap> = {
     summary: 'Odile knew as well. She burns the page that recorded how Isolde left.',
     points: [
       point(
+        'The page that Odile hid',
         'Odile had noted the hour at which Isolde walked out over the stones, and hid the page.',
         [at(12, 'the hour at which her son’s wife had walked out over the stones')],
         [card('Odile Venn', 'Odile')],
       ),
-      point('She burns it now.', [at(12, 'She burned the page now, and warmed her hands on it')]),
+      point('The page burns', 'She burns it now.', [
+        at(12, 'She burned the page now, and warmed her hands on it'),
+      ]),
     ],
     missed: [say('Isolde left on purpose.', [at(12, 'did not look back')])],
     scenes: [
@@ -886,11 +929,13 @@ export const recapOutputs: Record<number, AiRecap> = {
       'Isolde shows her children an iron grating under the stair. Something behind it knocks, now four times.',
     points: [
       point(
+        'The grating below the stair',
         'At the bottom of the Drowned Stair is a grating with marks made from below.',
         [at(13, 'the marks on it had been made from below')],
         [card('Drowned Stair')],
       ),
       point(
+        'Four knocks',
         'Isolde has listened for nine winters and does not know what it is. This time it knocks four times.',
         [
           at(13, 'That is all I know, and I have listened for nine winters'),
@@ -932,11 +977,13 @@ export const recapOutputs: Record<number, AiRecap> = {
     summary: 'Isolde comes home and the lamp stays dark, while the bird repeats four knocks over the water.',
     points: [
       point(
+        'The family rows home',
         'The family rows home with Isolde, and the lamp stays dark.',
         [at(14, 'for the first night in living memory the lamp stayed dark')],
         [card('Isolde Venn', 'Isolde')],
       ),
       point(
+        'The last knocks',
         'Behind them the tollbird repeats four knocks.',
         [at(14, 'four knocks, slow and patient, over the flat black water')],
         [card('Tollbird', 'tollbird')],

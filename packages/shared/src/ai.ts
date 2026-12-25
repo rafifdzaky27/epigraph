@@ -123,6 +123,12 @@ export const AiPictureWish = z.object({
 });
 export type AiPictureWish = z.infer<typeof AiPictureWish>;
 
+/** The wish of a recap, for which more is searched and which can be drawn. */
+export const AiMomentWish = AiPictureWish.extend({
+  otherSearches: z.array(z.string()).describe('Up to two wider searches, for when the first finds nothing'),
+  drawing: z.string().describe('What an illustrator has to draw, from the text only and without names'),
+});
+
 export const AiDiagramWish = z.object({
   type: z.literal('diagram'),
   caption: z.string(),
@@ -130,7 +136,7 @@ export const AiDiagramWish = z.object({
 });
 export type AiDiagramWish = z.infer<typeof AiDiagramWish>;
 
-export const AiVisual = z.discriminatedUnion('type', [AiPictureWish, AiDiagramWish]);
+export const AiVisual = z.discriminatedUnion('type', [AiMomentWish, AiDiagramWish]);
 export type AiVisual = z.infer<typeof AiVisual>;
 
 export const AiCardUpdate = z.object({
@@ -179,8 +185,9 @@ export type AiProposedAnswer = z.infer<typeof AiProposedAnswer>;
 export const AiRecap = z.object({
   summary: z.string().describe('One or two sentences for "Previously on"'),
   points: z
-    .array(AiText.extend({ visual: AiVisual.nullable() }))
-    .describe('About five main points. A visual only where it explains more than words, at most three'),
+    .array(AiText.extend({ title: z.string(), visual: AiVisual.nullable() }))
+    .describe('The chapter explained in four to seven parts, most of them with a visual'),
+  explained: z.array(AiText.extend({ title: z.string() })).describe('Two to five things that can confuse'),
   missed: z.array(AiText).describe('Two to four things the reader might have missed'),
   scenes: z.array(AiText.extend({ title: z.string() })),
   cards: z.array(AiCardUpdate),
@@ -190,6 +197,10 @@ export const AiRecap = z.object({
   suggestedQuestions: z.array(z.string()).describe('Two or three questions the read chapters can answer'),
 });
 export type AiRecap = z.infer<typeof AiRecap>;
+
+/** The parts of a recap that explain the chapter, for a recap that was written before they existed. */
+export const AiRecapParts = AiRecap.pick({ points: true, explained: true });
+export type AiRecapParts = z.infer<typeof AiRecapParts>;
 
 /** A look at all cards together, after the recaps. It fills what a chapter alone does not show. */
 export const AiReview = z.object({

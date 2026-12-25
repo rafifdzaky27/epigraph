@@ -63,18 +63,23 @@ const NextStep = ({ book, chapters }: { book: Book; chapters: readonly Chapter[]
       type: 'read.tick',
       payload: { bookId: book.id, chapterIds: list.map((chapter) => chapter.id) },
     });
-  if (suggestion) {
+  if (suggestion && suggestion.toTick.length > 0) {
+    const [first, ...others] = suggestion.toTick;
     return (
       <div className={styles.suggestion}>
         <StatusMessage
           icon={BookBookmarkIcon}
-          primary={{ label: 'Update', onClick: () => tick(suggestion.toTick) }}
+          primary={{ label: 'Mark as read', onClick: () => tick(suggestion.toTick) }}
           secondary={{
             label: 'Not now',
             onClick: () => dispatch({ type: 'position.dismiss', payload: { bookId: book.id } }),
           }}
         >
-          Readest says you reached {chapterInSentence(suggestion.chapter)}. Update?
+          {`In Readest you are in ${chapterInSentence(suggestion.chapter)}. ${
+            first && others.length === 0
+              ? `Mark ${chapterInSentence(first)} as read too?`
+              : `Mark the ${suggestion.toTick.length} unread chapters before it as read?`
+          }`}
         </StatusMessage>
       </div>
     );
@@ -97,6 +102,7 @@ export const BookBlock = ({ book, chapters }: { book: Book; chapters: readonly C
   const session = useSession();
   const series = library?.series.find((item) => item.id === book.seriesId);
   const last = furthestRead(chapters);
+  const elsewhere = useSuggestion(book.id);
   const position = positionLabel(chapters);
   const openPictures = () => setChoosing(true);
   return (
@@ -135,6 +141,9 @@ export const BookBlock = ({ book, chapters }: { book: Book; chapters: readonly C
       {chapters.length > 0 && (
         <>
           <p className={styles.position}>{position}</p>
+          {elsewhere?.toTick.length === 0 && (
+            <p className="t-small">{`Reading ${chapterInSentence(elsewhere.chapter)} in Readest`}</p>
+          )}
           <ReadingLine read={book.chaptersRead} total={book.chaptersTotal} label={position} />
           <div className={styles.actions}>
             <NextStep book={book} chapters={chapters} />

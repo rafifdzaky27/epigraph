@@ -16,8 +16,8 @@ export const REVIEW_SYSTEM = `You look after the "who is who" of a reading compa
 ${RULES}
 
 FIELDS
-- cards: known cards that need a better text. Include every character with three or more facts, and every other card whose summary only tells the latest event or is unclear.
-  - "summary": two or three sentences, 60 words at most. The first sentence says who or what this is: role, family or people, and what they are known for. Then where things stand now. Never begin with an event.
+- cards: one entry for every card in <rewrite>, with none left out, and for every other card whose summary only tells the latest event or is unclear.
+  - "summary": two or three sentences, 60 words at most. The first sentence says who or what this is: role, family or people, and what they are known for. For a person, add one thing that helps to picture them, if the facts have it. Then where things stand now. Never begin with an event, and never tell only the newest chapter.
   - "name": only when the card has a wrong main name. For example a card is called after a species or a job although the text gives this one a proper name. Use a name from its "name" or "aliases". Otherwise null.
 - relationships: ties between known cards that the text states and that <known> does not list yet. Go through the main characters one by one and look for parents, children, brothers and sisters, husbands and wives, promised couples, other family, close friends and companions, commanders, masters, teachers, and the group they belong to. <passages> holds sentences that may prove them, and every quote in <known> may be used again.
   - "from" is the <type> of "to": the parent, the member, the one who serves or leads.

@@ -18,6 +18,9 @@ import { areTicked } from '../pipeline/evidence';
 import { createNameSources, namesOfCards } from '../pipeline/names';
 import { type PictureWish, pictureWishes } from '../pipeline/wishes';
 
+/** From this many facts on, the book says much about a card, and its picture matters most. */
+export const MAIN_FACTS = 10;
+
 /** What a picture should show. Built from visible rows only. */
 export interface Subject {
   bookId: Id;
@@ -27,7 +30,7 @@ export interface Subject {
   cardId: Id | null;
   /** Words for the web search. */
   query: string;
-  /** Other words for the same, for when the first ones find nothing. Built from the name and the book only. */
+  /** Other words for the same, for when the first ones find nothing. Built from names that the reader knows. */
   otherQueries?: string[];
   /** Ticked chapters that the subject comes from, in reading order. Never empty. */
   chapterIds: Id[];
@@ -103,6 +106,15 @@ export const bookNames = (db: Db, ownerId: Id, bookId: Id): BookNames => {
 const queryFor = (words: string, { title, series }: BookNames): string =>
   `${words} ${series ?? title} fan art`.replace(/\s+/g, ' ').trim().slice(0, 200);
 
+/** The group that the facts of a card name most, such as a crew or an order. */
+const groupIn = (db: Db, ownerId: Id, bookId: Id, card: Card): string | null => {
+  const counted = promptContext(db, ownerId, bookId)
+    .cards.filter((other) => other.kind === 'group' && other.id !== card.id)
+    .map(({ name }) => ({ name, times: card.facts.filter((fact) => holdsName(fact.text, name)).length }))
+    .sort((a, b) => b.times - a.times)[0];
+  return counted && counted.times > 1 ? counted.name : null;
+};
+
 const cardSubject = (db: Db, ownerId: Id, card: Card): Subject => {
   const bookId = db
     .prepare<[Id], Id>('SELECT book_id FROM chapters WHERE id = ?')
@@ -119,6 +131,13 @@ const cardSubject = (db: Db, ownerId: Id, card: Card): Subject => {
     cardId: card.id,
     query,
     otherQueries: [
+      // Most fan art of a famous character shows a later book. These words find how the reader knows them.
+      ...(card.kind === 'character' && card.facts.length >= MAIN_FACTS
+        ? [
+            words(card.name, groupIn(db, ownerId, bookId, card), 'art'),
+            words(card.name, 'portrait', names.series ?? names.title),
+          ]
+        : []),
       // Sites of artists want all words in the title or the tags, so fewer words find more.
       words(card.name, names.series ?? names.title),
       words(card.name, names.title, names.author, 'art'),
@@ -133,16 +152,19 @@ export const wishSubject = (
   db: Db,
   ownerId: Id,
   recap: { id: Id; bookId: Id; chapterId: Id },
-  wish: Pick<PictureWish, 'subject' | 'caption' | 'search' | 'cardId' | 'deps'>,
+  wish: Pick<PictureWish, 'subject' | 'caption' | 'search' | 'otherSearches' | 'cardId' | 'deps'>,
 ): Subject => {
   const visible = visibleRow(db, ownerId, 'recap', recap.id)?.data;
   if (!visible) throw new JobError('ai_cancelled', { reason: 'cancelled' });
+  const names = bookNames(db, ownerId, recap.bookId);
   return {
     bookId: recap.bookId,
     name: wish.caption,
     kind: wish.subject,
-    cardId: wish.cardId,
-    query: queryFor(wish.search, bookNames(db, ownerId, recap.bookId)),
+    // Also for a place that has a card: here the picture has to show what the recap tells.
+    cardId: null,
+    query: queryFor(wish.search, names),
+    otherQueries: (wish.otherSearches ?? []).map((words) => queryFor(words, names)),
     chapterIds: [recap.chapterId],
     nameDeps: [
       ...visible.deps,
@@ -192,6 +214,7 @@ export const subjectOf = (db: Db, ownerId: Id, target: PictureTarget): Subject =
     subject: wish?.subject ?? 'scene',
     caption: block.caption,
     search: wish?.search ?? block.caption,
+    ...(wish?.otherSearches && { otherSearches: wish.otherSearches }),
     cardId: block.cardId,
     deps: wish?.deps ?? [],
   });
@@ -235,6 +258,12 @@ export const knownFacts = (db: Db, ownerId: Id, subject: Subject): Known => {
   for (const recap of context.recaps) {
     if (subject.chapterIds.includes(recap.chapterId) && recap.body) {
       add(recap.chapterId, recap.body.summary, recap.deps);
+      // A moment is judged by what the recap tells about its chapter. All of that was checked before.
+      if (subject.cardId === null) {
+        for (const block of recap.body.blocks) {
+          if (block.type === 'text') add(recap.chapterId, block.body.text, recap.deps);
+        }
+      }
     }
   }
   for (const card of cards) {

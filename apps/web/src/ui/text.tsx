@@ -85,6 +85,14 @@ export const RichTextView = ({ value, bookId }: { value: RichText; bookId: Id })
     return <span key={key}>{text}</span>;
   });
 
+/** A part of a recap below its own title. */
+export const RecapPart = ({ title, children }: { title: string; children: ReactNode }) => (
+  <div className={cx('t-recap', styles.part)}>
+    <h3 className="t-name">{title}</h3>
+    <div className={styles.pointBody}>{children}</div>
+  </div>
+);
+
 /** One point of a recap, with a dot in front. Pictures of the point may follow the text. */
 export const RecapPoint = ({ children }: { children: ReactNode }) => (
   <div className={cx('t-recap', styles.point)}>

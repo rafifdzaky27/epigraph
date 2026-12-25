@@ -48,6 +48,13 @@
   background: var(--color-accent);
   content: "";
 }
+.part + .part {
+  margin-top: 16px;
+}
+.part h3 {
+  margin-bottom: 8px;
+  text-wrap: balance;
+}
 .pointBody > * + * {
   margin-top: 10px;
 }

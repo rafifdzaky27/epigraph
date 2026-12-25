@@ -18,6 +18,7 @@ import {
   type Palette,
   parseChapterKey,
   type QuoteMatch,
+  RECAP_VERSION,
   type RecapBody,
   resolveDiagram,
   type ServerStatus,
@@ -291,7 +292,7 @@ export const tinyNovelRows = (options: TinyNovelOptions): SyncRow[] => {
   for (const ord of readOrds) {
     const output = recapOutputs[ord];
     if (!output) continue;
-    const texts: AiText[] = [...output.points, ...output.missed, ...output.scenes];
+    const texts: AiText[] = [...output.points, ...output.explained, ...output.missed, ...output.scenes];
     const evidence = texts.flatMap((item) => item.quotes);
     for (const { visual } of output.points) {
       if (visual?.type !== 'diagram') continue;
@@ -309,9 +310,10 @@ export const tinyNovelRows = (options: TinyNovelOptions): SyncRow[] => {
     const seen = new Set<string>();
     let blockNumber = ord * 100;
     const blockId = () => fixtureId('block', blockNumber++);
-    const textBlock = (item: AiText): TextBlock => ({
+    const textBlock = (item: AiText & { title?: string }): TextBlock => ({
       type: 'text',
       id: blockId(),
+      ...(item.title && { title: item.title }),
       body: markText(item.text, marksOf(item.mentions), seen),
       sources: sourcesOf(item.quotes),
     });
@@ -333,8 +335,10 @@ export const tinyNovelRows = (options: TinyNovelOptions): SyncRow[] => {
         : [block];
     });
     const body: RecapBody = {
+      version: RECAP_VERSION,
       summary: output.summary,
       blocks,
+      explained: output.explained.map(textBlock),
       missed: output.missed.map(textBlock),
       scenes: output.scenes.map((item) => {
         const { type: _, ...block } = textBlock(item);

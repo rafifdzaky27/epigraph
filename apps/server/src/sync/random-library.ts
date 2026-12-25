@@ -1,4 +1,12 @@
-import type { Id, Op, OpInput, SyncResponse, SyncRow, SyncType } from '@epigraph/shared';
+import {
+  type Id,
+  type Op,
+  type OpInput,
+  RECAP_VERSION,
+  type SyncResponse,
+  type SyncRow,
+  type SyncType,
+} from '@epigraph/shared';
 import * as fc from 'fast-check';
 import { type Db, nextRev, transact } from '../db/index';
 import { type DepEntity, setDeps } from '../db/visible';
@@ -235,6 +243,7 @@ export const storeLibrary = (db: Db, ownerId: Id, owner: number, shape: LibraryS
         book_id: chapter.bookId,
         chapter_id: chapter.id,
         body: JSON.stringify({
+          version: RECAP_VERSION,
           summary: text(needed, recap.held ? `secret#${recapId}#` : 'summary'),
           blocks: [
             { type: 'text', id: id(), body: { text: text(needed), marks: [] }, sources: [] },

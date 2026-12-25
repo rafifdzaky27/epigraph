@@ -1,14 +1,4 @@
-import {
-  type Card,
-  type CardKind,
-  type Id,
-  MAX_RECAP_VISUALS,
-  newId,
-  type PictureBlock,
-  type PictureSubject,
-  type RecapBody,
-  sureNames,
-} from '@epigraph/shared';
+import { type Card, type Id, type PictureBlock, type RecapBody, sureNames } from '@epigraph/shared';
 import { holdsName } from '../db/holds-name';
 import { type Db, nextRev, transact } from '../db/index';
 import { visibleRow } from '../db/visible';
@@ -17,23 +7,10 @@ import { USABLE_FIT } from './check';
 import { distance } from './prepare';
 import { SAME_PICTURE } from './search';
 
-/** Pictures that a recap gets when enough can be found. */
+/** With fewer pictures than this, a recap gets a drawing of a moment that nobody has painted. */
 export const ENOUGH = 2;
-/** From this many facts on, the book says much about a card, and its picture matters most. */
-export const MAIN_FACTS = 10;
 /** At least so many other recaps stand between two that show the same picture. */
 const RECAPS_BETWEEN = 6;
-
-/** Kinds of cards that have something to show. */
-export const SUBJECTS: Partial<Record<CardKind, PictureSubject>> = {
-  character: 'character',
-  creature: 'creature',
-  place: 'place',
-  object: 'object',
-};
-
-export const isMain = (card: Card): boolean =>
-  (card.kind === 'character' || card.kind === 'creature') && card.facts.length >= MAIN_FACTS;
 
 /**
  * The fullest name of a card that stands in a text. The caption of its pictures: the card can have a name
@@ -53,8 +30,6 @@ interface Recap {
   /** Its place among the recaps of the book. */
   place: number;
   body: RecapBody;
-  /** All its pictures are found, and the reader may see it. */
-  isOpen: boolean;
   /** Pictures that the reader changed (the new one) or removed (null), by block. */
   edits: Map<Id, Id | null>;
   /** Pictures that were searched for the words of the recap, by block. Their caption is right. */
@@ -68,12 +43,12 @@ export const recapsOf = (db: Db, ownerId: Id, bookId: Id) => {
     'SELECT block_id AS blockId, removed, image_id AS imageId FROM recap_edits WHERE recap_id = ?',
   );
   const recaps = db
-    .prepare<[Id, Id], { id: Id; body: string; wishes: string; state: string }>(
-      `SELECT x.id, x.body, x.wishes, x.pictures_state AS state FROM recaps x
+    .prepare<[Id, Id], { id: Id; body: string; wishes: string }>(
+      `SELECT x.id, x.body, x.wishes FROM recaps x
        JOIN chapters ch ON ch.id = x.chapter_id WHERE x.owner_id = ? AND x.book_id = ? ORDER BY ch.ord`,
     )
     .all(ownerId, bookId)
-    .map(({ id, body, wishes, state }, place): Recap => {
+    .map(({ id, body, wishes }, place): Recap => {
       const found = (JSON.parse(wishes ?? '[]') as PictureWish[]).flatMap((wish): [Id, Id][] =>
         wish.found ? [[wish.blockId, wish.found]] : [],
       );
@@ -81,7 +56,6 @@ export const recapsOf = (db: Db, ownerId: Id, bookId: Id) => {
         id,
         place,
         body: JSON.parse(body) as RecapBody,
-        isOpen: state === 'done' && Boolean(visibleRow(db, ownerId, 'recap', id)?.data.body),
         edits: new Map(
           editsOf.all(id).flatMap(({ blockId, removed, imageId }): [Id, Id | null][] => {
             if (removed === 1) return [[blockId, null]];
@@ -153,6 +127,8 @@ export const recapsOf = (db: Db, ownerId: Id, bookId: Id) => {
   /** A picture that stands for a card and may be exchanged for another one of it. */
   const isPortrait = (recap: Recap, block: PictureBlock): boolean => {
     if (block.cardId === null || recap.edits.has(block.id)) return false;
+    // It was searched for this very moment, and nobody claims that it is a picture of the card.
+    if (recap.body.version && recap.found.get(block.id) === block.imageId) return false;
     const card = cardOf(block.cardId);
     const isOfCard = card !== null && picturesOf(card).includes(block.imageId);
     if (isBookPicture.get(block.imageId)) return isOfCard;
@@ -184,7 +160,8 @@ const correct = (db: Db, ownerId: Id, all: Recaps, recap: Recap): void => {
     // A picture that is hidden now comes back with the tick of its chapter.
     const isHidden = isStored(db, block.imageId) && !visibleRow(db, ownerId, 'image', block.imageId);
     if (!card || isHidden) return [block];
-    const caption = nameIn(card, text);
+    // The first recaps showed faces with a name below. The later ones say what is to be seen.
+    const caption = recap.body.version ? block.caption : nameIn(card, text);
     if (!caption) return [];
     const before = all
       .placesOf(block.imageId, block.id)
@@ -195,71 +172,20 @@ const correct = (db: Db, ownerId: Id, all: Recaps, recap: Recap): void => {
       before.every((place) => all.isFar(recap, place)) &&
       !(before.length > 0 && other?.times === 0);
     if (stays) return [{ ...block, caption }];
-    return other ? [{ ...block, caption, imageId: other.imageId }] : [];
+    if (!other) return [];
+    // A caption tells what is to be seen, so it goes with its picture.
+    const seen = recap.body.version && visibleRow(db, ownerId, 'image', other.imageId)?.data.description;
+    return [{ ...block, caption: seen || caption, imageId: other.imageId }];
   });
   if (JSON.stringify(blocks) === JSON.stringify(recap.body.blocks)) return;
   recap.body = { ...recap.body, blocks };
   recap.changed = true;
 };
 
-/** Adds the picture of one card that the points name. Those that recaps show least come first. */
-const addPortrait = (all: Recaps, recap: Recap, wanted: (card: Card) => boolean): boolean => {
-  const { blocks, cardIds } = recap.body;
-  const marked = blocks.flatMap((block) =>
-    block.type === 'text' ? block.body.marks.flatMap((m) => (m.target === 'card' ? m.targetId : [])) : [],
-  );
-  const there = new Set(blocks.map((block) => (block.type === 'picture' ? block.cardId : null)));
-  const text = pointsOf(recap.body);
-  const best = [...new Set([...marked, ...cardIds])]
-    .flatMap((id) => {
-      const card = there.has(id) ? null : all.cardOf(id);
-      const caption = card && SUBJECTS[card.kind] && wanted(card) ? nameIn(card, text) : null;
-      const at = blocks.findIndex(
-        (block, index) =>
-          card &&
-          block.type === 'text' &&
-          (blocks[index + 1]?.type ?? 'text') === 'text' &&
-          nameIn(card, block.body.text) !== null,
-      );
-      const picture = card && caption && at >= 0 ? all.pick(card, recap) : null;
-      return card && caption && picture ? [{ card, caption, at, ...picture }] : [];
-    })
-    .sort((a, b) => a.times - b.times || b.card.facts.length - a.card.facts.length)[0];
-  if (!best) return false;
-  const { card, caption, at, imageId } = best;
-  const block: PictureBlock = { type: 'picture', id: newId(), imageId, caption, cardId: card.id };
-  recap.body = { ...recap.body, blocks: blocks.toSpliced(at + 1, 0, block) };
-  recap.changed = true;
-  return true;
-};
-
-const addMain = (all: Recaps, recap: Recap): void => {
-  const isMainId = (id: Id | null) => {
-    const card = id && all.cardOf(id);
-    return Boolean(card && isMain(card));
-  };
-  const { body, changed } = recap;
-  if (body.blocks.some((block) => block.type === 'picture' && isMainId(block.cardId))) return;
-  if (body.blocks.filter((block) => block.type !== 'text').length >= MAX_RECAP_VISUALS) {
-    const lesser = body.blocks.findLast((block) => block.type === 'picture' && all.isPortrait(recap, block));
-    if (!lesser) return;
-    recap.body = { ...body, blocks: body.blocks.filter((block) => block !== lesser) };
-  }
-  if (!addPortrait(all, recap, isMain)) Object.assign(recap, { body, changed });
-};
-
-const addOthers = (all: Recaps, recap: Recap): void => {
-  const count = (type: 'picture' | 'diagram') =>
-    recap.body.blocks.filter((block) => block.type === type).length;
-  while (count('picture') < ENOUGH && count('picture') + count('diagram') < MAX_RECAP_VISUALS) {
-    if (!addPortrait(all, recap, () => true)) return;
-  }
-};
-
 /**
- * Spreads the stored pictures of the cards over the recaps, without AI. Exchanges repeated ones, then gives
- * each recap a main character of its chapter, then fills up. What the reader changed stays, and a recap from
- * which the reader removed a picture gets no new ones. A second run changes nothing. Returns the new rev.
+ * Keeps the pictures of cards in the recaps right, without AI: exchanges repeated ones and takes out those that
+ * do not belong to the card any more. It never adds one, because a face beside a text explains nothing. What the
+ * reader changed stays. A second run changes nothing. Returns the new rev.
  */
 export const spreadPictures = (db: Db, ownerId: Id): number | null =>
   transact(db, () => {
@@ -270,9 +196,6 @@ export const spreadPictures = (db: Db, ownerId: Id): number | null =>
     const changed = books.flatMap((bookId) => {
       const all = recapsOf(db, ownerId, bookId);
       for (const recap of all.recaps) correct(db, ownerId, all, recap);
-      const open = all.recaps.filter(({ isOpen, edits }) => isOpen && ![...edits.values()].includes(null));
-      for (const recap of open) addMain(all, recap);
-      for (const recap of open) addOthers(all, recap);
       return all.recaps.filter((recap) => recap.changed);
     });
     if (changed.length === 0) return null;

@@ -58,6 +58,11 @@ export const KosyncKeyDialog = ({ replaces, onClose }: { replaces: boolean; onCl
                 </div>
               ))}
             </dl>
+            <p className="t-small">
+              If Cloudflare Access protects this server, Readest also needs the two lines of your service
+              token under Custom Headers: CF-Access-Client-Id and CF-Access-Client-Secret. Without them it
+              says that the registration failed.
+            </p>
             <Button variant="main" onClick={onClose}>
               Done
             </Button>

@@ -1,4 +1,4 @@
-import { AiQuote, AiRecap, ApiError, chapterLabel, type Id } from '@epigraph/shared';
+import { AiQuote, AiRecap, AiRecapParts, ApiError, chapterLabel, type Id } from '@epigraph/shared';
 import { z } from 'zod';
 import type { AiRequest, AiResult } from '../ai/index';
 import { type Db, nextRev, transact } from '../db/index';
@@ -7,7 +7,7 @@ import type { Services } from '../services';
 import { type AuditItem, auditContent } from './audit';
 import { checkQuotes, itemsWithUnknownNames, tidy } from './check';
 import { chapterTag, contextAsOf, describeKnowledge } from './context';
-import { areTicked, createEvidence, type Evidence, readScope } from './evidence';
+import { areTicked, createEvidence, type Evidence, type ReadScope, readScope } from './evidence';
 import {
   diagramQuotes,
   type Replacement,
@@ -17,9 +17,10 @@ import {
   rewritableText,
   subjectOf,
 } from './items';
-import { RECAP_SYSTEM } from './prompts/recap';
+import { isOutdated } from './outdated';
+import { RECAP_PARTS_SYSTEM, RECAP_SYSTEM } from './prompts/recap';
 import { REWRITE_SYSTEM } from './prompts/rewrite';
-import { publishRecap } from './publish';
+import { publishRecap, publishRecapParts } from './publish';
 import { runReview } from './review';
 import { attribute, plain, readUpTo } from './text';
 
@@ -68,9 +69,13 @@ const findFlagged = async (work: Work, recap: AiRecap, only?: ReadonlySet<string
   work.requireTicks();
   const diagrams = recap.points.flatMap(({ visual }) => (visual?.type === 'diagram' ? [visual.diagram] : []));
   const cited = [
-    ...[...recap.points, ...recap.missed, ...recap.scenes, ...recap.proposedAnswers].flatMap(
-      (entry) => entry.quotes,
-    ),
+    ...[
+      ...recap.points,
+      ...recap.explained,
+      ...recap.missed,
+      ...recap.scenes,
+      ...recap.proposedAnswers,
+    ].flatMap((entry) => entry.quotes),
     ...diagrams.flatMap(diagramQuotes),
   ]
     .map((quote) => work.chapterIdOf(quote.chapter))
@@ -159,6 +164,17 @@ const rewriteOrLeaveOut: typeof rewrite = async (work, recap, flagged) => {
   }
 };
 
+const NOTHING_ELSE: Omit<AiRecap, 'points' | 'explained'> = {
+  summary: '',
+  missed: [],
+  scenes: [],
+  cards: [],
+  relationships: [],
+  mysteries: [],
+  proposedAnswers: [],
+  suggestedQuestions: [],
+};
+
 const setState = (db: Db, ownerId: Id, chapterId: Id, jobId: Id | null, state: 'running' | 'none') =>
   transact(db, () => {
     const rev = nextRev(db, ownerId);
@@ -174,8 +190,10 @@ const setState = (db: Db, ownerId: Id, chapterId: Id, jobId: Id | null, state: '
  */
 export const runRecapJob: JobHandler = async (run, services) => {
   try {
-    // The look at the whole book has no chapter of its own.
-    await (run.chapterId ? makeRecap(run, services) : runReview(run, services));
+    if (run.chapterId) await makeRecap(run, services);
+    else if (run.targetId) await writePartsAgain(run, services);
+    // The look at the whole book has no target of its own.
+    else await runReview(run, services);
   } catch (error) {
     // An earlier chapter was unticked while the AI was working. The next try uses what is ticked then.
     if (error instanceof ApiError && error.code === 'chapter_not_read') {
@@ -183,6 +201,87 @@ export const runRecapJob: JobHandler = async (run, services) => {
     }
     throw error;
   }
+};
+
+/** The prompt material of a chapter, and what the checks of the answer need. */
+const prepare = (services: Services, scope: ReadScope) => {
+  const { db } = services;
+  const { ownerId, chapterId } = scope;
+  const { chapter } = createEvidence(db, scope);
+  const knowledge = describeKnowledge(contextAsOf(db, scope), scope, chapter);
+  const label = chapterLabel(chapter);
+  const position = readUpTo(label, scope.skipped);
+  const material = [knowledge.text, chapterTag(scope.key, chapter)].filter(Boolean).join('\n\n');
+  const requireTicks = () => {
+    if (areTicked(db, ownerId, [chapterId, ...knowledge.chapterIds])) return;
+    throw new JobError('ai_cancelled', { reason: 'cancelled', retry: true });
+  };
+  /** Call it after the AI answered. Ticks may have changed, so quotes are checked against what is ticked now. */
+  const start = (signal: AbortSignal): Work => {
+    const current = readScope(db, ownerId, chapterId);
+    if (!current) throw new JobError('ai_cancelled', { reason: 'cancelled' });
+    requireTicks();
+    return {
+      services,
+      ownerId,
+      bookId: scope.bookId,
+      chapterKey: scope.key,
+      position,
+      material,
+      known: knowledge.text,
+      evidence: createEvidence(db, current),
+      chapterIdOf: (key) => current.chapters.get(key),
+      requireTicks,
+      signal,
+    };
+  };
+  return { knowledge, label, position, material, start };
+};
+
+/** Explains a chapter again whose recap comes from an earlier version. The old parts stay until it is done. */
+const writePartsAgain: JobHandler = async ({ ownerId, targetId, signal }, services) => {
+  const { db, engine } = services;
+  const recap = db
+    .prepare<[Id | null, Id], { id: Id; chapterId: Id }>(
+      'SELECT id, chapter_id AS chapterId FROM recaps WHERE id = ? AND owner_id = ?',
+    )
+    .get(targetId, ownerId);
+  const scope = recap && readScope(db, ownerId, recap.chapterId);
+  if (!scope || !isOutdated(db, recap.id)) return;
+  const task = prepare(services, scope);
+  const parts = unwrap(
+    await engine.run({
+      task: 'recap',
+      subject: scope.key,
+      system: RECAP_PARTS_SYSTEM,
+      prompt: `${task.material}\n\nExplain ${task.label}. The reader has read up to and including ${task.position}.`,
+      schema: AiRecapParts,
+      tier: 'main',
+      timeoutMs: RECAP_TIMEOUT_MS,
+      signal,
+    }),
+  );
+  const work = task.start(signal);
+  const quoted = checkQuotes({ ...NOTHING_ELSE, ...parts }, work.evidence);
+  if (quoted.points.length === 0) throw new JobError('ai_bad_output', { reason: 'bad_output', retry: true });
+  const flagged = await findFlagged(work, quoted);
+  const better =
+    flagged.size > 0 ? await rewriteOrLeaveOut(work, quoted, flagged) : { recap: quoted, flagged };
+  const { points, explained } = removeItems(better.recap, better.flagged);
+  if (points.length === 0) throw new JobError('ai_bad_output', { reason: 'bad_output', retry: true });
+  const { refs, names, chapterIds: contextChapterIds } = task.knowledge;
+  const { bookId, chapterId } = scope;
+  const output = { points, explained };
+  publishRecapParts(services, {
+    ownerId,
+    bookId,
+    chapterId,
+    recapId: recap.id,
+    output,
+    refs,
+    names,
+    contextChapterIds,
+  });
 };
 
 const makeRecap: JobHandler = async (run, services) => {
@@ -201,21 +300,13 @@ const makeRecap: JobHandler = async (run, services) => {
   if (done) return;
   events.publish(ownerId, { type: 'sync', rev: setState(db, ownerId, chapterId, run.id, 'running') });
 
-  const { chapter } = createEvidence(db, scope);
-  const knowledge = describeKnowledge(contextAsOf(db, scope), scope, chapter);
-  const label = chapterLabel(chapter);
-  const position = readUpTo(label, scope.skipped);
-  const requireTicks = () => {
-    if (areTicked(db, ownerId, [chapterId, ...knowledge.chapterIds])) return;
-    throw new JobError('ai_cancelled', { reason: 'cancelled', retry: true });
-  };
-  const material = [knowledge.text, chapterTag(scope.key, chapter)].filter(Boolean).join('\n\n');
+  const task = prepare(services, scope);
   const written = unwrap(
     await engine.run({
       task: 'recap',
       subject: scope.key,
       system: RECAP_SYSTEM,
-      prompt: `${material}\n\nWrite the notes for ${label}. The reader has read up to and including ${position}.`,
+      prompt: `${task.material}\n\nWrite the notes for ${task.label}. The reader has read up to and including ${task.position}.`,
       schema: AiRecap,
       tier: 'main',
       timeoutMs: RECAP_TIMEOUT_MS,
@@ -223,25 +314,9 @@ const makeRecap: JobHandler = async (run, services) => {
     }),
   );
 
-  // Ticks may have changed during the call, so the quotes are checked against what is ticked now.
-  const current = readScope(db, ownerId, chapterId);
-  if (!current) throw new JobError('ai_cancelled', { reason: 'cancelled' });
-  requireTicks();
-  const evidence = createEvidence(db, current);
-  const work: Work = {
-    services,
-    ownerId,
-    bookId: scope.bookId,
-    chapterKey: scope.key,
-    position,
-    material,
-    known: knowledge.text,
-    evidence,
-    chapterIdOf: (key) => current.chapters.get(key),
-    requireTicks,
-    signal,
-  };
-  const quoted = checkQuotes(written, evidence);
+  const work = task.start(signal);
+  const { knowledge } = task;
+  const quoted = checkQuotes(written, work.evidence);
   if (quoted.points.length === 0) throw new JobError('ai_bad_output', { reason: 'bad_output' });
 
   const flagged = await findFlagged(work, quoted);

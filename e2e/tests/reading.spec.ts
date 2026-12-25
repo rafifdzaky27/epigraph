@@ -56,7 +56,7 @@ test('a book from upload to recap, question, picture, note, untick and offline',
   await test.step('tick a chapter and read its recap', async () => {
     await page.getByRole('button', { name: 'Mark Chapter 5 as read' }).click();
     await page.getByRole('link', { name: 'Read the Chapter 5 recap' }).click();
-    await expect(page.getByRole('heading', { name: titleOf(5) })).toBeVisible();
+    await expect(page.getByRole('heading', { name: titleOf(5), level: 1 })).toBeVisible();
     await expect(page.getByRole('main')).toContainText(recapOutputs[5]?.points[0]?.text ?? '-');
   });
 

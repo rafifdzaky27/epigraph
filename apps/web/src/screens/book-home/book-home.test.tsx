@@ -72,9 +72,11 @@ const suggestReading = () => {
 it('ticks what another reading app suggests, but not the chapter it is still in', async () => {
   suggestReading();
   open();
-  expect(screen.queryByRole('button', { name: /^Mark/ })).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: 'Update' }));
+  expect(screen.queryByRole('button', { name: /^Mark Chapter/ })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Mark as read' }));
   expect([6, 7, 8].map((ord) => chapterAt(ord).read)).toEqual([true, true, false]);
+  // The chapter that is open there is not finished, so Home names it instead of ticking it.
+  expect(screen.getByText('Reading Chapter 7 in Readest')).toBeInTheDocument();
 });
 
 it('ticks nothing when the suggestion is refused', async () => {

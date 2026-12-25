@@ -268,40 +268,34 @@ const checkGenerated = async (
   }
 };
 
+interface Drawn {
+  picture: Prepared;
+  chapterIds: Id[];
+  description: string | null;
+}
+
 /**
- * One picture of a card for which nobody has drawn fan art, made from the facts that the card has already. Null
- * without the image service, or when the check does not find it clearly safe. Without quota the job waits for the
- * next day.
+ * One picture that nobody has painted, or null without the image service or when the check does not find it
+ * clearly safe. Without quota it throws picture_quota with the time of the next one.
  */
-export const drawCard = async (
+const drawOne = async (
   services: Services,
   run: JobRun,
   subject: Subject,
-  facts: readonly CardFact[],
-): Promise<{ picture: Prepared; chapterIds: Id[]; description: string | null } | null> => {
+  { lines, needs, width, height }: { lines: string[]; needs: Id[]; width: number; height: number },
+): Promise<Drawn | null> => {
   const { db, config } = services;
-  if (!config.pictures.cloudflare || facts.length === 0) return null;
+  if (!config.pictures.cloudflare || lines.length === 0) return null;
   const { used, limit, resetsAt } = pictureQuota(services, run.ownerId);
   const noQuota = () => new JobError('picture_quota', { waitUntil: resetsAt });
   const paid = paidDrawings.get(run.ownerId) ?? 0;
   if (paid === 0 && used >= limit * (1 - KEPT_FOR_READER)) throw noQuota();
-  const canBeDrawn = db.prepare<[Id], number>('SELECT visual FROM card_facts WHERE id = ?').pluck();
-  const looks = new Set(facts.flatMap(({ id }) => (canBeDrawn.get(id) === 1 ? id : [])));
-  const chosen = [...facts]
-    .sort((a, b) => Number(looks.has(b.id)) - Number(looks.has(a.id)))
-    .slice(0, MAX_FACTS);
-  const needs = [...chaptersOf(subject), ...chosen.flatMap((fact) => fact.deps)];
-  const token = `${run.id}:${subject.cardId}`;
+  const token = `${run.id}:${subject.cardId ?? subject.name}`;
   if (paid === 0 && !countRequest(services, run.ownerId, token)) throw noQuota();
   paidDrawings.set(run.ownerId, (paid || GENERATED_PER_REQUEST) - 1);
   try {
-    const prompt = imagePrompt(
-      subject,
-      chosen.map((fact) => fact.text),
-      { references: 0, anotherAngle: false },
-    );
-    const size = { width: 1024, height: 1024, references: [] };
-    const [picture] = await generateAll(services, run, { prompt, ...size }, needs, 1);
+    const prompt = imagePrompt(subject, lines, { references: 0, anotherAngle: false });
+    const [picture] = await generateAll(services, run, { prompt, width, height, references: [] }, needs, 1);
     if (!picture) return null;
     requireTicked(db, run.ownerId, needs);
     const [verdict] = await checkGenerated(services, run, subject, [picture], [], needs);
@@ -316,6 +310,35 @@ export const drawCard = async (
     forgetRequest(token);
   }
 };
+
+/** A picture of a card for which nobody has drawn fan art, made from the facts that the card has already. */
+export const drawCard = async (
+  services: Services,
+  run: JobRun,
+  subject: Subject,
+  facts: readonly CardFact[],
+): Promise<Drawn | null> => {
+  const canBeDrawn = services.db.prepare<[Id], number>('SELECT visual FROM card_facts WHERE id = ?').pluck();
+  const looks = new Set(facts.flatMap(({ id }) => (canBeDrawn.get(id) === 1 ? id : [])));
+  const chosen = [...facts]
+    .sort((a, b) => Number(looks.has(b.id)) - Number(looks.has(a.id)))
+    .slice(0, MAX_FACTS);
+  return drawOne(services, run, subject, {
+    lines: chosen.map((fact) => fact.text),
+    needs: [...chaptersOf(subject), ...chosen.flatMap((fact) => fact.deps)],
+    width: 1024,
+    height: 1024,
+  });
+};
+
+/** A moment of a recap that no artist has painted. `drawing` comes from the recap and was checked with it. */
+export const drawMoment = (
+  services: Services,
+  run: JobRun,
+  subject: Subject,
+  drawing: string,
+): Promise<Drawn | null> =>
+  drawOne(services, run, subject, { lines: [drawing], needs: chaptersOf(subject), width: 1344, height: 768 });
 
 /** Handles `picture_generate`: visual facts, up to two safe references, four pictures. */
 export const runGenerateJob: JobHandler = async (run, services) => {

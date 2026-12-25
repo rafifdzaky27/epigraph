@@ -6,10 +6,14 @@ import { DiagramView } from '../../diagrams';
 import { paths } from '../../routes';
 import {
   CardGrid,
+  CardRow,
   CardTile,
   QuietLine,
+  RecapPart,
   RecapPoint,
   RichTextView,
+  RowList,
+  RowPortrait,
   SceneRow,
   Section,
   TextLink,
@@ -56,17 +60,19 @@ const MainPoints = ({ bookId, recap, body }: { bookId: Id; recap: Recap; body: R
   const isShown = (block: Visual) =>
     block.type === 'diagram' || pictures.some((item) => item.block.id === block.id && !item.image.blurOnly);
   return (
-    <Section title="Main points" gap={15} space={22}>
+    <Section title={body.version ? 'What happens' : 'Main points'} gap={15} space={22}>
       {points.map((point, index) => {
         // Only pictures, and none of them can be shown: a dot without anything beside it says nothing.
         if (!point.text && removed?.pointId !== point.id && !point.visuals.some(isShown)) return null;
-        return (
-          <RecapPoint key={point.id}>
-            {point.text && (
-              <p>
-                <RichTextView value={texts[index] ?? point.text.body} bookId={bookId} />
-              </p>
-            )}
+        const text = point.text && (
+          <p>
+            <RichTextView value={texts[index] ?? point.text.body} bookId={bookId} />
+          </p>
+        );
+        const title = point.text?.title;
+        const content = (
+          <>
+            {!title && text}
             {point.visuals.map((block) => {
               if (block.type === 'diagram') {
                 return (
@@ -110,10 +116,37 @@ const MainPoints = ({ bookId, recap, body }: { bookId: Id; recap: Recap; body: R
                 Picture removed.
               </QuietLine>
             )}
-          </RecapPoint>
+            {/* First what to imagine, then what happens there. */}
+            {title && text}
+          </>
+        );
+        return title ? (
+          <RecapPart key={point.id} title={title}>
+            {content}
+          </RecapPart>
+        ) : (
+          <RecapPoint key={point.id}>{content}</RecapPoint>
         );
       })}
       <PictureLine recap={recap} hidden={pictures.filter(({ image }) => image.blurOnly)} />
+    </Section>
+  );
+};
+
+const Explained = ({ bookId, explained }: { bookId: Id; explained: TextBlock[] }) => {
+  const texts = useNamedTexts(
+    bookId,
+    useMemo(() => explained.map(({ body }) => body), [explained]),
+  );
+  return (
+    <Section title="If something is unclear" gap={15}>
+      {explained.map((block, index) => (
+        <RecapPart key={block.id} title={block.title ?? ''}>
+          <p>
+            <RichTextView value={texts[index] ?? block.body} bookId={bookId} />
+          </p>
+        </RecapPart>
+      ))}
     </Section>
   );
 };
@@ -177,26 +210,44 @@ export const RecapContent = ({ bookId, recap, body }: { bookId: Id; recap: Recap
   const cards = useCards(bookId);
   const mysteries = useMysteries(bookId);
   const chapters = useChapters(bookId);
-  const known = new Set(cards?.map((card) => card.id));
-  const cardIds = body.cardIds.filter((id) => known.has(id));
-  const here = body.mysteryIds.flatMap((id) => mysteries?.find((mystery) => mystery.id === id) ?? []);
+  const here = body.cardIds.flatMap((id) => cards?.find((card) => card.id === id) ?? []);
+  const people = here.filter((card) => card.kind === 'character');
+  const others = here.filter((card) => card.kind !== 'character');
+  const explained = body.explained ?? [];
+  const open = body.mysteryIds.flatMap((id) => mysteries?.find((mystery) => mystery.id === id) ?? []);
   return (
     <>
       <MainPoints bookId={bookId} recap={recap} body={body} />
+      {people.length > 0 && (
+        <Section title="Who is in this chapter" gap={14} space={30}>
+          <RowList gap={14}>
+            {people.map((card) => (
+              <CardRow
+                key={card.id}
+                name={card.name}
+                sentence={card.summary}
+                picture={<RowPortrait name={card.name} imageId={card.heroImageId} />}
+                to={paths.cardDetail(bookId, card.id)}
+              />
+            ))}
+          </RowList>
+        </Section>
+      )}
+      {explained.length > 0 && <Explained bookId={bookId} explained={explained} />}
       {body.missed.length > 0 && <Missed bookId={bookId} missed={body.missed} />}
       {body.scenes.length > 0 && <Scenes bookId={bookId} scenes={body.scenes} />}
-      {cardIds.length > 0 && (
-        <Section title="Who and what is in this chapter" gap={14} space={30}>
+      {others.length > 0 && (
+        <Section title="Places and things in this chapter" gap={14} space={30}>
           <CardGrid>
-            {cardIds.map((id) => (
+            {others.map(({ id }) => (
               <CardCell key={id} bookId={bookId} cardId={id} />
             ))}
           </CardGrid>
         </Section>
       )}
-      {here.length > 0 && (
+      {open.length > 0 && (
         <Section title="Mysteries in this chapter">
-          <MysteryRows bookId={bookId} mysteries={here} chapters={chapters ?? []} />
+          <MysteryRows bookId={bookId} mysteries={open} chapters={chapters ?? []} />
         </Section>
       )}
     </>

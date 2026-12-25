@@ -5,6 +5,7 @@ import {
   type Id,
   type Mystery,
   newId,
+  RECAP_VERSION,
   type RichText,
   type SyncRow,
   type SyncRowOf,
@@ -26,12 +27,14 @@ import {
 import { describe, expect, it } from 'vitest';
 import type { AiRequest, FakeEngineOptions } from '../ai/index';
 import type { Db } from '../db/index';
-import { changedRows } from '../db/visible';
+import { changedRows, setDeps } from '../db/visible';
 import { insertRow } from '../db/visible-fixture';
 import { JobError } from '../jobs/index';
 import { createTestServices, type TestServices } from '../testing/index';
 import { auditContent } from './audit';
+import { planOutdated } from './outdated';
 import { runRecapJob } from './recap';
+import { reviewKey } from './review-plan';
 import { pictureWishes } from './wishes';
 
 const AT = '2026-01-01T00:00:00.000Z';
@@ -301,12 +304,21 @@ describe('an engine that tells chapter 9 while only 5 chapters are ticked', () =
       summary: LEAK,
       points: [
         ...good.points,
-        { ...text([later]), visual: null },
-        { ...text([real]), visual: null },
+        { ...text([later]), title: 'Later', visual: null },
+        { ...text([real]), title: 'Real', visual: null },
         {
           ...text([real]),
+          title: 'Marten thinks',
           text: 'Marten thinks of his wife.',
-          visual: { type: 'picture', subject: 'character', card: null, caption: LEAK, search: LEAK },
+          visual: {
+            type: 'picture',
+            subject: 'scene',
+            card: null,
+            caption: LEAK,
+            search: LEAK,
+            otherSearches: [LEAK],
+            drawing: LEAK,
+          },
         },
       ],
       missed: [...good.missed, text([real]), text([later])],
@@ -416,7 +428,13 @@ describe('an engine that tells chapter 9 while only 5 chapters are ticked', () =
           cards: [...good.cards, ...leaking().cards.slice(-1)],
           points: [
             ...good.points,
-            { text: 'Marten thinks of the Slackwater hour.', quotes: [real], mentions: [], visual: null },
+            {
+              title: 'A thought',
+              text: 'Marten thinks of the Slackwater hour.',
+              quotes: [real],
+              mentions: [],
+              visual: null,
+            },
           ],
         };
       },
@@ -476,7 +494,13 @@ describe('an engine that invents quotes', () => {
           : {
               ...good,
               points: [
-                { text: 'Invented point.', quotes: [invented], mentions: [], visual: null },
+                {
+                  title: 'Invented',
+                  text: 'Invented point.',
+                  quotes: [invented],
+                  mentions: [],
+                  visual: null,
+                },
                 // One true quote is enough, and the invented one is not shown.
                 ...good.points.map((point) => ({ ...point, quotes: [invented, ...point.quotes] })),
               ],
@@ -544,6 +568,7 @@ describe('a second book of the series', () => {
       ...base(0),
       points: [
         {
+          title: 'The old lamp',
           text: 'The old lamp is remembered.',
           quotes: [
             { chapter: 'book-1-ch-0', quote: 'That night the lamp burned all the same' },
@@ -695,9 +720,9 @@ describe('the job', () => {
     const rows = rowsOf(db, ownerId);
     const row = dataOf(rows, 'recap').find((item) => item.chapterId === fixtureIds.chapter(8));
     expect(row?.picturesState).toBe('searching');
-    const keeper = dataOf(rows, 'card').find((card) => card.name === 'The keeper');
     expect(pictureWishes(db, ownerId, row?.id ?? '')).toMatchObject([
-      { afterBlockId: row?.body?.blocks[0]?.id, cardId: keeper?.id, subject: 'character' },
+      // A face explains nothing about a moment, so the wish is for the moment.
+      { afterBlockId: row?.body?.blocks[0]?.id, cardId: null, subject: 'scene' },
     ]);
     expect(JSON.stringify(rows)).not.toContain('lighthouse keeper sailcloth mask long coat');
     expect(services.jobs.added.findLast((job) => job.kind === 'recap_pictures')).toMatchObject({
@@ -713,6 +738,87 @@ describe('the job', () => {
     const knock = mysteryNamed(rowsOf(db, ownerId), KNOCK_MYSTERY);
     expect(new Set(knock?.clues.map((clue) => clue.chapterId)).size).toBeGreaterThan(1);
     expect(services.engine.calls.at(-1)?.prompt).toContain(`question="${KNOCK_MYSTERY}"`);
+  });
+});
+
+describe('recaps of an earlier version', () => {
+  const partsOf = (ord: number) => {
+    const { points, explained } = base(ord);
+    return { points: points.map((point) => ({ ...point, title: `Again: ${point.title}` })), explained };
+  };
+  const setUpOld = async (engine: FakeEngineOptions = {}) => {
+    const test = setup([0, 1], engine);
+    const { services, db, ownerId } = test;
+    for (const ord of [0, 1]) await recap(services, ownerId, ord);
+    db.prepare("UPDATE recaps SET body = json_remove(body, '$.version', '$.explained')").run();
+    services.jobs.added.length = 0;
+    const row = (ord: number) =>
+      dataOf(rowsOf(db, ownerId), 'recap').find((item) => item.chapterId === fixtureIds.chapter(ord));
+    const again = (ord: number) =>
+      runRecapJob(
+        {
+          id: '019c0000-0002-7000-8000-000000000002',
+          ownerId,
+          kind: 'recap',
+          bookId: fixtureIds.book,
+          chapterId: null,
+          targetId: row(ord)?.id as Id,
+          attempt: 1,
+          signal: new AbortController().signal,
+        },
+        services,
+      );
+    return { ...test, row, again };
+  };
+
+  it('are written again from the latest chapter on, and keep everything else', async () => {
+    const isAgain = { on: false };
+    const { services, db, row, again } = await setUpOld({
+      answer: ({ task }) => (task === 'recap' && isAgain.on ? partsOf(1) : undefined),
+    });
+    planOutdated(services);
+    expect(services.jobs.added.map((job) => job.targetId)).toEqual([row(1)?.id, row(0)?.id]);
+    const [first, second] = services.jobs.added.map((job) => job.ord ?? 0) as [number, number];
+    expect(first).toBeLessThan(second);
+
+    const before = row(1);
+    const counts = () => ['cards', 'card_facts', 'mysteries', 'recaps'].map((table) => countOf(db, table));
+    const stored = counts();
+    isAgain.on = true;
+    services.jobs.added.length = 0;
+    await again(1);
+    const after = row(1);
+    expect(after?.id).toBe(before?.id);
+    expect(after?.body).toMatchObject({
+      version: RECAP_VERSION,
+      summary: before?.body?.summary,
+      cardIds: before?.body?.cardIds,
+      scenes: before?.body?.scenes,
+    });
+    const [block] = after?.body?.blocks ?? [];
+    expect(block?.type === 'text' && block.title).toBe(`Again: ${base(1).points[0]?.title}`);
+    expect(counts()).toEqual(stored);
+    expect(services.jobs.added).toMatchObject([{ kind: 'recap_pictures', targetId: after?.id }]);
+
+    const calls = services.engine.calls.length;
+    await again(1);
+    expect(services.engine.calls).toHaveLength(calls);
+  });
+
+  it('stay as they are when the new parts are not safe', async () => {
+    const isAgain = { on: false };
+    const { again, row } = await setUpOld({
+      answer: ({ task }) => {
+        if (!isAgain.on) return undefined;
+        if (task === 'recap') return partsOf(1);
+        const keys = base(1).points.map((_, i) => `points.${i}`);
+        return task === 'audit' ? { items: keys.map((key) => ({ key, verdict: 'hint' })) } : { items: [] };
+      },
+    });
+    const before = row(1);
+    isAgain.on = true;
+    await expect(again(1)).rejects.toMatchObject({ code: 'ai_bad_output' });
+    expect(row(1)).toEqual(before);
   });
 });
 
@@ -763,7 +869,7 @@ describe('names in what is stored', () => {
 
 describe('the check in code for names from elsewhere', () => {
   const real = { chapter: 'ch-4', quote: 'Isolde liked everything' };
-  const say = (text: string) => ({ text, quotes: [real], mentions: [], visual: null });
+  const say = (text: string) => ({ title: 'A thought', text, quotes: [real], mentions: [], visual: null });
   const newCard = (name: string): AiRecap['cards'][number] => ({
     ref: null,
     name,
@@ -852,6 +958,7 @@ describe('the check in code for names from elsewhere', () => {
               ...base(0),
               points: [
                 {
+                  title: 'The boats of Kal’dor',
                   text: 'Odile sees the boats of Kal’dor, and Kal’dor’s flag.',
                   quotes: [{ chapter: 'ch-0', quote: 'the boats of Kal’dor came in' }],
                   mentions: [],
@@ -1188,13 +1295,13 @@ describe('the look at all cards of a book', () => {
   it('fills gaps, with proof only, and hides them again with their chapters', async () => {
     const { services, db, ownerId } = setup(allOrds(2), engine);
     for (const ord of allOrds(2)) await recap(services, ownerId, ord);
-    expect(services.jobs.added.filter((job) => job.dedupeKey === `review:${fixtureIds.book}`)).toHaveLength(
-      1,
-    );
+    expect(services.jobs.added.filter((job) => job.dedupeKey === reviewKey(fixtureIds.book))).toHaveLength(1);
     const odile = dataOf(rowsOf(db, ownerId), 'card').find((card) => card.name === 'Odile Venn')?.summary;
     const ties = dataOf(rowsOf(db, ownerId), 'relationship').length;
     await review(services, ownerId);
 
+    const asked = services.engine.calls.find((call) => call.task === 'review')?.prompt.split('<rewrite>')[1];
+    expect(asked).toMatch(/<card key="card-\d+" name="/);
     const rows = rowsOf(db, ownerId);
     const cards = dataOf(rows, 'card');
     expect(cards.find((card) => card.name === 'Tessa Venn')?.summary).toBe('Tessa is a girl of thirteen.');
@@ -1213,6 +1320,47 @@ describe('the look at all cards of a book', () => {
     const left = dataOf(rowsOf(db, ownerId), 'card');
     expect(left.find((card) => card.name === 'Tessa Venn')?.summary).not.toBe('Tessa is a girl of thirteen.');
     expect(dataOf(rowsOf(db, ownerId), 'relationship').some((tie) => tie.label === 'close to')).toBe(false);
+  });
+
+  it('drops a family tie that a later chapter corrects', async () => {
+    const { services, db, ownerId } = setup(allOrds(2), engine);
+    for (const ord of allOrds(2)) await recap(services, ownerId, ord);
+    const ties = () => dataOf(rowsOf(db, ownerId), 'relationship');
+    const cards = dataOf(rowsOf(db, ownerId), 'card');
+    const idOf = (name: string) => cards.find((card) => card.name === name)?.id as Id;
+    const [tessa, odile] = [idOf('Tessa Venn'), idOf('Odile Venn')];
+    db.prepare('DELETE FROM relationships WHERE from_card_id IN (?, ?) AND to_card_id IN (?, ?)').run(
+      tessa,
+      odile,
+      tessa,
+      odile,
+    );
+    const row = db.prepare('SELECT * FROM cards WHERE id = ?').get(tessa) as Record<string, string | null>;
+    const add = (type: string, ord: number, from: Id, to: Id) => {
+      const id = newId();
+      insertRow(db, 'relationships', {
+        id,
+        owner_id: ownerId,
+        series_id: row.series_id ?? null,
+        book_id: row.book_id ?? null,
+        from_card_id: from,
+        to_card_id: to,
+        type,
+        label: type,
+        chapter_id: fixtureIds.chapter(ord),
+        quote: 'x',
+        rev: 1,
+        created_at: '2026-01-01T00:00:00.000Z',
+      });
+      setDeps(db, 'relationship', id, [fixtureIds.chapter(ord)]);
+      return id;
+    };
+    const guess = add('sibling', 1, tessa, odile);
+    const later = add('parent', 2, odile, tessa);
+    await review(services, ownerId);
+    const left = ties().map((tie) => tie.id);
+    expect(left).toContain(later);
+    expect(left).not.toContain(guess);
   });
 
   it('keeps everything as it was when the check cannot run', async () => {

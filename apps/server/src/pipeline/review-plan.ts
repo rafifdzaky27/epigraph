@@ -5,10 +5,12 @@ import type { Services } from '../services';
 const FIRST_AFTER = 3;
 /** Each recap keeps its own cards up to date, so the whole book is looked at only now and then. */
 const NEXT_AFTER = 8;
-/** After every recap that waits in the same book. */
-const LAST = 1_000_000;
+/** After every new recap of the book, and before old ones are written again. */
+const LAST = 800_000;
+/** A higher number gives every book one more look, because the rules for it have changed. */
+const VERSION = 2;
 
-export const reviewKey = (bookId: Id): string => `review:${bookId}`;
+export const reviewKey = (bookId: Id): string => `review-${VERSION}:${bookId}`;
 
 /** Queues a look at all cards of the book when enough recaps are new since the last one. */
 export const planReview = ({ db, jobs }: Pick<Services, 'db' | 'jobs'>, ownerId: Id, bookId: Id): void => {

@@ -188,5 +188,5 @@ export const selectSuggestion = (rows: DeviceRows, bookId: Id): Suggestion | nul
   const chapter = position && rows.chapter.get(position.chapterId);
   if (!position || !chapter) return null;
   const toTick = suggestTicks(selectChapters(rows, bookId), position).sort(byReadingOrder);
-  return toTick.length > 0 ? { position, chapter, toTick } : null;
+  return toTick.length > 0 || !chapter.read ? { position, chapter, toTick } : null;
 };
