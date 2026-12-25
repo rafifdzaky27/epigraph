@@ -68,6 +68,8 @@ const retryDelay = (job: JobRow, error: unknown): number | null => {
   if (!(error instanceof JobError) || job.attempts >= JOB_MAX_ATTEMPTS) return null;
   const reason = reasonOf(error);
   if (reason === 'bad_output') return job.attempts === 1 ? 0 : null;
+  // The ticks changed while it ran. Waiting would only hold up the later recaps of the book.
+  if (reason === 'cancelled' && error.retry) return 0;
   const later = error.retry || reason === 'temporary' || reason === 'timed_out';
   if (!later || job.kind === 'question') return null;
   // Spread a little, so that jobs which failed together do not return together.

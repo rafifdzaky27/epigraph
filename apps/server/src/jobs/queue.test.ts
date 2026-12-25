@@ -374,6 +374,23 @@ describe('job queue', () => {
     expect(s.queue.list(s.ownerId)).toEqual([]);
   });
 
+  it('runs a recap again at once when the ticks changed, and not forever', async () => {
+    const s = setup();
+    const attempts: number[] = [];
+    s.queue.enqueue(s.ownerId, s.recap(0));
+    s.queue.enqueue(s.ownerId, s.recap(1));
+    s.queue.start(
+      s.all(async (run) => {
+        attempts.push(run.attempt);
+        if (run.chapterId === s.chapters[0]) {
+          throw new JobError('ai_cancelled', { reason: 'cancelled', retry: true });
+        }
+      }),
+    );
+    await pass();
+    expect(attempts).toEqual([1, 2, 3, 1]);
+  });
+
   it('tries bad output once more right away, and other errors not at all', async () => {
     const s = setup();
     const ran: string[] = [];

@@ -33,35 +33,53 @@ interface Folded {
   ends: number[];
 }
 
+/** What a character becomes: nothing, a space or lower case letters and digits. */
+const foldChar = (char: string): string => {
+  // Apostrophes and joiners vanish, so that "don't" equals "don’t" and a soft hyphen splits nothing.
+  if (JOINERS.test(char) || APOSTROPHES.test(char)) return '';
+  const plain = char.normalize('NFKD').replace(COMBINING, '').toLowerCase();
+  return Array.from(plain, (part) => (WORD.test(part) ? (LETTERS[part] ?? part) : ' ')).join('');
+};
+
+/** A novel has millions of characters but few different ones. */
+const foldedChars = new Map<string, string>();
+const folded = (char: string): string => {
+  let result = foldedChars.get(char);
+  if (result === undefined) {
+    result = foldChar(char);
+    foldedChars.set(char, result);
+  }
+  return result;
+};
+
 const fold = (source: string): Folded => {
   let text = '';
+  let afterSpace = true;
   const starts: number[] = [];
   const ends: number[] = [];
   let offset = 0;
   for (const char of source) {
     const start = offset;
     offset += char.length;
-    // Apostrophes and joiners vanish, so that "don't" equals "don’t" and a soft hyphen splits nothing.
-    if (JOINERS.test(char) || APOSTROPHES.test(char)) continue;
-    const plain = char.normalize('NFKD').replace(COMBINING, '').toLowerCase();
-    if (plain === '') continue;
-    for (const part of plain) {
-      const out = WORD.test(part) ? (LETTERS[part] ?? part) : ' ';
-      if (out === ' ' && (text === '' || text.endsWith(' '))) continue;
-      for (const unit of out) {
-        for (let i = 0; i < unit.length; i++) {
-          text += unit[i];
-          starts.push(start);
-          ends.push(offset);
-        }
-      }
+    const out = folded(char);
+    for (let i = 0; i < out.length; i++) {
+      const isSpace = out[i] === ' ';
+      if (isSpace && afterSpace) continue;
+      afterSpace = isSpace;
+      text += out[i];
+      starts.push(start);
+      ends.push(offset);
     }
   }
   return { text, starts, ends };
 };
 
 /** The comparable form of a text: lower case words separated by single spaces. */
-export const normalizeText = (source: string): string => fold(source).text.trim();
+export const normalizeText = (source: string): string => {
+  let text = '';
+  for (const char of source) text += folded(char);
+  return text.replace(/ {2,}/g, ' ').trim();
+};
 
 /** Prepares a chapter once and then looks up many quotes in it. */
 export const createQuoteFinder = (source: string): ((quote: string) => QuoteMatch | null) => {
