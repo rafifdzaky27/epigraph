@@ -52,15 +52,18 @@ export interface PointStyle {
   size: number;
   maxWidth: number;
   side: 'below' | 'right';
-  /** Lines of soft text under the name. */
+  /** Lines of soft text under the name, 18 px each. */
   extra?: number;
+  /** Their width. */
+  extraWidth?: number;
 }
 
 const GAP = { below: 3, right: 8 };
 
 /** What a line must not cross: the point and its name. */
 export const pointBoxes = (at: Point, name: string, style: PointStyle): Box[] => {
-  const { w, h } = textSize(name, style.size, style.maxWidth);
+  const { w: nameWidth, h } = textSize(name, style.size, style.maxWidth);
+  const w = Math.max(nameWidth, style.extraWidth ?? 0);
   const height = h + (style.extra ?? 0) * 18;
   const dot = centred(at, style.dot + 4, style.dot + 4);
   const text =
@@ -79,9 +82,21 @@ export interface PointNodeProps {
   shape?: 'dot' | 'ring' | 'square' | 'frame';
   bold?: boolean;
   detail?: string | undefined;
+  /** Fills the point. */
+  picture?: ReactNode;
 }
 
-export const PointNode = ({ at, name, look, opens, tone, shape = 'dot', bold, detail }: PointNodeProps) => {
+export const PointNode = ({
+  at,
+  name,
+  look,
+  opens,
+  tone,
+  shape = 'dot',
+  bold,
+  detail,
+  picture,
+}: PointNodeProps) => {
   const below = look.side === 'below';
   return (
     <div
@@ -93,12 +108,23 @@ export const PointNode = ({ at, name, look, opens, tone, shape = 'dot', bold, de
           '--dot': `${look.dot}px`,
           '--gap': `${GAP[look.side]}px`,
           '--name-width': `${look.maxWidth}px`,
+          '--detail-lines': look.extra,
           fontSize: look.size,
         } as React.CSSProperties
       }
     >
       <MaybeTap opens={opens} className={styles.pointTap}>
-        <span className={cx(styles.dot, styles[shape], tone === 'soft' && styles.softDot)} aria-hidden />
+        <span
+          className={cx(
+            styles.dot,
+            styles[shape],
+            tone === 'soft' && styles.softDot,
+            !!picture && styles.face,
+          )}
+          aria-hidden
+        >
+          {picture}
+        </span>
         <span className={cx(styles.name, bold && styles.bold)}>{name}</span>
         {detail && <span className={styles.pointDetail}>{detail}</span>}
       </MaybeTap>
@@ -109,8 +135,8 @@ export const PointNode = ({ at, name, look, opens, tone, shape = 'dot', bold, de
 export const LineLabel = ({ box, children, soft }: { box: Box; children: string; soft?: boolean }) => (
   <span
     className={cx(styles.lineLabel, soft && styles.soft)}
-    style={{ left: box.x, top: box.y, width: box.w, lineHeight: `${box.h}px` }}
+    style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
   >
-    {children}
+    <span>{children}</span>
   </span>
 );

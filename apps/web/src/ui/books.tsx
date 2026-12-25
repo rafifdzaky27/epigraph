@@ -1,19 +1,21 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import styles from './books.module.css';
-import { cx } from './helpers';
+import { Portrait } from './portrait';
 
 export interface CardTileProps {
   name: string;
-  sentence: string;
-  /** Without a picture the text is larger. That is a finished look, not a missing picture. */
   imageUrl?: string | undefined;
   updated?: boolean;
   to: string;
 }
 
-export const CardTile = ({ name, sentence, imageUrl, updated, to }: CardTileProps) => (
-  <Link to={to} className={cx(styles.card, !imageUrl && styles.textCard)}>
-    {imageUrl && <img src={imageUrl} alt="" loading="lazy" />}
+/** A picture and a name. What the book says about them is one tap away. */
+export const CardTile = ({ name, imageUrl, updated, to }: CardTileProps) => (
+  <Link to={to} className={styles.card}>
+    <span className={styles.frame}>
+      <Portrait name={name} imageUrl={imageUrl} />
+    </span>
     <span className={styles.cardName}>
       {name}
       {updated && (
@@ -22,6 +24,10 @@ export const CardTile = ({ name, sentence, imageUrl, updated, to }: CardTileProp
         </span>
       )}
     </span>
-    <span className={styles.sentence}>{sentence}</span>
   </Link>
+);
+
+/** Takes `li` elements with a `CardTile`. */
+export const CardGrid = ({ children }: { children: ReactNode }) => (
+  <ul className={styles.grid}>{children}</ul>
 );

@@ -212,6 +212,9 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
       return queueAgain(job, job.attempts - 1, null, null);
     }
     const code = error instanceof JobError || error instanceof ApiError ? error.code : 'internal';
+    if (error instanceof JobError && error.waitUntil) {
+      return queueAgain(job, job.attempts - 1, error.waitUntil, code);
+    }
     const delay = retryDelay(job, error);
     if (delay === null) return close(job, 'failed', code, detail);
     return queueAgain(job, job.attempts, delay > 0 ? new Date(Date.now() + delay).toISOString() : null, code);

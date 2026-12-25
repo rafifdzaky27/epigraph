@@ -1,7 +1,7 @@
 import { type Card, newId, type Relationship } from '@epigraph/shared';
 import { allOrds, fixtureCardId, tinyNovelRows } from '@epigraph/shared/fixtures/tiny-novel';
 import { describe, expect, it } from 'vitest';
-import { overlaps } from '../../diagrams/geometry';
+import { overlaps, textSize } from '../../diagrams/geometry';
 import { pointBoxes } from '../../diagrams/Node';
 import { layoutAround, layoutWhole, type MapDrawing, placePeople } from './map-layout';
 import { familyOf, MAX_ON_MAP, neighbourhood, relationsOf } from './relations';
@@ -93,6 +93,17 @@ describe('layouts', () => {
   it.each([280, 350, 420])('keeps names apart on a phone with a drawing of %i px', (width) => {
     for (let count = 1; count <= 12; count += 1) {
       expectReadable(layoutAround({ id: 'me', name: 'Tessa Venn' }, people(count), width));
+    }
+  });
+
+  it('leaves room for every word under the names', () => {
+    const label = 'Bartholomew Longfellow: wants the hidden machine';
+    const list = people(9).map((person) => ({ ...person, label }));
+    const drawing = layoutAround({ id: 'me', name: 'Tessa Venn' }, list, 350);
+    expectReadable(drawing);
+    for (const { detail, look } of drawing.nodes.slice(1)) {
+      expect(detail).toBe(label);
+      expect(textSize(label, 14, look.maxWidth, 99).lines).toBe(look.extra);
     }
   });
 

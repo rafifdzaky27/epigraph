@@ -55,7 +55,7 @@ it('shows the whole recap with its picture, cards and mysteries', async () => {
     'Main points',
     'You might have missed',
     'Scene by scene',
-    'Cards in this chapter',
+    'Who and what is in this chapter',
     'Mysteries in this chapter',
     'My notes',
   ]);

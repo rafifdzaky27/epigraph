@@ -26,16 +26,19 @@ const NewClue = () => <span className={styles.newClue}>New clue</span>;
 export type ListRowProps = {
   title: ReactNode;
   detail?: ReactNode;
+  /** Stands before the text. */
+  picture?: ReactNode;
   /** Shows "New clue" after the detail. */
   isNew?: boolean;
 } & ({ to: string } | { onClick: () => void });
 
 /** Mysteries, relationships, suggested questions. */
 export const ListRow = (props: ListRowProps) => {
-  const { title, detail, isNew } = props;
+  const { title, detail, picture, isNew } = props;
   const target: Target = 'to' in props ? { to: props.to } : { onClick: props.onClick };
   return (
     <Tap target={target} className={styles.row}>
+      {picture}
       <span className={styles.rowText}>
         <span className="t-row">{title}</span>
         {(detail || isNew) && (
@@ -50,28 +53,21 @@ export const ListRow = (props: ListRowProps) => {
   );
 };
 
-export const CardRow = ({ name, sentence, to }: { name: string; sentence: string; to: string }) => (
+export interface CardRowProps {
+  name: string;
+  sentence: string;
+  picture?: ReactNode;
+  to: string;
+}
+
+export const CardRow = ({ name, sentence, picture, to }: CardRowProps) => (
   <Link to={to} className={styles.row}>
+    {picture}
     <span className={styles.rowText}>
       <span className="t-name">{name}</span>
       <span className="t-body">{sentence}</span>
     </span>
     <CaretRightIcon size={18} weight="bold" aria-hidden />
-  </Link>
-);
-
-export interface CardNameCellProps {
-  name: string;
-  imageUrl?: string | undefined;
-  to: string;
-}
-
-/** Stands in a grid of two or more columns with a gap of 16. */
-export const CardNameCell = ({ name, imageUrl, to }: CardNameCellProps) => (
-  <Link to={to} className={styles.nameCell}>
-    {imageUrl && <img src={imageUrl} alt="" width={34} height={34} />}
-    <span>{name}</span>
-    <CaretRightIcon size={15} weight="bold" aria-hidden />
   </Link>
 );
 

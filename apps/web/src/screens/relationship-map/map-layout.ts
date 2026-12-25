@@ -8,7 +8,6 @@ import {
   type Point,
   type Segment,
   textSize,
-  textWidth,
 } from '../../diagrams/geometry';
 import { type PointStyle, pointBoxes } from '../../diagrams/Node';
 
@@ -36,110 +35,120 @@ export interface MapDrawing {
   lines: MapLine[];
 }
 
-const labelBox = (at: Point, text: string, max = 150): Box =>
-  centred(at, Math.min(max, textWidth(text, 14) + 10), 26);
+/** The words on a line wrap, because a word that is cut off says nothing. */
+const labelBox = (at: Point, text: string): Box => {
+  const { w, h } = textSize(text, 14, 132, 4);
+  return centred(at, w + 10, h + 9);
+};
 
 /** How many people fit around one person on a phone. The list below the drawing has everyone. */
 export const MAX_AROUND = 10;
 
-const ROW = 88;
+const SPACE = 24;
 
-/**
- * One person in the middle and the direct relationships around them. Up to four people have the relationship
- * on their line. With more there is no room for that, and it stands under the name instead.
- */
+/** From the upper edge of a point to the end of the text under it. */
+const heightOf = (name: string, look: PointStyle) => {
+  const boxes = pointBoxes({ x: 0, y: look.dot / 2 }, name, look);
+  return Math.max(...boxes.map(({ y, h }) => y + h));
+};
+
+interface Neighbour {
+  id: string;
+  name: string;
+  label: string;
+}
+
+/** One person in the middle and the direct relationships around them, each with its words under the name. */
 export const layoutAround = (
   subject: { id: string; name: string },
-  others: readonly { id: string; name: string; label: string }[],
+  others: readonly Neighbour[],
   width: number,
 ): MapDrawing => {
   const shown = others.slice(0, MAX_AROUND);
-  const few = shown.length <= 4;
-  const x = (drawn: number) => (drawn / 350) * width;
-  const side = x(50);
-  const spots: { at: Point; look: PointStyle; share: number }[] = [];
-  const below: PointStyle = { dot: 18, size: 16, maxWidth: Math.min(116, side * 2 - 2), side: 'below' };
-  const right: PointStyle = { ...below, maxWidth: x(150), side: 'right' };
-  let centre: Point = { x: width / 2, y: 165 };
-  let centreLook: PointStyle = { dot: 26, size: 20, maxWidth: width / 2 - 24, side: 'right' };
+  const side = Math.round(width * 0.16);
+  const lookOf = (label: string, maxWidth: number): PointStyle => {
+    const { w, lines } = textSize(label, 14, maxWidth, 5);
+    return { dot: 56, size: 16, maxWidth, side: 'below', extra: lines, extraWidth: w };
+  };
+  const middleWidth = width - 4 * side - 16;
+  const centreLook: PointStyle = { dot: 76, size: 18, maxWidth: middleWidth, side: 'below' };
+  const centreHeight = heightOf(subject.name, centreLook);
 
-  if (few) {
-    const top = { at: { x: x(175), y: 24 }, look: right, share: 0.5 };
-    const left = { at: { x: side, y: 262 }, look: below, share: 0.5 };
-    const bottomRight = { at: { x: x(290), y: 318 }, look: below, share: 0.5 };
-    const bottom = { at: { x: x(145), y: 345 }, look: below, share: 0.62 };
-    spots.push(
-      ...([[top], [top, bottomRight], [top, left, bottomRight], [top, left, bottomRight, bottom]][
-        shown.length - 1
-      ] ?? []),
-    );
-  } else {
-    const look: PointStyle = { ...below, extra: 1 };
-    const middle: PointStyle = { ...look, maxWidth: Math.max(80, width - 4 * side - 16) };
-    centreLook = { dot: 26, size: 20, maxWidth: middle.maxWidth, side: 'below' };
-    const rest = shown.length - 2;
-    const leftCount = Math.ceil(rest / 2);
-    const reach = ((leftCount - 1) * ROW) / 2;
-    centre = { x: width / 2, y: Math.max(170, reach + 24) };
-    const column = (count: number, at: number) =>
-      Array.from({ length: count }, (_, index) => ({
-        at: { x: at, y: centre.y + (index - (count - 1) / 2) * ROW },
-        look,
-        share: 0.5,
-      }));
-    spots.push(
-      { at: { x: width / 2, y: 24 }, look: middle, share: 0.5 },
-      ...column(leftCount, side),
-      ...column(rest - leftCount, width - side),
-      { at: { x: width / 2, y: Math.max(centre.y + 140, centre.y + reach) }, look: middle, share: 0.5 },
-    );
-  }
+  const [first, ...rest] = shown;
+  const last = rest.length > 2 || rest.length === 1 ? rest.pop() : undefined;
+  const half = Math.ceil(rest.length / 2);
+  const measure = (other: Neighbour, maxWidth: number) => {
+    const look = lookOf(other.label, maxWidth);
+    return { other, look, height: heightOf(other.name, look) };
+  };
+  const columns = [rest.slice(0, half), rest.slice(half)].map((list) =>
+    list.map((other) => measure(other, side * 2 - 6)),
+  );
+  const tall = columns.map((list) => list.reduce((sum, { height }) => sum + height + SPACE, -SPACE));
+  const top = first && measure(first, middleWidth);
+  const bottom = last && measure(last, middleWidth);
 
-  const nodes: MapNode[] = [{ id: subject.id, name: subject.name, at: centre, look: centreLook }];
-  const lines: MapLine[] = [];
-  shown.forEach((other, index) => {
-    const spot = spots[index];
-    if (!spot) return;
-    nodes.push({
+  // 2 px for the ring around a picture.
+  const centreTop = Math.max(
+    2 + (top ? top.height + SPACE + 8 : 0),
+    (Math.max(...tall) - centreHeight) / 2 + 2,
+  );
+  const middle = centreTop + centreHeight / 2;
+  const centre: Point = { x: width / 2, y: centreTop + centreLook.dot / 2 };
+
+  const spots: { other: Neighbour; at: Point; look: PointStyle }[] = [];
+  const add = ({ other, look }: ReturnType<typeof measure>, x: number, y: number) =>
+    spots.push({ other, look, at: { x, y: y + look.dot / 2 } });
+  if (top) add(top, width / 2, 2);
+  columns.forEach((list, column) => {
+    let y = middle - (tall[column] ?? 0) / 2;
+    for (const item of list) {
+      add(item, column === 0 ? side : width - side, y);
+      y += item.height + SPACE;
+    }
+  });
+  if (bottom) add(bottom, width / 2, centreTop + centreHeight + SPACE + 8);
+
+  const nodes: MapNode[] = [
+    { id: subject.id, name: subject.name, at: centre, look: centreLook },
+    ...spots.map(({ other, at, look }) => ({
       id: other.id,
       name: other.name,
-      at: spot.at,
-      look: spot.look,
-      ...(!few && { detail: other.label }),
-    });
-    const box = few ? labelBox(along(centre, spot.at, spot.share), other.label) : undefined;
-    lines.push({
+      at,
+      look,
+      detail: other.label,
+    })),
+  ];
+  const lines = spots.map(
+    ({ other, at, look }): MapLine => ({
       from: subject.id,
       to: other.id,
       subject: true,
-      label: box ? { text: other.label, box } : null,
-      segments: connect(centre, spot.at, {
+      label: null,
+      segments: connect(centre, at, {
         a: pointBoxes(centre, subject.name, centreLook),
-        b: pointBoxes(spot.at, other.name, spot.look),
-        gaps: [
-          ...(box ? [box] : []),
-          // A line to a far corner may pass behind the name of somebody nearer.
-          ...shown.flatMap((near, at) => {
-            const place = spots[at];
-            return place && at !== index ? pointBoxes(place.at, near.name, place.look) : [];
-          }),
-        ],
+        b: pointBoxes(at, other.name, look),
+        // A line to a far corner may pass behind the name of somebody nearer.
+        gaps: spots.flatMap((near) =>
+          near.other === other ? [] : pointBoxes(near.at, near.other.name, near.look),
+        ),
       }),
-    });
-  });
-  const bottom = Math.max(
+    }),
+  );
+  const end = Math.max(
     ...nodes.flatMap((node) => pointBoxes(node.at, node.name, node.look)).map(({ y, h }) => y + h),
   );
-  return { width, height: Math.ceil(bottom) + 8, nodes, lines };
+  return { width, height: Math.ceil(end) + 8, nodes, lines };
 };
 
-const NAME: PointStyle = { dot: 18, size: 16, maxWidth: 120, side: 'below' };
-export const SUBJECT: PointStyle = { dot: 26, size: 20, maxWidth: 150, side: 'below' };
+const NAME: PointStyle = { dot: 48, size: 16, maxWidth: 120, side: 'below' };
+export const SUBJECT: PointStyle = { dot: 64, size: 20, maxWidth: 150, side: 'below' };
 
 /** Box around a point and its name, with room for the largest look, so that a new choice moves nothing. */
 const outline = (at: Point, name: string): Box => {
   const { w, h } = textSize(name, SUBJECT.size, SUBJECT.maxWidth);
-  return { x: at.x - w / 2 - 6, y: at.y - 20, w: w + 12, h: h + 40 };
+  const width = Math.max(w + 12, SUBJECT.dot + 8);
+  return { x: at.x - width / 2, y: at.y - SUBJECT.dot / 2 - 4, w: width, h: SUBJECT.dot + h + 16 };
 };
 
 interface Link {
@@ -241,7 +250,7 @@ export const placePeople = (
     const b = index.get(to);
     return a === undefined || b === undefined || a === b ? [] : [[a, b] as const];
   });
-  const IDEAL = 150;
+  const IDEAL = 180;
   const points = sorted.map((_, at): Point => {
     // Golden angle: evenly spread without any two people in one line.
     const angle = at * 2.39996;

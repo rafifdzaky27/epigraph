@@ -39,23 +39,31 @@ export interface JobRun {
  * Throw this from a handler to say how the job ends. The codes of `usage_limit`, `login_required` and
  * `access_denied` pause all AI jobs. Those of `temporary` and `timed_out` are tried again later, except for
  * questions, whose reader is waiting and sees the error at once. `bad_output` is tried once more right away.
- * `retry` asks for later tries with any other code. Everything else fails at once.
+ * `retry` asks for later tries with any other code. `waitUntil` runs the job again at that time, without
+ * counting the try. Everything else fails at once.
  */
 export class JobError extends Error {
   readonly code: ErrorCode;
   readonly retry: boolean;
   readonly pauseUntil: Timestamp | null;
+  readonly waitUntil: Timestamp | null;
   readonly reason: AiFailureReason | null;
 
   constructor(
     code: ErrorCode,
-    options: { retry?: boolean; pauseUntil?: Timestamp | null; reason?: AiFailureReason } = {},
+    options: {
+      retry?: boolean;
+      pauseUntil?: Timestamp | null;
+      waitUntil?: Timestamp;
+      reason?: AiFailureReason;
+    } = {},
   ) {
     super(code);
     this.name = 'JobError';
     this.code = code;
     this.retry = options.retry ?? false;
     this.pauseUntil = options.pauseUntil ?? null;
+    this.waitUntil = options.waitUntil ?? null;
     this.reason = options.reason ?? null;
   }
 }

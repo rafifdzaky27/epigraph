@@ -2,9 +2,21 @@ import { CARD_KINDS, type Card, type CardKind, type Chapter, chapterLabel, type 
 import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
 import { QuestionIcon } from '@phosphor-icons/react/dist/csr/Question';
 import { useParams } from 'react-router';
-import { imageSource, useBook, useCards, useChapters, useImage, useMysteries, useOps } from '../../data';
+import { useBook, useCards, useChapters, useMysteries, useOps } from '../../data';
 import { paths } from '../../routes';
-import { Button, CardTile, EmptyState, Page, QuietLine, ScreenTitle, SearchField, Tabs } from '../../ui';
+import {
+  Button,
+  CardGrid,
+  CardTile,
+  EmptyState,
+  Page,
+  QuietLine,
+  ScreenTitle,
+  SearchField,
+  Tabs,
+  TextLink,
+  useThumb,
+} from '../../ui';
 import styles from './Cards.module.css';
 import { isUpdated, SORT_OPTIONS, sortCards, useCardsView } from './view';
 
@@ -22,18 +34,14 @@ const FILTERS = [
   ...CARD_KINDS.map((kind) => ({ value: kind, label: PLURALS[kind] })),
 ];
 
-const Tile = ({ card, bookId }: { card: Card; bookId: Id }) => {
-  const image = useImage(card.heroImageId);
-  return (
-    <CardTile
-      name={card.name}
-      sentence={card.summary}
-      imageUrl={image ? imageSource(image, 'thumb') : undefined}
-      updated={isUpdated(card)}
-      to={paths.cardDetail(bookId, card.id)}
-    />
-  );
-};
+const Tile = ({ card, bookId, updated }: { card: Card; bookId: Id; updated: boolean }) => (
+  <CardTile
+    name={card.name}
+    imageUrl={useThumb(card.heroImageId)}
+    updated={updated}
+    to={paths.cardDetail(bookId, card.id)}
+  />
+);
 
 const UpdatedLine = ({ cards, chapters }: { cards: Card[]; chapters: Chapter[] }) => {
   const { dispatch } = useOps();
@@ -101,6 +109,8 @@ const Grid = ({ bookId }: { bookId: Id }) => {
   if (!all || !found || !chapters) return null;
 
   const writing = chapters.some((row) => row.recapState === 'queued' || row.recapState === 'running');
+  // After many chapters at once nearly every card is new. A mark on each would say nothing.
+  const marks = all.filter(isUpdated).length * 2 <= all.length;
   const failed = chapters.some((row) => row.recapState === 'failed');
   const progress = failed ? (
     <QuietLine action={{ label: 'Open Chapters', to: paths.chapters(bookId) }}>
@@ -133,7 +143,10 @@ const Grid = ({ bookId }: { bookId: Id }) => {
   return (
     <>
       <div className={styles.head}>
-        <ScreenTitle>Cards</ScreenTitle>
+        <div className={styles.titleRow}>
+          <ScreenTitle>Cards</ScreenTitle>
+          <TextLink to={paths.relationshipMap(bookId)}>Relationship map</TextLink>
+        </div>
         <div className={styles.search}>
           <SearchField
             placeholder="Search cards"
@@ -143,7 +156,7 @@ const Grid = ({ bookId }: { bookId: Id }) => {
         </div>
       </div>
       <div className={styles.controls}>
-        <Tabs label="Filter" wrap options={FILTERS} value={view.kind} onChange={(kind) => change({ kind })} />
+        <Tabs label="Filter" options={FILTERS} value={view.kind} onChange={(kind) => change({ kind })} />
         {found.length > 0 && (
           <Tabs
             label="Sort"
@@ -155,15 +168,17 @@ const Grid = ({ bookId }: { bookId: Id }) => {
         )}
       </div>
       {progress}
-      {found.length > 0 && <UpdatedLine cards={all.filter(isUpdated)} chapters={chapters} />}
+      {marks && found.length > 0 && <UpdatedLine cards={all.filter(isUpdated)} chapters={chapters} />}
       {found.length > 0 ? (
-        <ul className={styles.grid}>
-          {sortCards(found, view.sort).map((card) => (
-            <li key={card.id}>
-              <Tile card={card} bookId={bookId} />
-            </li>
-          ))}
-        </ul>
+        <div className={styles.grid}>
+          <CardGrid>
+            {sortCards(found, view.sort).map((card) => (
+              <li key={card.id}>
+                <Tile card={card} bookId={bookId} updated={marks && isUpdated(card)} />
+              </li>
+            ))}
+          </CardGrid>
+        </div>
       ) : query ? (
         <NoResults bookId={bookId} query={query} onClear={() => change({ search: '' })} />
       ) : (

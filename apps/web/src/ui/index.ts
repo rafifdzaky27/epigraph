@@ -11,6 +11,7 @@ export * from './navigation';
 export * from './page';
 export * from './picture-viewer';
 export * from './pictures';
+export * from './portrait';
 export * from './route-frame';
 export * from './rows';
 export * from './sheet';

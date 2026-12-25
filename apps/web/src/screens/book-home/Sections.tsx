@@ -1,4 +1,12 @@
-import { type Card, type Chapter, chapterLabel, type Id, markText, readChapters } from '@epigraph/shared';
+import {
+  type Card,
+  type Chapter,
+  chapterLabel,
+  furthestRead,
+  type Id,
+  markText,
+  readChapters,
+} from '@epigraph/shared';
 import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
 import { EyeSlashIcon } from '@phosphor-icons/react/dist/csr/EyeSlash';
 import { HourglassMediumIcon } from '@phosphor-icons/react/dist/csr/HourglassMedium';
@@ -10,18 +18,23 @@ import {
   useImage,
   useMysteries,
   usePreviously,
+  useRecap,
   useUpdatedCards,
 } from '../../data';
 import { paths } from '../../routes';
 import {
+  CardGrid,
   CardRow,
+  CardTile,
   FadingPicture,
   PictureNameButton,
   RichTextView,
   RowList,
+  RowPortrait,
   Section,
   StatusMessage,
   TextLink,
+  useThumb,
 } from '../../ui';
 import { FailedRecap } from '../chapter-recap/RecapStatus';
 import { MysteryRows, useWorkWaits } from '../chapter-recap/shared';
@@ -113,6 +126,33 @@ const Previously = ({ bookId, chapters }: SectionProps) => {
   );
 };
 
+const SHOWN_NOW = 6;
+
+const NowCard = ({ bookId, card }: { bookId: Id; card: Card }) => (
+  <CardTile name={card.name} imageUrl={useThumb(card.heroImageId)} to={paths.cardDetail(bookId, card.id)} />
+);
+
+/** Faces of the chapter that the reader has just finished. */
+const WhoIsWho = ({ bookId, chapters }: SectionProps) => {
+  const latest = furthestRead(chapters);
+  const ids = useRecap(latest?.id ?? '')?.recap?.body?.cardIds ?? [];
+  const cards = useCards(bookId);
+  const shown = ids.flatMap((id) => cards?.find((card) => card.id === id) ?? []).slice(0, SHOWN_NOW);
+  if (!latest || shown.length === 0) return null;
+  return (
+    <Section title={`Who is who in ${chapterLabel(latest)}`} space={30} gap={14}>
+      <CardGrid>
+        {shown.map((card) => (
+          <li key={card.id}>
+            <NowCard bookId={bookId} card={card} />
+          </li>
+        ))}
+      </CardGrid>
+      <TextLink to={paths.cards(bookId)}>See everyone so far</TextLink>
+    </Section>
+  );
+};
+
 const OPEN_MYSTERIES = 3;
 
 const OpenMysteries = ({ bookId, chapters }: SectionProps) => {
@@ -152,6 +192,7 @@ const UpdatedCards = ({ bookId }: { bookId: Id }) => {
             key={card.id}
             name={card.name}
             sentence={newsOf(card)}
+            picture={<RowPortrait name={card.name} imageId={card.heroImageId} />}
             to={paths.cardDetail(bookId, card.id)}
           />
         ))}
@@ -163,6 +204,7 @@ const UpdatedCards = ({ bookId }: { bookId: Id }) => {
 export const Sections = ({ bookId, chapters }: SectionProps) => (
   <>
     <Previously bookId={bookId} chapters={chapters} />
+    <WhoIsWho bookId={bookId} chapters={chapters} />
     <OpenMysteries bookId={bookId} chapters={chapters} />
     <UpdatedCards bookId={bookId} />
   </>

@@ -374,6 +374,25 @@ describe('job queue', () => {
     expect(s.queue.list(s.ownerId)).toEqual([]);
   });
 
+  it('waits until the time that the job names, as often as needed', async () => {
+    const s = setup();
+    const attempts: number[] = [];
+    s.queue.enqueue(s.ownerId, s.recap(0));
+    s.queue.start(
+      s.all(async (run) => {
+        attempts.push(run.attempt);
+        if (attempts.length < 5) throw new JobError('picture_quota', { waitUntil: later(60 * MINUTE) });
+      }),
+    );
+    await pass();
+    expect(s.queue.list(s.ownerId)[0]).toMatchObject({ state: 'queued', error: 'picture_quota' });
+    await pass(59 * MINUTE);
+    expect(attempts).toEqual([1]);
+    await pass(182 * MINUTE);
+    expect(attempts).toEqual([1, 1, 1, 1, 1]);
+    expect(s.queue.list(s.ownerId)).toEqual([]);
+  });
+
   it('runs a recap again at once when the ticks changed, and not forever', async () => {
     const s = setup();
     const attempts: number[] = [];

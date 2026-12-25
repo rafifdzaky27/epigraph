@@ -35,6 +35,14 @@ it('finds a card by name and says when there is none', async () => {
   expect(screen.getByRole('link', { name: new RegExp(first.name) })).toBeInTheDocument();
 });
 
+it('shows a picture or a letter with the name, and leaves the text to the card', () => {
+  show(paths.cards(book));
+  for (const card of cardsNow()) {
+    expect(screen.getByRole('link', { name: new RegExp(`^${card.name}`) })).toBeInTheDocument();
+    expect(screen.queryByText(card.summary)).toBeNull();
+  }
+});
+
 it('shows nothing of a card whose chapters are not ticked', () => {
   const [card] = cardsNow();
   if (!card) throw new Error('no fixture card');

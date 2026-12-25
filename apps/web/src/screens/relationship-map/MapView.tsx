@@ -1,8 +1,10 @@
 import type { Card, Id, Relationship } from '@epigraph/shared';
 import { useMemo } from 'react';
+import { useCards } from '../../data';
 import { Lines, Surface, useWidth } from '../../diagrams/Drawing';
 import { LineLabel, PointNode } from '../../diagrams/Node';
 import { paths } from '../../routes';
+import { Portrait, useThumb } from '../../ui';
 import { capital } from '../card-detail/words';
 import { layoutAround, layoutWhole, MAX_AROUND, type MapDrawing } from './map-layout';
 import { neighbourhood, type Relation } from './relations';
@@ -14,6 +16,10 @@ interface MapProps {
   relations: Relation[];
 }
 
+const Face = ({ name, imageId }: { name: string; imageId: Id | null }) => (
+  <Portrait name={name} imageUrl={useThumb(imageId)} />
+);
+
 const Drawn = ({
   drawing,
   height,
@@ -21,6 +27,7 @@ const Drawn = ({
   subject,
   relations,
 }: MapProps & { drawing: MapDrawing; height: number }) => {
+  const cards = new Map([subject, ...(useCards(bookId) ?? [])].map((card) => [card.id, card]));
   const direct = new Set(relations.map(({ other }) => other.id));
   const focus = drawing.nodes.find(({ id }) => id === subject.id)?.at ?? { x: 0, y: 0 };
   return (
@@ -60,6 +67,7 @@ const Drawn = ({
             opens={{ to: paths.cardDetail(bookId, id) }}
             tone={id === subject.id || direct.has(id) ? 'accent' : 'soft'}
             bold={id === subject.id}
+            picture={<Face name={name} imageId={cards.get(id)?.heroImageId ?? null} />}
           />
         ))}
       </Surface>

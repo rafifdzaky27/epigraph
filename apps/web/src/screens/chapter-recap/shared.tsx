@@ -1,7 +1,8 @@
 import { type Chapter, chapterLabel, type Id, type Mystery } from '@epigraph/shared';
-import { useConnection, useStatus } from '../../data';
+import { useCards, useConnection, useStatus } from '../../data';
 import { paths } from '../../routes';
 import { ListRow, RowList } from '../../ui';
+import { MysteryPicture, MysterySummary } from '../mysteries/parts';
 
 /** True while new recaps cannot be made: no connection, or Claude is not available. */
 export const useWorkWaits = (): boolean => {
@@ -27,16 +28,22 @@ export interface MysteryRowsProps {
   chapters: readonly Chapter[];
 }
 
-export const MysteryRows = ({ bookId, mysteries, chapters }: MysteryRowsProps) => (
-  <RowList>
-    {mysteries.map((mystery) => (
-      <ListRow
-        key={mystery.id}
-        title={mystery.question}
-        detail={clueLine(mystery, chapters)}
-        isNew={hasNewClue(mystery)}
-        to={paths.mysteryDetail(bookId, mystery.id)}
-      />
-    ))}
-  </RowList>
-);
+export const MysteryRows = ({ bookId, mysteries, chapters }: MysteryRowsProps) => {
+  const cards = useCards(bookId);
+  // After many chapters at once all are new. A mark on each would say nothing.
+  const marks = mysteries.length === 1 || !mysteries.every(hasNewClue);
+  return (
+    <RowList>
+      {mysteries.map((mystery) => (
+        <ListRow
+          key={mystery.id}
+          title={mystery.question}
+          detail={<MysterySummary mystery={mystery} line={clueLine(mystery, chapters)} />}
+          picture={<MysteryPicture mystery={mystery} cards={cards} />}
+          isNew={marks && hasNewClue(mystery)}
+          to={paths.mysteryDetail(bookId, mystery.id)}
+        />
+      ))}
+    </RowList>
+  );
+};

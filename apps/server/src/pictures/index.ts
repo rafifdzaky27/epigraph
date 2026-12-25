@@ -24,6 +24,7 @@ export {
   startGeneration,
   startSearch,
 } from './requests';
+export { resumePictureWork } from './resume';
 export { type NewImage, storeImage } from './store';
 
 /** The files behind `/img` are served by the files module. */

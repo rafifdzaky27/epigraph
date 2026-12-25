@@ -2,6 +2,12 @@
   display: flex;
   flex-direction: column;
 }
+.titleRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
 .search {
   padding-top: 14px;
 }
@@ -15,14 +21,7 @@
   padding-top: 14px;
 }
 .grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 22px 16px;
   padding-top: 20px;
-}
-/* The whole tile is the link, also below a short text. */
-.grid > li > a {
-  height: 100%;
 }
 .message {
   display: flex;
@@ -35,17 +34,6 @@
   display: flex;
   flex-direction: column;
   padding: 0 0 14px 14px;
-}
-
-@media (min-width: 768px) and (min-height: 500px) {
-  .grid {
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 22px 26px;
-  }
-  .grid > li > a > img {
-    height: 172px;
-    aspect-ratio: auto;
-  }
 }
 
 @media (min-width: 1024px) and (min-height: 500px) {

@@ -1,22 +1,19 @@
 import type { Card, Id } from '@epigraph/shared';
-import { imageSource, useCards, useImage } from '../../data';
+import { useCards } from '../../data';
 import { paths } from '../../routes';
-import { ListItem, Tabs } from '../../ui';
+import { ListItem, Tabs, useThumb } from '../../ui';
 import styles from './Cards.module.css';
 import { isUpdated, SORT_OPTIONS, sortCards, useCardsView } from './view';
 
-const Row = ({ card, bookId, current }: { card: Card; bookId: Id; current: boolean }) => {
-  const image = useImage(card.heroImageId);
-  return (
-    <ListItem
-      title={card.name}
-      imageUrl={image ? imageSource(image, 'thumb') : undefined}
-      detail={isUpdated(card) ? 'Updated' : undefined}
-      current={current}
-      to={paths.cardDetail(bookId, card.id)}
-    />
-  );
-};
+const Row = ({ card, bookId, current }: { card: Card; bookId: Id; current: boolean }) => (
+  <ListItem
+    title={card.name}
+    imageUrl={useThumb(card.heroImageId)}
+    detail={isUpdated(card) ? 'Updated' : undefined}
+    current={current}
+    to={paths.cardDetail(bookId, card.id)}
+  />
+);
 
 /** The list beside an open card. It keeps the filter of the grid. */
 export const CardList = ({ bookId, currentId }: { bookId: Id; currentId: Id }) => {

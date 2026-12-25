@@ -44,7 +44,8 @@ export const textSize = (
     widest = Math.max(widest, current);
   }
   const shown = Math.min(lines, maxLines);
-  return { w: Math.min(widest, maxWidth), h: Math.ceil(shown * size * 1.2), lines: shown };
+  // The estimate is generous. Real text may put more words on a line, up to the whole width.
+  return { w: lines > 1 ? maxWidth : widest, h: Math.ceil(shown * size * 1.2), lines: shown };
 };
 
 export const centred = (at: Point, w: number, h: number): Box => ({ x: at.x - w / 2, y: at.y - h / 2, w, h });

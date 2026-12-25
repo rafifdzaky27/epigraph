@@ -1,4 +1,5 @@
 import {
+  type Card,
   type Chapter,
   type Clue,
   chapterHeading,
@@ -20,11 +21,12 @@ import type { MysteryView } from '../../data/types';
 import { paths } from '../../routes';
 import {
   Button,
+  CardGrid,
+  CardTile,
   ConfirmSheet,
   DiscardButton,
   EmptyState,
   IconButton,
-  ListRow,
   MyNotes,
   ReadingLine,
   RowList,
@@ -34,6 +36,7 @@ import {
   TextField,
   TextLink,
   useDraft,
+  useThumb,
 } from '../../ui';
 import { useViewParam } from '../mysteries/MysteryList';
 import { MysteryPage } from '../mysteries/MysteryPage';
@@ -74,7 +77,12 @@ const ClueRow = ({ clue, onDelete }: { clue: Clue; onDelete(): void }) => {
             {clue.quote && <blockquote className={styles.quote}>“{clue.quote}”</blockquote>}
           </>
         ) : (
-          <blockquote>{clue.quote ?? clue.text}</blockquote>
+          <>
+            <p>{clue.text}</p>
+            {clue.quote && clue.quote !== clue.text && (
+              <blockquote className={styles.quote}>“{clue.quote}”</blockquote>
+            )}
+          </>
         )}
       </div>
       <div className={styles.clueSide}>
@@ -222,6 +230,10 @@ const Clues = ({
   );
 };
 
+const RelatedCard = ({ card, to }: { card: Card; to: string }) => (
+  <CardTile name={card.name} imageUrl={useThumb(card.heroImageId)} to={to} />
+);
+
 const Sources = ({ chapterIds }: { chapterIds: Id[] }) =>
   [...new Set(chapterIds)].map((chapterId) => <ChapterRef key={chapterId} chapterId={chapterId} />);
 
@@ -294,11 +306,13 @@ const Detail = ({ bookId, view }: { bookId: Id; view: MysteryView }) => {
 
       {cards.length > 0 && (
         <Section title={cards.length === 1 ? 'Related card' : 'Related cards'} space={32} gap={10}>
-          <RowList gap={8}>
+          <CardGrid>
             {cards.map((card) => (
-              <ListRow key={card.id} title={card.name} to={paths.cardDetail(bookId, card.id)} />
+              <li key={card.id}>
+                <RelatedCard card={card} to={paths.cardDetail(bookId, card.id)} />
+              </li>
             ))}
-          </RowList>
+          </CardGrid>
         </Section>
       )}
 

@@ -29,7 +29,9 @@ import { insertRow, storeTinyNovel } from '../db/visible-fixture';
 import { temporaryFolder } from '../epub/test-epub';
 import { JobError, type JobHandler, type JobRun } from '../jobs/index';
 import { applyOps } from '../ops/index';
+import { pictureWishes } from '../pipeline/wishes';
 import { createTestServices } from '../testing/index';
+import { cardWishes } from './card-wishes';
 import {
   describePicture,
   pictureQuota,
@@ -243,6 +245,17 @@ describe('describePicture', () => {
       expect(light(palette.background)).toBeLessThan(40);
       expect(light(palette.accent)).toBeGreaterThan(180);
     }
+  });
+
+  it('takes the page from the whole picture and the accent from its most vivid part', async () => {
+    // A large pale sky above a small orange sunset.
+    const { palette } = await describePicture(
+      encodePng(300, 400, (_, y) => (y < 300 ? [120, 145, 190] : [240, 160, 40])),
+    );
+    const [r, g, b] = [1, 3, 5].map((at) => Number.parseInt(palette.accent.slice(at, at + 2), 16));
+    expect(r).toBeGreaterThan(200);
+    expect(r).toBeGreaterThan(g as number);
+    expect(g).toBeGreaterThan(b as number);
   });
 
   it('refuses what is not a picture, a cut off picture and SVG', async () => {
@@ -778,7 +791,8 @@ describe('pictures of a recap', () => {
       .run(JSON.stringify([{ ...wish, deps: [fixtureIds.chapter(5)] }]), read()?.id);
     test.untick(5);
     await work();
-    expect(web.requests).toEqual([]);
+    // The cards of the recap may be searched, the words of the wish may not.
+    expect(web.requests.filter((path) => path.includes('ledger'))).toEqual([]);
     expect(read()?.picturesState).toBe('done');
   });
 
@@ -791,6 +805,65 @@ describe('pictures of a recap', () => {
     expect(read()?.body?.blocks.some((block) => block.type === 'picture')).toBe(false);
   });
 
+  it('shows cards of the recap when it asked for no picture, and tries none twice in vain', async () => {
+    offer(3);
+    const test = setUp();
+    const { db, ownerId } = test;
+    const { work, read } = withWish(test, null);
+    db.prepare("UPDATE recaps SET wishes = '[]' WHERE id = ?").run(read()?.id);
+    await work();
+    const blocks = read()?.body?.blocks ?? [];
+    const pictures = blocks.flatMap((block) => (block.type === 'picture' ? [block] : []));
+    expect(pictures.length).toBeGreaterThan(0);
+    for (const picture of pictures) {
+      const above = blocks[blocks.indexOf(picture) - 1];
+      const text = above?.type === 'text' ? above.body.text : '';
+      expect(text.toLowerCase()).toContain(picture.caption.toLowerCase());
+      // The card keeps the other safe ones for the next recaps.
+      expect(visibleRow(db, ownerId, 'card', picture.cardId as Id)?.data.images.length).toBeGreaterThan(1);
+    }
+
+    const other = setUp({ check: () => ({ verdict: 'unrelated' }) });
+    const empty = withWish(other, null);
+    other.db.prepare("UPDATE recaps SET wishes = '[]' WHERE id = ?").run(empty.read()?.id);
+    await empty.work();
+    expect(empty.read()?.body?.blocks.some((block) => block.type === 'picture')).toBe(false);
+    expect(empty.read()?.body?.doubtfulPictures).toBe(0);
+    const tried = pictureWishes(other.db, other.ownerId, empty.read()?.id as Id).map((wish) => wish.cardId);
+    expect(tried.length).toBeGreaterThan(0);
+    const next = cardWishes(other.db, other.ownerId, empty.read()?.body as RecapBody, []);
+    expect(next.filter((wish) => tried.includes(wish.cardId))).toEqual([]);
+  });
+
+  it('gives a card fan art, or draws it when there is none', async () => {
+    const work = async (test: ReturnType<typeof setUp>) => {
+      test.db
+        .prepare('UPDATE cards SET hero_image_id = NULL, user_hero_image_id = NULL WHERE id = ?')
+        .run(tessa);
+      await test.run(runRecapPicturesJob, { kind: 'recap_pictures', targetId: tessa });
+      const card = visibleRow(test.db, test.ownerId, 'card', tessa)?.data;
+      return card?.heroImageId && visibleRow(test.db, test.ownerId, 'image', card.heroImageId)?.data;
+    };
+    offer(2);
+    expect(await work(setUp())).toMatchObject({ origin: 'fanart' });
+    expect(web.forms).toHaveLength(0);
+
+    web.search.body = { results: [] };
+    const drawn = setUp({ requestsPerDay: 40 });
+    drawn.db.prepare('DELETE FROM picture_searches').run();
+    expect(await work(drawn)).toMatchObject({ origin: 'ai', blurOnly: false });
+    expect(web.forms).toHaveLength(1);
+    expect(pictureQuota(drawn.services, drawn.ownerId).used).toBe(1);
+
+    // The last ones of a day belong to the reader.
+    const full = setUp({ requestsPerDay: 20 });
+    await expect(work(full)).rejects.toMatchObject({
+      code: 'picture_quota',
+      waitUntil: pictureQuota(full.services, full.ownerId).resetsAt,
+    });
+    expect(web.forms).toHaveLength(1);
+  });
+
   it('uses a stored picture of the card without a search', async () => {
     offer(1);
     const test = setUp();
@@ -800,7 +873,7 @@ describe('pictures of a recap', () => {
     const calls = web.requests.length;
     await work();
     expect(read()?.body?.blocks[1]?.type).toBe('picture');
-    expect(web.requests).toHaveLength(calls);
+    expect(web.requests.slice(calls).filter((path) => path.includes('ledger'))).toEqual([]);
   });
 
   it('finishes without a picture when the search stays blocked', async () => {

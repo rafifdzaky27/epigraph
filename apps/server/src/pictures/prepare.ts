@@ -65,38 +65,47 @@ const toHex = (hue: number, saturation: number, light: number): string => {
 };
 
 const HUE_STEPS = 24;
+/** The gold of the logo, for a picture without any colour. */
+const GOLD = '#f2bc6b';
 
-/** The two strongest hues, with fixed lightness, so that light text is always readable on the background. */
+/**
+ * The page takes the average colour of the picture, dark and quiet. The accent is its most vivid colour, which
+ * is often a small part of it: the sunset and not the large pale sky. Lightness is fixed, so that light text
+ * is always readable on the page.
+ */
 const paletteOf = (pixels: Buffer): Palette => {
-  const hues = Array.from({ length: HUE_STEPS }, () => ({ weight: 0, saturation: 0 }));
+  const count = pixels.length / 3;
+  const sum: Rgb = [0, 0, 0];
+  const hues = Array.from({ length: HUE_STEPS }, () => ({ weight: 0, saturation: 0, x: 0, y: 0 }));
   for (let i = 0; i + 2 < pixels.length; i += 3) {
-    const [hue, saturation, light] = toHsl([
-      pixels[i] as number,
-      pixels[i + 1] as number,
-      pixels[i + 2] as number,
-    ]);
+    const pixel: Rgb = [pixels[i] as number, pixels[i + 1] as number, pixels[i + 2] as number];
+    for (const part of [0, 1, 2] as const) sum[part] += pixel[part];
+    const [hue, saturation, light] = toHsl(pixel);
     // Colour that is nearly black or nearly white is not seen as colour.
     const weight = saturation * (1 - Math.abs(2 * light - 1));
     const step = hues[Math.floor((hue / 360) * HUE_STEPS) % HUE_STEPS] as (typeof hues)[number];
     step.weight += weight;
     step.saturation += weight * saturation;
+    step.x += weight * Math.cos((hue * Math.PI) / 180);
+    step.y += weight * Math.sin((hue * Math.PI) / 180);
   }
-  const ranked = hues
-    .map(({ weight, saturation }, index) => ({
-      hue: ((index + 0.5) * 360) / HUE_STEPS,
-      weight,
-      saturation: weight > 0 ? saturation / weight : 0,
+  const [pageHue, pageSaturation] = toHsl(sum.map((part) => part / count) as Rgb);
+  const quiet = Math.min(pageSaturation * 1.7, 0.3);
+  const vivid = hues
+    .filter(({ weight }) => weight / count >= 0.01)
+    .map(({ weight, saturation, x, y }) => ({
+      hue: ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360,
+      saturation: saturation / weight,
+      strength: weight * (saturation / weight) ** 2,
     }))
-    .sort((a, b) => b.weight - a.weight);
-  const main = ranked[0] as (typeof ranked)[number];
-  const isFar = (hue: number) => Math.abs(((hue - main.hue + 540) % 360) - 180) >= 45;
-  const second = ranked.find(({ hue, weight }) => isFar(hue) && weight > main.weight * 0.15) ?? main;
-  // A picture without colour stays grey.
-  const strength = main.weight / (pixels.length / 3) < 0.01 ? 0 : 1;
+    .reduce<{ hue: number; saturation: number; strength: number } | null>(
+      (best, item) => (best && best.strength >= item.strength ? best : item),
+      null,
+    );
   return {
-    background: toHex(main.hue, strength * Math.min(main.saturation, 0.4), 0.08),
-    glow: toHex(main.hue, strength * Math.min(main.saturation, 0.5), 0.24),
-    accent: toHex(second.hue, strength * Math.min(Math.max(second.saturation, 0.4), 0.8), 0.76),
+    background: toHex(pageHue, quiet, 0.086),
+    glow: toHex(pageHue, quiet, 0.19),
+    accent: vivid ? toHex(vivid.hue, Math.min(Math.max(vivid.saturation, 0.55), 0.85), 0.68) : GOLD,
   };
 };
 
@@ -165,6 +174,12 @@ export const smallJpeg = (data: Uint8Array, size: number): Promise<Buffer> =>
     .resize(size, size, { fit: 'inside', withoutEnlargement: true })
     .jpeg({ quality: 82 })
     .toBuffer();
+
+/** The colours of a stored copy of a picture. */
+export const paletteOfCopy = async (data: Uint8Array): Promise<Palette> =>
+  paletteOf(
+    await sharp(data).resize(48, 48, { fit: 'fill' }).removeAlpha().toColourspace('srgb').raw().toBuffer(),
+  );
 
 /** Colours and the tiny blurred data URL for the page background. */
 export const describePicture = async (data: Uint8Array): Promise<{ palette: Palette; backdrop: string }> => {

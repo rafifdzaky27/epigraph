@@ -62,3 +62,15 @@ These win over the design specification and the research notes when they disagre
 | New card with a known name | Joins an existing card by a name that is visible at that place in the book. A hidden or later name counts only when it is the one main name the card ever had, never an alias. Otherwise there are two cards, which a later `same_as` links |
 | Pictures | Need the chapters of the subject, of its name, of the facts behind them and of every name in their description. The artist and the web address are held back together with a picture that may be a spoiler |
 | Picture jobs | Check the ticks before each call of the AI, the web search and the image service. A request then ends as `ai_cancelled`. The pictures of a recap start again with the next tick |
+
+## Pictures without asking
+
+| Topic | Decision |
+| --- | --- |
+| Pictures in a recap | Every recap looks for up to three. First what the AI asked for, then illustrations that the book has in the chapter, then cards that the recap names, the ones shown least often first |
+| First picture of a card | Every card except a term gets one: safe fan art, or else one drawn from the facts of the card. Each is a job of the kind `recap_pictures` whose target is the card |
+| Daily quota | Automatic drawing leaves 20 requests a day to the reader. Without quota the job waits for the reset at midnight UTC and goes on by itself |
+| Until there is a picture | The first letter of the name stands in its place. A picture that may be a spoiler is never shown as a portrait |
+| Cards screen | Picture and name only. The text is on the card. Whoever the book says most about comes first |
+| Marks for news | Left out while more than half of the cards or mysteries are new, because then they say nothing |
+| Colours of a book | The page takes the average hue of the cover, the accent its most vivid part. A cover without colour gives gold |

@@ -5,10 +5,10 @@ import { useSyncExternalStore } from 'react';
 export interface CardsView {
   kind: CardKind | 'all';
   search: string;
-  sort: 'updated' | 'name';
+  sort: 'main' | 'updated' | 'name';
 }
 
-const START: CardsView = { kind: 'all', search: '', sort: 'updated' };
+const START: CardsView = { kind: 'all', search: '', sort: 'main' };
 const views = new Map<Id, CardsView>();
 const listeners = new Set<() => void>();
 
@@ -27,13 +27,18 @@ export const useCardsView = (bookId: Id): [CardsView, (change: Partial<CardsView
 };
 
 export const sortCards = (cards: readonly Card[], sort: CardsView['sort']): Card[] =>
-  [...cards].sort((a, b) =>
-    sort === 'name' ? a.name.localeCompare(b.name) : b.updatedAt.localeCompare(a.updatedAt),
+  [...cards].sort(
+    (a, b) =>
+      (sort === 'main' && b.facts.length - a.facts.length) ||
+      (sort === 'updated' && b.updatedAt.localeCompare(a.updatedAt)) ||
+      a.name.localeCompare(b.name),
   );
 
 export const isUpdated = (card: Card): boolean => !card.seenAt || card.seenAt < card.updatedAt;
 
 export const SORT_OPTIONS = [
-  { value: 'updated', label: 'Recently updated' },
+  // Whoever the book says most about comes first.
+  { value: 'main', label: 'Main first' },
+  { value: 'updated', label: 'Newest' },
   { value: 'name', label: 'A to Z' },
 ] as const;

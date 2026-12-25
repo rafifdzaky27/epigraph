@@ -1,9 +1,9 @@
-import { type Chapter, chapterLabel, type Id } from '@epigraph/shared';
+import { type Card, type Chapter, chapterLabel, type Id, type Mystery } from '@epigraph/shared';
 import type { Icon } from '@phosphor-icons/react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useRecap } from '../../data';
 import { paths } from '../../routes';
-import { Button, ChapterSource, DiscardButton, type Draft, TextField, useDraft } from '../../ui';
+import { Button, ChapterSource, DiscardButton, type Draft, RowPortrait, TextField, useDraft } from '../../ui';
 import styles from './mysteries.module.css';
 
 /** A chapter of this book or of another book of the series. `undefined` while the device answers. */
@@ -150,5 +150,29 @@ export const InPlace = <T,>({
         </Button>
       )}
     </div>
+  );
+};
+
+/** The first card of a mystery that has a picture, or else its first card. */
+export const MysteryPicture = ({
+  mystery,
+  cards,
+}: {
+  mystery: Mystery;
+  cards: readonly Card[] | undefined;
+}) => {
+  const own = mystery.cardIds.flatMap((id) => cards?.find((card) => card.id === id) ?? []);
+  const card = own.find(({ heroImageId }) => heroImageId) ?? own[0];
+  return <RowPortrait name={card?.name ?? '?'} imageId={card?.heroImageId ?? null} />;
+};
+
+/** The newest clue in the words of the book, and how many there are. */
+export const MysterySummary = ({ mystery, line }: { mystery: Mystery; line: string }) => {
+  const clue = mystery.status === 'open' ? mystery.clues.at(-1) : undefined;
+  return (
+    <>
+      {clue && <span className={styles.lastClue}>{clue.text}</span>}
+      <span className={styles.clueCount}>{line}</span>
+    </>
   );
 };

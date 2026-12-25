@@ -1,10 +1,20 @@
 import type { Block, Id, Recap, RecapBody, TextBlock } from '@epigraph/shared';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { imageSource, useCard, useCards, useChapters, useImage, useMysteries, useOps } from '../../data';
+import { useCard, useCards, useChapters, useMysteries, useOps } from '../../data';
 import { DiagramView } from '../../diagrams';
 import { paths } from '../../routes';
-import { CardNameCell, QuietLine, RecapPoint, RichTextView, SceneRow, Section, TextLink } from '../../ui';
+import {
+  CardGrid,
+  CardTile,
+  QuietLine,
+  RecapPoint,
+  RichTextView,
+  SceneRow,
+  Section,
+  TextLink,
+  useThumb,
+} from '../../ui';
 import styles from './chapter-recap.module.css';
 import { Picture, PictureLine, useRecapPictures } from './RecapPictures';
 import { MysteryRows } from './shared';
@@ -122,13 +132,11 @@ const Scenes = ({ bookId, scenes }: { bookId: Id; scenes: RecapBody['scenes'] })
 
 const CardCell = ({ bookId, cardId }: { bookId: Id; cardId: Id }) => {
   const card = useCard(cardId)?.card;
-  const image = useImage(card?.heroImageId ?? null);
+  const imageUrl = useThumb(card?.heroImageId);
   return card ? (
-    <CardNameCell
-      name={card.name}
-      imageUrl={image && !image.blurOnly ? imageSource(image, 'thumb') : undefined}
-      to={paths.cardDetail(bookId, cardId)}
-    />
+    <li>
+      <CardTile name={card.name} imageUrl={imageUrl} to={paths.cardDetail(bookId, cardId)} />
+    </li>
   ) : null;
 };
 
@@ -153,12 +161,12 @@ export const RecapContent = ({ bookId, recap, body }: { bookId: Id; recap: Recap
       )}
       {body.scenes.length > 0 && <Scenes bookId={bookId} scenes={body.scenes} />}
       {cardIds.length > 0 && (
-        <Section title="Cards in this chapter" gap={6} space={30}>
-          <div className={styles.cards}>
+        <Section title="Who and what is in this chapter" gap={14} space={30}>
+          <CardGrid>
             {cardIds.map((id) => (
               <CardCell key={id} bookId={bookId} cardId={id} />
             ))}
-          </div>
+          </CardGrid>
         </Section>
       )}
       {here.length > 0 && (

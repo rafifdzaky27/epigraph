@@ -22,7 +22,6 @@ import {
   Atmosphere,
   BottomNav,
   Button,
-  CardNameCell,
   CardRow,
   CardTile,
   ChapterEntry,
@@ -311,10 +310,7 @@ const Gallery = () => {
             />
             <ClueQuote key="d" quote="The lamp was warm." to={here} label="Chapter 4" />
           </RowList>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 16px' }}>
-            <CardNameCell name="Tessa Venn" imageUrl={portrait} to={here} />
-            <CardNameCell name="Harrow Quay" to={here} />
-          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 16px' }}></div>
           <SceneRow title="A scene that opens">What happens in the scene.</SceneRow>
           <div>
             <ChapterEntry to={here} label="Chapter 9">
@@ -410,8 +406,8 @@ const Gallery = () => {
             <AddSlot to={here} />
           </Shelf>
           <TileGrid>
-            <CardTile name="Tessa Venn" sentence="With a picture." imageUrl={portrait} updated to={here} />
-            <CardTile name="Harrow Quay" sentence="Without one the text is larger." to={here} />
+            <CardTile name="Tessa Venn" imageUrl={portrait} updated to={here} />
+            <CardTile name="Harrow Quay" to={here} />
           </TileGrid>
         </Section>
 

@@ -25,9 +25,9 @@ STYLE
 FIELDS
 - summary: one or two sentences for a "Previously on" line.
 - points: about five main points in reading order. Each is one short paragraph that makes sense on its own, because this is the short version.
-- visual: add one only where a picture or a diagram explains more than words, ${MAX_RECAP_VISUALS} at most in the whole recap, otherwise null. It is shown directly below its point.
+- visual: something to look at, shown directly below its point. The reader finds it hard to imagine the story, so a normal recap has one or two and never more than ${MAX_RECAP_VISUALS}. Use null for the other points.
   - Choose a diagram for family ties, formations and positions, the order of events, and where places lie. Fill in only what the text states, with a quote for every link, item, event and move. List what the text leaves open under "unknown" and do not guess it. Keep labels and notes to a few words.
-  - Choose a picture for how a character, creature, place or object looks. The caption and the search words may hold only names and facts from the supplied text.
+  - Choose a picture for how a character, creature, place or object looks. Prefer what is new or strange in this chapter. The caption and the search words may hold only names and facts from the supplied text.
 - missed: two to four small things that are easy to miss: a detail, a contradiction, a link to something in <known>. State the detail. Do not say what it might lead to.
 - scenes: the longer version, scene by scene, for the reader who wants details. Several sentences for each scene. The title is a few plain words with a capital letter only at the start and in names.
 - mentions: phrases in your own text that name a card or a mystery. "phrase" must be copied exactly from the text it belongs to. "ref" is the key of a known card or mystery, or the exact name or question of one you create here.

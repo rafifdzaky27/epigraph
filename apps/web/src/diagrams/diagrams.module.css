@@ -94,6 +94,14 @@
 .dot.softDot {
   background: var(--color-text-soft);
 }
+.dot.face {
+  overflow: hidden;
+  background: var(--color-page);
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+.dot.face.softDot {
+  box-shadow: 0 0 0 1.5px var(--color-track);
+}
 .point .dot {
   position: absolute;
   top: calc(22px - var(--dot) / 2);
@@ -122,23 +130,31 @@
   font-weight: 700;
 }
 .pointDetail {
+  display: -webkit-box;
   max-width: var(--name-width);
   overflow: hidden;
   font: 400 var(--text-diagram) / 18px var(--font-ui);
   color: var(--color-text-soft);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--detail-lines, 1);
+  overflow-wrap: anywhere;
 }
 
 .lineLabel {
   position: absolute;
-  overflow: hidden;
-  font-size: var(--text-diagram);
+  display: grid;
+  place-items: center;
+  font: 400 var(--text-diagram) / 17px var(--font-ui);
   color: var(--color-text);
   text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   pointer-events: none;
+}
+.lineLabel > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow-wrap: anywhere;
 }
 .soft {
   color: var(--color-text-soft);

@@ -13,11 +13,13 @@ import {
   ListRow,
   Page,
   RowList,
+  RowPortrait,
   ScreenTitle,
   StatusMessage,
   Tabs,
   useIsWide,
   useLayout,
+  useThumb,
 } from '../../ui';
 import { AroundMap, WholeMap } from './MapView';
 import { FILTERS, familyOf, inFilter, mostConnected, relationsOf } from './relations';
@@ -97,6 +99,7 @@ const Relations = ({
         key={other.id}
         title={other.name}
         detail={labels.join(', ')}
+        picture={<RowPortrait name={other.name} imageId={other.heroImageId} />}
         to={paths.cardDetail(bookId, other.id)}
       />
     ))}
@@ -208,6 +211,10 @@ const Person = ({
   );
 };
 
+const PersonItem = ({ card, current, to }: { card: Card; current: boolean; to: string }) => (
+  <ListItem title={card.name} imageUrl={useThumb(card.heroImageId)} current={current} to={to} />
+);
+
 export const RelationshipMap = () => {
   const { bookId = '' } = useParams();
   const [search] = useSearchParams();
@@ -262,7 +269,7 @@ export const RelationshipMap = () => {
     <>
       <h2 className={`t-heading ${styles.listTitle}`}>People and groups</h2>
       {data.cards.map((card) => (
-        <ListItem key={card.id} title={card.name} current={card.id === subject?.id} to={linkTo(card.id)} />
+        <PersonItem key={card.id} card={card} current={card.id === subject?.id} to={linkTo(card.id)} />
       ))}
     </>
   );

@@ -396,7 +396,7 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
     chapterId,
     JSON.stringify(body),
     draft.held ? 1 : 0,
-    wishes.length > 0 ? 'searching' : 'done',
+    'searching',
     JSON.stringify(wishes),
     rev,
     at,
@@ -409,14 +409,13 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
   );
   // New rows can make a hidden card visible, and with it older relationships and mysteries.
   touchChapterDependents(db, ownerId, [chapterId], rev);
-  if (wishes.length > 0) {
-    jobs.enqueue(ownerId, {
-      kind: 'recap_pictures',
-      bookId,
-      chapterId,
-      targetId: recapId,
-      dedupeKey: `recap_pictures:${recapId}`,
-    });
-  }
+  // Also without a wish: the job looks for illustrations of the chapter and pictures of its cards.
+  jobs.enqueue(ownerId, {
+    kind: 'recap_pictures',
+    bookId,
+    chapterId,
+    targetId: recapId,
+    dedupeKey: `recap_pictures:${recapId}`,
+  });
   return { recapId, rev };
 };

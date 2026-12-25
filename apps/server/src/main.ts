@@ -8,7 +8,13 @@ import { migrate, openDb } from './db/index';
 import { createEventBus } from './events/index';
 import { createFileStore } from './files/index';
 import { createJobQueue, type JobHandler } from './jobs/index';
-import { runBookImagesJob, runGenerateJob, runRecapPicturesJob, runSearchJob } from './pictures/index';
+import {
+  resumePictureWork,
+  runBookImagesJob,
+  runGenerateJob,
+  runRecapPicturesJob,
+  runSearchJob,
+} from './pictures/index';
 import { runQuestionJob, runRecapJob } from './pipeline/index';
 import type { Services } from './services';
 import { serveWeb } from './web';
@@ -37,6 +43,7 @@ const base = {
 const services: Services = { ...base, jobs: createJobQueue(base) };
 const app = createApp(services);
 serveWeb(app);
+await resumePictureWork(services);
 services.jobs.start(handlers);
 
 const cleanUp = () => services.files.cleanUp(db).catch((error) => console.error(error));

@@ -16,6 +16,7 @@ import {
   Page,
   QuietLine,
   RowList,
+  RowPortrait,
   Section,
   SpoilerCover,
   TextLink,
@@ -199,6 +200,7 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
                         key={relationship.id}
                         title={other.name}
                         detail={relationshipLine(relationship, direction, card.name)}
+                        picture={<RowPortrait name={other.name} imageId={other.heroImageId} />}
                         to={paths.cardDetail(bookId, other.id)}
                       />
                     ))}
