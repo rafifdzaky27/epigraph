@@ -103,9 +103,9 @@ export const Page = ({
       </main>
       {phone && <div className={cx(styles.topFade, scrolled && styles.scrolled)} aria-hidden />}
       {dock !== undefined && (
-        <div className={styles.dock} data-dock>
+        <section className={styles.dock} data-dock aria-label="Actions">
           <div className={styles.dockField}>{dock}</div>
-        </div>
+        </section>
       )}
     </div>
   );

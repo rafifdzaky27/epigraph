@@ -17,7 +17,7 @@ Without settings the server signs in one local user and uses a fake AI engine. `
 | --- | --- |
 | `npm run typecheck`, `npm run lint`, `npm test` | Checks |
 | `npm run build`, `npm start` | Production build and start |
-| `npm run e2e` | Browser tests. Needs `npx playwright install` once |
+| `npm run e2e` | Browser tests on the built app. Needs `npm run build` before, and `npx playwright install chromium` once |
 
 ## Documents
 

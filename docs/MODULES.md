@@ -11,7 +11,7 @@ Start here. Read `ARCHITECTURE.md` (the contract) and `DECISIONS.md` (what wins 
 | `npm run typecheck`, `npm run lint`, `npm run format` | TypeScript, Biome check, Biome fix |
 | `npm test` | All unit tests. One project: `npx vitest run --project server`. Names: `shared`, `server`, `web` |
 | `npm run build`, `npm start` | Web app, then server bundle with the web app inside `apps/server/dist`. `npm start` runs it |
-| `npm run e2e` | Playwright. Needs `npx playwright install` once, which downloads browsers |
+| `npm run e2e` | Playwright on the built app, so run `npm run build` before. Needs `npx playwright install chromium` once |
 
 The server reads its settings from the environment. `apps/server/.env.example` lists them. Without any, it signs in one local user, uses the fake AI engine and writes to `apps/server/data`.
 
@@ -95,6 +95,6 @@ The server reads its settings from the environment. `apps/server/.env.example` l
 
 | Module | Folder | Slot | Contents |
 |---|---|---|---|
-| End to end | `e2e` | Q1 | Real server with the fake engine and an empty database: import the fixture EPUB, tick, wait for the recap, ask, untick |
+| End to end | `e2e` | Q1 | Built server with the fake engine and an empty database for each test, on phone and laptop sizes. `reading`: the whole way of a book, with untick and offline. `screens`: accessibility and width of every screen, and the reading app |
 | Spoilers | `apps/server/src/**/*.spoiler.test.ts` | Q1 | For every reading position: no marker of an unread chapter in any response, event or prompt |
 | Deployment | `deploy` | D1 | Dockerfile, Compose, backup and restore |
