@@ -18,6 +18,7 @@ import { paths } from '../routes';
 import { Tap, type Target } from './buttons';
 import { cx } from './helpers';
 import { useLens } from './lens';
+import { LogoMark } from './logo';
 import styles from './navigation.module.css';
 import type { Tab } from './route-frame';
 import { Modal } from './sheet';
@@ -218,7 +219,10 @@ export const TopBar = ({ back, close, menu }: TopBarProps) => {
           <span>{leading.label}</span>
         </Tap>
       ) : (
-        <span className={styles.leading}>Epigraph</span>
+        <span className={styles.leading}>
+          <LogoMark />
+          Epigraph
+        </span>
       )}
       {menu}
     </div>

@@ -3,11 +3,32 @@ import { HourglassMediumIcon } from '@phosphor-icons/react/dist/csr/HourglassMed
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useChapters, useJobs, useLibrary } from '../../data';
 import { paths } from '../../routes';
-import { Button, cx, EmptyState, LibraryBook, Page, ScreenTitle, StatusMessage, useLayout } from '../../ui';
+import {
+  AddSlot,
+  Button,
+  CurrentBook,
+  EmptyState,
+  FacingBook,
+  lastBook,
+  Page,
+  ScreenTitle,
+  Shelf,
+  SpineBook,
+  StatusMessage,
+  useLayout,
+} from '../../ui';
 import { RefusedNotice } from '../notes/RefusedTexts';
 import styles from './Library.module.css';
 
-const BookEntry = ({ book, series, large }: { book: Book; series: Series | undefined; large: boolean }) => {
+const ShelfEntry = ({
+  book,
+  series,
+  current,
+}: {
+  book: Book;
+  series: Series | undefined;
+  current: boolean;
+}) => {
   const chapters = useChapters(book.id);
   const reached = chapters?.find((chapter) => chapter.id === book.furthestChapterId);
   const last = chapters?.findLast((chapter) => chapter.kind === 'chapter')?.number;
@@ -19,22 +40,35 @@ const BookEntry = ({ book, series, large }: { book: Book; series: Series | undef
           ? `Chapter ${reached.number} of ${last}`
           : chapterLabel(reached)
         : `${book.chaptersRead} of ${book.chaptersTotal} read`;
-  return (
-    <LibraryBook
-      book={book}
-      series={series && `${series.name}${book.seriesNumber ? `, book ${book.seriesNumber}` : ''}`}
-      position={position}
-      large={large}
-      to={paths.bookHome(book.id)}
-    />
-  );
+  const to = paths.bookHome(book.id);
+  if (current) {
+    return (
+      <CurrentBook
+        book={book}
+        series={series && `${series.name}${book.seriesNumber ? `, book ${book.seriesNumber}` : ''}`}
+        position={position}
+        to={to}
+      />
+    );
+  }
+  const reading = book.chaptersRead > 0 && book.chaptersRead < book.chaptersTotal;
+  const Standing = reading ? FacingBook : SpineBook;
+  return <Standing book={book} position={position} to={to} />;
+};
+
+/** The book opened last stands first, then the ones that are being read, then the others. */
+const inShelfOrder = (books: Book[]): Book[] => {
+  const current = books.find((book) => book.id === lastBook()) ?? books[0];
+  const place = (book: Book) =>
+    book === current ? 0 : book.chaptersRead > 0 && book.chaptersRead < book.chaptersTotal ? 1 : 2;
+  return books.toSorted((a, b) => place(a) - place(b));
 };
 
 export const Library = () => {
   const library = useLibrary();
   const jobs = useJobs()?.jobs;
   const wide = useLayout() !== 'phone';
-  const books = library?.books ?? [];
+  const books = inShelfOrder(library?.books ?? []);
   const busy = new Set<Id | null>(
     jobs
       ?.filter((job) => job.state !== 'failed' && job.state !== 'done')
@@ -62,17 +96,6 @@ export const Library = () => {
             />
           ) : (
             <>
-              <ul className={cx(books.length > 1 && styles.grid)}>
-                {books.map((book) => (
-                  <li key={book.id}>
-                    <BookEntry
-                      book={book}
-                      series={library.series.find((series) => series.id === book.seriesId)}
-                      large={wide && books.length === 1}
-                    />
-                  </li>
-                ))}
-              </ul>
               {processing.length > 0 && (
                 <StatusMessage icon={HourglassMediumIcon}>
                   {processing.length === 1 && books.length === 1
@@ -80,11 +103,17 @@ export const Library = () => {
                     : `${processing.map((book) => book.title).join(', ')}: still being processed. You can already open it.`}
                 </StatusMessage>
               )}
-              <div className={styles.add}>
-                <Button variant="outline" icon={PlusIcon} fullWidth to={paths.addBook()}>
-                  Add book
-                </Button>
-              </div>
+              <Shelf>
+                {books.map((book, at) => (
+                  <ShelfEntry
+                    key={book.id}
+                    book={book}
+                    series={library.series.find((series) => series.id === book.seriesId)}
+                    current={at === 0}
+                  />
+                ))}
+                <AddSlot to={paths.addBook()} />
+              </Shelf>
             </>
           )}
         </div>

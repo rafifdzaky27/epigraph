@@ -32,6 +32,9 @@ const LAST_BOOK = 'epigraph:last-book';
 /** Library and Settings have no book in their address. They keep the look of the last one. */
 export const rememberBook = (bookId: Id): void => localStorage.setItem(LAST_BOOK, bookId);
 
+/** The book opened last on this device. */
+export const lastBook = (): Id | null => localStorage.getItem(LAST_BOOK);
+
 export interface RouteFrame extends Frame {
   bookId: Id | null;
 }
@@ -41,7 +44,7 @@ export const useRouteFrame = (): RouteFrame => {
   const { pathname } = useLocation();
   for (const name of Object.keys(patterns) as ScreenName[]) {
     const match = matchPath(patterns[name], pathname);
-    if (match) return { ...FRAMES[name], bookId: match.params.bookId ?? localStorage.getItem(LAST_BOOK) };
+    if (match) return { ...FRAMES[name], bookId: match.params.bookId ?? lastBook() };
   }
-  return { tab: null, menu: true, bookId: localStorage.getItem(LAST_BOOK) };
+  return { tab: null, menu: true, bookId: lastBook() };
 };

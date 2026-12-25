@@ -18,6 +18,7 @@ import { applyTheme } from '../../theme';
 import {
   ActionSheet,
   AddPictureTile,
+  AddSlot,
   Atmosphere,
   BottomNav,
   Button,
@@ -31,12 +32,13 @@ import {
   ClueQuote,
   ConfirmSheet,
   CoverPicture,
+  CurrentBook,
   EmptyState,
+  FacingBook,
   FadingPicture,
   GalleryPicture,
   IconButton,
   InlinePicture,
-  LibraryBook,
   ListItem,
   ListRow,
   MyNotes,
@@ -61,8 +63,10 @@ import {
   Section,
   Setting,
   Sheet,
+  Shelf,
   SideNav,
   SkeletonLines,
+  SpineBook,
   SpoilerCover,
   StatusBanner,
   StatusMessage,
@@ -388,14 +392,23 @@ const Gallery = () => {
         </Section>
 
         <Section title="Books and cards">
-          <LibraryBook
-            book={book}
-            series="Book 1 of Harrow Quay"
-            position="Chapter 9 of 15"
-            to={here}
-            large={wide}
-          />
-          <LibraryBook book={{ ...book, cover: null, chaptersRead: 0 }} position="Not started" to={here} />
+          <Shelf>
+            <CurrentBook book={book} series="Book 1 of Harrow Quay" position="Chapter 9 of 15" to={here} />
+            <FacingBook book={book} position="Chapter 9 of 15" to={here} />
+            <FacingBook book={{ ...book, cover: null }} position="Chapter 9 of 15" to={here} />
+            <SpineBook book={{ ...book, chaptersRead: 0 }} position="Not started" to={here} />
+            <SpineBook
+              book={{
+                ...book,
+                id: newId(),
+                title: 'A Much Longer Title Than Most Books Have',
+                palette: null,
+              }}
+              position="Not started"
+              to={here}
+            />
+            <AddSlot to={here} />
+          </Shelf>
           <TileGrid>
             <CardTile name="Tessa Venn" sentence="With a picture." imageUrl={portrait} updated to={here} />
             <CardTile name="Harrow Quay" sentence="Without one the text is larger." to={here} />

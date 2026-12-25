@@ -58,3 +58,16 @@ export const bookColours = ({ background, glow, accent }: Palette): Record<strin
     '--color-glass-solid': glass,
   };
 };
+
+/** For books without a picture to take colours from. */
+const CLOTHS = ['#b4622b', '#27485a', '#7c2a2e', '#6a4a78', '#3f5b43', '#33586b', '#8f2f24', '#2c2b33'];
+const INK = '#fff4e2';
+
+/** Colours of a book on the shelf: its binding, and the title on it. */
+export const clothColours = (palette: Palette | null, id: string): { cloth: string; ink: string } => {
+  let sum = 0;
+  for (const letter of id) sum = (sum + letter.charCodeAt(0)) % CLOTHS.length;
+  const base = palette ? mix(palette.glow, palette.accent, 0.7) : (CLOTHS[sum] as string);
+  // Higher than 4.5, because the light on the round back makes the cloth brighter.
+  return { cloth: adjust(base, '#000000', INK, 6.5), ink: INK };
+};

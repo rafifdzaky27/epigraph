@@ -1,0 +1,226 @@
+.shelf {
+  --row: 228px;
+  --board: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  column-gap: 1px;
+  min-height: calc(3 * var(--row));
+  /* On phones the boards reach both edges of the window. */
+  margin-inline: calc(-1 * var(--page-pad));
+  padding-inline: var(--page-pad);
+  /* For each row: a board at the bottom, and at the top the shade of the board above. */
+  border-top: 4px solid #5b3827;
+  background-color: #00000042;
+  background-image:
+    linear-gradient(
+      transparent calc(100% - var(--board)),
+      #c08a5e calc(100% - var(--board)),
+      #7c5038 calc(100% - var(--board) + 2px),
+      #4a2c20 calc(100% - 3px),
+      #26150f
+    ),
+    linear-gradient(#00000080, transparent 46px);
+  background-position: 0 0;
+  background-size: 100% var(--row);
+}
+.shelf > li {
+  display: flex;
+  align-items: flex-end;
+  height: var(--row);
+  padding-bottom: var(--board);
+}
+
+.cover {
+  position: relative;
+  display: block;
+  flex: none;
+  overflow: hidden;
+  border-radius: 2px 4px 4px 2px;
+  box-shadow: 0 10px 22px #00000099;
+}
+.cover > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* The fold beside the back of the book, and a little light from above. */
+.cover::after {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #00000066, #ffffff33 35%, transparent 70%, #00000055) 0 0 / max(7px, 5.5%) 100%
+    no-repeat,
+    linear-gradient(160deg, #ffffff1c, transparent 45%, #0000002e);
+  content: "";
+}
+.clothCover {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 10px 12px 16px;
+  background: var(--cloth);
+  font: 800 17px / 1.1 var(--font-ui);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.clothAuthor {
+  font: 600 12.5px / 1.25 var(--font-ui);
+}
+
+.shelf > .current {
+  width: 100%;
+}
+.currentLink {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  gap: 18px;
+}
+.current .cover {
+  width: min(138px, 40%);
+  height: 200px;
+}
+.details {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+.title {
+  display: -webkit-box;
+  overflow: hidden;
+  padding-bottom: 4px;
+  font: 700 var(--text-heading) / 1.15 var(--font-ui);
+  letter-spacing: -0.4px;
+  color: var(--color-title);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.author,
+.position {
+  font: 700 var(--text-small) / 1.35 var(--font-ui);
+  color: var(--color-title);
+}
+.position {
+  padding-top: 8px;
+  font-weight: 600;
+}
+
+.shelf > .facing {
+  padding-right: 10px;
+}
+.facing .cover {
+  width: 112px;
+  height: 164px;
+}
+
+.spine {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--thickness);
+  padding-block: 19px;
+  border-radius: 3px 3px 1px 1px;
+  background:
+    linear-gradient(90deg, #00000073, #ffffff2b 28%, #ffffff08 55%, #00000073),
+    linear-gradient(var(--band), var(--band)) 0 10px / 100% 1.5px no-repeat,
+    linear-gradient(var(--band), var(--band)) 0 14px / 100% 1.5px no-repeat,
+    linear-gradient(var(--band), var(--band)) 0 calc(100% - 10px) / 100% 1.5px no-repeat,
+    linear-gradient(var(--band), var(--band)) 0 calc(100% - 14px) / 100% 1.5px no-repeat,
+    var(--cloth);
+  box-shadow: 3px 4px 8px #00000080;
+  color: var(--ink);
+  --band: color-mix(in srgb, var(--ink) 60%, transparent);
+}
+.spineTitle {
+  overflow: hidden;
+  max-height: 100%;
+  /* As large as the length of the title allows. */
+  font: 700 clamp(12px, calc(var(--room, 122px) / (var(--letters) * 0.54)), 20px) / 1.15 var(--font-ui);
+  /* Long titles take two lines. */
+  max-width: 2.3em;
+  text-align: center;
+  text-wrap: balance;
+  writing-mode: vertical-rl;
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 112px;
+  height: 148px;
+  gap: 8px;
+  border: 1.5px dashed color-mix(in srgb, var(--color-accent) 70%, transparent);
+  border-radius: 4px;
+  font: 600 var(--text-small) / 1.2 var(--font-ui);
+  color: var(--color-accent);
+}
+/* The space belongs to the book before it, so the place starts at the edge when it is first in a row. */
+.standing:has(+ .standing > .slot) {
+  margin-right: 14px;
+}
+
+@media (hover: hover) {
+  .cover,
+  .spine {
+    transition: transform 160ms ease-out;
+  }
+  a:hover > .cover,
+  .spine:hover {
+    transform: translateY(-5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cover,
+  .spine {
+    transition: none;
+  }
+}
+
+@media (min-width: 768px) and (min-height: 500px) {
+  .shelf {
+    --row: 312px;
+    --board: 20px;
+    min-height: calc(2 * var(--row));
+    margin-inline: 0;
+    padding-inline: 24px;
+    border-radius: 4px;
+  }
+  .shelf > .current {
+    width: min(560px, 100%);
+    padding-right: 32px;
+  }
+  .currentLink {
+    gap: 30px;
+  }
+  .current .cover {
+    width: 190px;
+    height: 276px;
+  }
+  .title {
+    font-size: var(--text-screen);
+    letter-spacing: -0.8px;
+  }
+  .position {
+    padding-top: 14px;
+  }
+  .facing .cover {
+    width: 152px;
+    height: 222px;
+  }
+  .spine {
+    --room: 184px;
+    width: calc(var(--thickness) * 1.25);
+  }
+  .slot {
+    width: 140px;
+    height: 190px;
+  }
+}
