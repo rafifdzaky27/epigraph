@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { useRefusedTexts } from '../../data';
+import { useBookImport, useRefusedTexts } from '../../data';
 import { fixtureStore, rowsFrom } from '../../data/fixture';
 import { paths, patterns } from '../../routes';
 import { Ask } from '../ask/Ask';
@@ -28,7 +28,11 @@ const chapterAt = (ord: number) => fixtureStore.rows().chapter.get(fixtureIds.ch
 
 vi.mock('../../data', async (original) => {
   const data = await original<typeof import('../../data')>();
-  return { ...data, useRefusedTexts: vi.fn(data.useRefusedTexts) };
+  return {
+    ...data,
+    useRefusedTexts: vi.fn(data.useRefusedTexts),
+    useBookImport: vi.fn(data.useBookImport),
+  };
 });
 
 beforeEach(() => fixtureStore.reset(rowsAt(9)));
@@ -224,4 +228,27 @@ it('says that a wrong address is no book', () => {
   );
   expect(screen.getByText('This book does not exist.')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open library' })).toHaveAttribute('href', paths.library());
+});
+
+it('asks before it removes a book, and Keep changes nothing', async () => {
+  const remove = vi.fn(async () => undefined);
+  vi.mocked(useBookImport).mockReturnValue({ remove } as unknown as ReturnType<typeof useBookImport>);
+  open();
+  await userEvent.click(screen.getByRole('button', { name: 'Remove book' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Keep book' }));
+  expect(remove).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Remove book' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+  expect(remove).toHaveBeenCalledWith(fixtureIds.book);
+  expect(await screen.findByText('Other screen')).toBeInTheDocument();
+});
+
+it('keeps the book when the server cannot be reached', async () => {
+  vi.mocked(useBookImport).mockRestore();
+  open();
+  await userEvent.click(screen.getByRole('button', { name: 'Remove book' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+  expect(await screen.findByRole('button', { name: 'Remove book' })).toBeEnabled();
+  expect(screen.queryByText('Other screen')).toBeNull();
 });

@@ -11,6 +11,7 @@ const books = vi.hoisted(() => ({
   upload: vi.fn(),
   loadDraft: vi.fn(),
   discard: vi.fn(),
+  remove: vi.fn(),
   confirm: vi.fn(),
   series: vi.fn(async () => []),
 }));

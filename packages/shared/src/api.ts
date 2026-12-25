@@ -200,6 +200,8 @@ export const api = {
   }),
   /** Only for drafts. A confirmed book answers with conflict. */
   discardDraft: define({ method: 'DELETE', path: '/api/books/:id/draft', params: ById, response: Ok }),
+  /** Takes a confirmed book off every device, with everything made from it. */
+  removeBook: define({ method: 'DELETE', path: '/api/books/:id', params: ById, response: Ok }),
   listSeries: define({
     method: 'GET',
     path: '/api/series',

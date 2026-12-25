@@ -170,6 +170,7 @@ export const fixtureHooks: DataHooks = {
       upload: unavailable,
       loadDraft: unavailable,
       discard: unavailable,
+      remove: unavailable,
       confirm: unavailable,
       series: async () => [{ id: fixtureIds.series, name: 'Harrow Quay', nextNumber: 2 }],
     };

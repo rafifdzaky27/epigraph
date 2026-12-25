@@ -17,6 +17,7 @@ import { touchChapterDependents } from '../db/visible';
 import { kosyncDocument, type ParsedEpub, parseEpub } from '../epub/index';
 import { type App, route } from '../http/route';
 import { linkPositions } from '../kosync/index';
+import { untickChapters } from '../ops/reads';
 import { describePicture, storeImage } from '../pictures/index';
 import type { Services } from '../services';
 import { toPassages } from './passages';
@@ -421,6 +422,49 @@ export const discardDraft = (services: Services, ownerId: Id, bookId: Id): void 
   });
 };
 
+/**
+ * Takes a confirmed book out of the library. Without its ticks nothing made from it can be seen, also not on
+ * cards that other books of the series share. The rows stay stored, so a mistake can be repaired by hand.
+ * The same file can be added again and then starts as a new book.
+ */
+export const removeBook = (services: Services, ownerId: Id, bookId: Id): void => {
+  const { db, jobs, events } = services;
+  const rev = transact(db, () => {
+    const book = db
+      .prepare(
+        "SELECT 1 FROM books WHERE id = ? AND owner_id = ? AND state = 'active' AND deleted_at IS NULL",
+      )
+      .get(bookId, ownerId);
+    if (!book) throw new ApiError('not_found');
+    const open = db
+      .prepare<[Id, Id], string>(
+        `SELECT dedupe_key FROM jobs WHERE book_id = ? AND owner_id = ?
+         AND state IN ('queued', 'running', 'failed')`,
+      )
+      .pluck()
+      .all(bookId, ownerId);
+    const chapters = db
+      .prepare<[Id, Id], Id>('SELECT id FROM chapters WHERE book_id = ? AND owner_id = ?')
+      .pluck()
+      .all(bookId, ownerId);
+    jobs.cancel(ownerId, open);
+    untickChapters(services, ownerId, chapters);
+    db.prepare(
+      'UPDATE kosync_progress SET book_id = NULL, chapter_id = NULL WHERE book_id = ? AND owner_id = ?',
+    ).run(bookId, ownerId);
+    const next = nextRev(db, ownerId);
+    db.prepare('UPDATE books SET deleted_at = ?, rev = ? WHERE id = ? AND owner_id = ?').run(
+      now(),
+      next,
+      bookId,
+      ownerId,
+    );
+    return next;
+  });
+  events.publish(ownerId, { type: 'sync', rev });
+  events.publish(ownerId, { type: 'status' });
+};
+
 export const listSeries = (services: Services, ownerId: Id): { id: Id; name: string; nextNumber: number }[] =>
   services.db
     .prepare<[Id], { id: Id; name: string; nextNumber: number }>(
@@ -490,6 +534,10 @@ export const bookRoutes = (app: App, services: Services): void => {
   });
   route(app, api.discardDraft, ({ ownerId, params }) => {
     discardDraft(services, ownerId, params.id);
+    return { ok: true as const };
+  });
+  route(app, api.removeBook, ({ ownerId, params }) => {
+    removeBook(services, ownerId, params.id);
     return { ok: true as const };
   });
   route(app, api.listSeries, ({ ownerId }) => ({ series: listSeries(services, ownerId) }));

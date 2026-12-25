@@ -98,3 +98,9 @@ These win over the design specification and the research notes when they disagre
 
 - From 80% of the session limit recaps and their pictures wait for the reset, so that questions keep some room. At the full limit questions wait as well.
 - Every place that shows waiting work says so and names the time. Work goes on by itself at the reset, and the notice disappears without news from the server.
+
+## Removing a book
+
+- "Remove book" stands at the end of Home and always asks first. It needs a connection.
+- The ticks are deleted, waiting jobs are cancelled, and the book leaves every device. Its rows stay in the database with `deleted_at`, so a mistake can be repaired by hand.
+- The same file can be added again and then starts as a new book.

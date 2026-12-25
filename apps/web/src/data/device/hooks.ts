@@ -176,6 +176,10 @@ const bookImport: BookImport = {
   discard: async (id) => {
     await device.request(api.discardDraft, { params: { id } });
   },
+  remove: async (id) => {
+    await device.request(api.removeBook, { params: { id } });
+    await device.sync();
+  },
   confirm: async (id, input) => {
     await device.request(api.confirmBook, { params: { id }, body: input });
     await device.sync();

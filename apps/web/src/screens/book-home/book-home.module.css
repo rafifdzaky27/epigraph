@@ -222,3 +222,10 @@
     --right: 57vw;
   }
 }
+
+.remove {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  padding-top: 24px;
+}

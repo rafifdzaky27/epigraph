@@ -160,6 +160,8 @@ export interface BookImport {
   /** With the `ord` of ticked chapters, their titles come too. */
   loadDraft(bookId: Id, readOrds?: readonly number[]): Promise<BookDraft>;
   discard(bookId: Id): Promise<void>;
+  /** Takes a book of the library away, on every device. */
+  remove(bookId: Id): Promise<void>;
   confirm(bookId: Id, input: ConfirmBook): Promise<void>;
   series(): Promise<(Series & { nextNumber: number })[]>;
 }

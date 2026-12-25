@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, BookDraft, type ConfirmBook, ErrorBody, newId, now } from '@epigraph/shared';
+import { api, BookDraft, type ConfirmBook, ErrorBody, newId, now, SyncResponse } from '@epigraph/shared';
 import {
   buildTinyNovelEpub,
   chapters,
@@ -252,6 +252,30 @@ describe('chapter check', () => {
     const second = await draft();
     await confirm(second);
     expect((await app.request(`/api/books/${second.id}/draft`, { method: 'DELETE' })).status).toBe(409);
+  });
+
+  it('removes a book everywhere, and the same file starts again as a new one', async () => {
+    const { draft, app, db, confirm } = setUp();
+    const first = await draft();
+    const story = first.chapters.filter((chapter) => chapter.included).slice(0, 3);
+    await confirm(first, { readChapterIds: story.map((chapter) => chapter.id) });
+    const remove = () => app.request(`/api/books/${first.id}`, { method: 'DELETE' });
+    expect((await remove()).status).toBe(200);
+    expect((await app.request(`/api/sync?book=${first.id}`)).status).toBe(404);
+    const { visible } = SyncResponse.parse(await (await app.request('/api/sync')).json());
+    expect(visible?.book).toEqual([]);
+    expect(db.prepare("SELECT DISTINCT state FROM jobs WHERE state <> 'cancelled'").all()).toEqual([]);
+    expect(db.prepare('SELECT count(*) FROM reads').pluck().get()).toBe(0);
+    expect((await remove()).status).toBe(404);
+    const second = await draft();
+    expect(second.id).not.toBe(first.id);
+    expect((await confirm(second)).status).toBe(200);
+  });
+
+  it('removes only confirmed books', async () => {
+    const { draft, app } = setUp();
+    const { id } = await draft();
+    expect((await app.request(`/api/books/${id}`, { method: 'DELETE' })).status).toBe(404);
   });
 });
 

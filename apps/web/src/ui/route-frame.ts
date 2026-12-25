@@ -32,6 +32,11 @@ const LAST_BOOK = 'epigraph:last-book';
 /** Library and Settings have no book in their address. They keep the look of the last one. */
 export const rememberBook = (bookId: Id): void => localStorage.setItem(LAST_BOOK, bookId);
 
+/** For a book that is gone. */
+export const forgetBook = (bookId: Id): void => {
+  if (lastBook() === bookId) localStorage.removeItem(LAST_BOOK);
+};
+
 /** The book opened last on this device. */
 export const lastBook = (): Id | null => localStorage.getItem(LAST_BOOK);
 
