@@ -1,0 +1,46 @@
+.content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 18px;
+}
+.content > header {
+  margin-bottom: -4px;
+}
+
+.pane {
+  position: relative;
+  /* Clip instead of hidden: focus must not scroll the drawing, the pane moves it itself. */
+  overflow: clip;
+  user-select: none;
+}
+.pane:focus-visible {
+  outline-offset: -2px;
+}
+.pane[data-movable] {
+  cursor: grab;
+}
+.pane[data-movable]:active {
+  cursor: grabbing;
+}
+.canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.controls {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.listTitle {
+  padding: 0 14px 14px;
+}
+
+@media (min-width: 1024px) and (min-height: 500px) {
+  .content {
+    padding-left: 39px;
+  }
+}

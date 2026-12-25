@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { registerServiceWorker } from './pwa';
+import { announceUpdate } from './shell/update';
 import './theme';
 
 const root = document.getElementById('root');
@@ -12,4 +13,4 @@ createRoot(root).render(
   </StrictMode>,
 );
 
-void registerServiceWorker(() => undefined);
+void registerServiceWorker(announceUpdate);

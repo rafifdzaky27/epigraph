@@ -1,0 +1,135 @@
+.page {
+  position: relative;
+  height: 100dvh;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.main,
+.list {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--color-track) transparent;
+  scrollbar-width: thin;
+}
+.main {
+  height: 100%;
+  outline: none;
+}
+
+.column {
+  position: relative;
+  width: 100%;
+  max-width: calc(var(--column) + 2 * var(--page-pad));
+  margin-inline: auto;
+  padding: var(--safe-top) max(var(--page-pad), var(--safe-right)) calc(var(--nav-space) + var(--safe-bottom))
+    max(var(--page-pad), var(--safe-left));
+  animation: arrive 180ms ease-out;
+}
+.withoutNav .column {
+  padding-bottom: max(34px, var(--safe-bottom));
+}
+.withDock .column {
+  padding-bottom: calc(204px + var(--safe-bottom));
+}
+.banner:not(:empty) {
+  padding: 22px 0 8px;
+}
+
+.topFade {
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(var(--safe-top) + 34px);
+  background: var(--fade-scroll-top);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease-out;
+}
+.scrolled {
+  opacity: 1;
+}
+
+.dock {
+  position: absolute;
+  z-index: 5;
+  inset: auto 0 0;
+  padding: 58px 20px calc(92px + max(0px, var(--safe-bottom) - 14px));
+  background: var(--fade-ask-dock);
+  pointer-events: none;
+}
+.dockField {
+  max-width: var(--column);
+  margin: 0 auto;
+  pointer-events: auto;
+}
+
+/* On phones the name of the app and the menu belong to the content. From here on they stay in place. */
+@media (min-width: 768px) and (min-height: 500px) {
+  .page {
+    padding-left: var(--content-x);
+  }
+  .main {
+    -webkit-mask-image: linear-gradient(transparent 56px, #000 86px);
+    mask-image: linear-gradient(transparent 56px, #000 86px);
+  }
+  .column {
+    padding-top: calc(86px + var(--safe-top));
+  }
+  .left,
+  .full {
+    margin-inline: 0;
+  }
+  .full {
+    max-width: none;
+    padding-right: 48px;
+    padding-left: 0;
+  }
+  .withDock .column {
+    padding-bottom: calc(134px + var(--safe-bottom));
+  }
+  .dock {
+    padding: 56px var(--page-pad) calc(24px + var(--safe-bottom)) calc(var(--content-x) + var(--page-pad));
+    background: var(--fade-ask-wide);
+  }
+}
+
+@media (min-width: 1024px) and (min-height: 500px) {
+  .split {
+    display: grid;
+    grid-template-columns: calc(var(--list-width) + 24px) minmax(0, 1fr);
+    grid-template-rows: 100%;
+  }
+  .split .main {
+    border-left: 1px solid var(--color-line);
+    /* The mask would fade the divider, so it starts lower only for the content. */
+    -webkit-mask-image: linear-gradient(#000, #000), linear-gradient(transparent 56px, #000 86px);
+    mask-image: linear-gradient(#000, #000), linear-gradient(transparent 56px, #000 86px);
+    -webkit-mask-position: left, left;
+    mask-position: left, left;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-size:
+      1px 100%,
+      100% 100%;
+    mask-size:
+      1px 100%,
+      100% 100%;
+  }
+  .list {
+    padding: 88px 24px 40px 0;
+    -webkit-mask-image: linear-gradient(transparent 56px, #000 86px);
+    mask-image: linear-gradient(transparent 56px, #000 86px);
+  }
+  .split .dock {
+    padding-left: calc(var(--content-x) + var(--list-width) + 24px + var(--page-pad));
+  }
+  .split .left {
+    padding-left: 39px;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}

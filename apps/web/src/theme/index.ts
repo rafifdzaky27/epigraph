@@ -1,16 +1,24 @@
-import '@fontsource-variable/hanken-grotesk';
+import './fonts.css';
 import './tokens.css';
 import './base.css';
 import type { Palette } from '@epigraph/shared';
+import { bookColours } from './palette';
 
-/** Sets the colours and the background picture of a book on `<html>`. Null goes back to the default. */
-export const applyTheme = (book: { palette: Palette | null; backdrop: string | null } | null): void => {
+const DEFAULT_PAGE = '#16110c';
+let applied: string[] = [];
+
+/**
+ * Sets the colours of a book on `<html>`, because the fades are declared there. Null goes back to the
+ * default palette. The background picture is drawn by `Atmosphere`.
+ */
+export const applyTheme = (book: { palette: Palette | null } | null): void => {
   const root = document.documentElement;
+  const colours = book?.palette ? bookColours(book.palette) : {};
   root.dataset.palette = book?.palette ? 'cover' : 'default';
-  const set = (name: string, value: string | undefined) =>
-    value ? root.style.setProperty(name, value) : root.style.removeProperty(name);
-  set('--color-background', book?.palette?.background);
-  set('--color-glow', book?.palette?.glow);
-  set('--color-accent', book?.palette?.accent);
-  set('--backdrop', book?.backdrop ? `url("${book.backdrop}")` : undefined);
+  for (const name of applied) root.style.removeProperty(name);
+  for (const [name, value] of Object.entries(colours)) root.style.setProperty(name, value);
+  applied = Object.keys(colours);
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', colours['--color-page'] ?? DEFAULT_PAGE);
 };

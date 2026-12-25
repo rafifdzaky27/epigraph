@@ -55,8 +55,8 @@ describe('findQuote', () => {
     expect(findQuote('', 'she')).toBeNull();
   });
 
-  it('finds every run of words of a text', () => {
-    fc.assert(
+  it('finds every run of words of a text', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.stringMatching(/^[a-zA-Zéüß’0-9]{0,6}[a-z]$/), { minLength: 1, maxLength: 20 }),
         fc.nat(),

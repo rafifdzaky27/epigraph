@@ -1,0 +1,53 @@
+.screenTitle {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 14px;
+}
+
+@media (min-width: 768px) and (min-height: 500px) {
+  .screenTitle {
+    padding-top: 0;
+  }
+}
+
+.mark {
+  position: relative;
+  font-weight: 600;
+  color: var(--color-text);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.mark::after {
+  position: absolute;
+  inset: -9px 0;
+  content: "";
+}
+.card {
+  padding: 2px 4px;
+  border-radius: var(--radius-mark);
+  background: var(--color-highlight);
+}
+.mystery {
+  padding: 2px 8px;
+  border-radius: 13px;
+  box-shadow: inset 0 0 0 1.75px var(--color-accent);
+}
+
+.point {
+  position: relative;
+  padding-left: 18px;
+}
+.point::before {
+  position: absolute;
+  top: 11.5px;
+  left: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--color-accent);
+  content: "";
+}
+.pointBody > * + * {
+  margin-top: 10px;
+}

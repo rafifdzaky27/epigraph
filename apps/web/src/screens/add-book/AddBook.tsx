@@ -1,5 +1,407 @@
-export const AddBook = () => (
-  <main>
-    <h1>Add book</h1>
-  </main>
+import { ApiError, type BookDraft, chapterLabel, furthestRead, type Id } from '@epigraph/shared';
+import { ArrowRightIcon } from '@phosphor-icons/react/dist/csr/ArrowRight';
+import { BooksIcon } from '@phosphor-icons/react/dist/csr/Books';
+import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
+import { FilePlusIcon } from '@phosphor-icons/react/dist/csr/FilePlus';
+import { FileXIcon } from '@phosphor-icons/react/dist/csr/FileX';
+import { HourglassMediumIcon } from '@phosphor-icons/react/dist/csr/HourglassMedium';
+import { LockSimpleIcon } from '@phosphor-icons/react/dist/csr/LockSimple';
+import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
+import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
+import { WifiSlashIcon } from '@phosphor-icons/react/dist/csr/WifiSlash';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
+import { useBookImport, useConnection, useLibrary, useRevealTitle, useSession } from '../../data';
+import { paths } from '../../routes';
+import {
+  Button,
+  Page,
+  ReadingLine,
+  ScreenTitle,
+  SkeletonLines,
+  StatusMessage,
+  type StatusMessageProps,
+  useLayout,
+} from '../../ui';
+import styles from './AddBook.module.css';
+import { BookRow } from './BookRow';
+import { ChapterCorrection, ChapterSummary } from './ChapterCheck';
+import { type Corrections, changes, corrected, type SeriesInput, seriesChoice } from './draft';
+import { Position } from './Position';
+import { firstChoice, type KnownSeries, SeriesStep } from './SeriesStep';
+
+const asApiError = (error: unknown): ApiError =>
+  error instanceof ApiError ? error : new ApiError('internal');
+
+/** Choosing and sending the file: step 1. */
+const Upload = ({ onDraft }: { onDraft(draft: BookDraft): void }) => {
+  const books = useBookImport();
+  const library = useLibrary();
+  const session = useSession();
+  const connection = useConnection();
+  const navigate = useNavigate();
+  const wide = useLayout() !== 'phone';
+  const input = useRef<HTMLInputElement>(null);
+  const abort = useRef<AbortController | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [share, setShare] = useState<number | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+
+  useEffect(() => () => abort.current?.abort(), []);
+
+  const send = async (chosen: File) => {
+    const controller = new AbortController();
+    abort.current = controller;
+    setFile(chosen);
+    setError(null);
+    setShare(0);
+    try {
+      const draft = await books.upload(chosen, setShare, controller.signal);
+      if (!controller.signal.aborted) onDraft(draft);
+    } catch (problem) {
+      if (controller.signal.aborted) return;
+      setError(asApiError(problem));
+    }
+    setShare(null);
+  };
+
+  const choose = () => input.current?.click();
+  const picker = (
+    <input
+      ref={input}
+      type="file"
+      accept=".epub,application/epub+zip"
+      hidden
+      data-testid="epub"
+      onChange={(event) => {
+        const chosen = event.target.files?.[0];
+        // The same file can be chosen again after an error.
+        event.target.value = '';
+        if (chosen) void send(chosen);
+      }}
+    />
+  );
+
+  if (session && !session.features.upload) {
+    return <StatusMessage icon={LockSimpleIcon}>Books cannot be added here.</StatusMessage>;
+  }
+
+  if (share !== null) {
+    const percent = Math.round(share * 100);
+    return (
+      <>
+        <p className="t-reading" role="status">
+          {percent < 100 ? 'Uploading your book.' : 'Reading your book.'}
+        </p>
+        <ReadingLine read={percent} total={100} label={`${percent}% uploaded`} />
+        <p className="t-body">Keep this page open until it is done.</p>
+        <Button
+          variant="outline"
+          fullWidth
+          onClick={() => {
+            abort.current?.abort();
+            setShare(null);
+          }}
+        >
+          Cancel
+        </Button>
+      </>
+    );
+  }
+
+  if (error) {
+    const another = { label: 'Choose another file', onClick: choose };
+    const existing = library?.books.find((book) => book.id === error.details.bookId);
+    let message: Omit<StatusMessageProps, 'children'> & { text: string };
+    if (error.code === 'epub_drm') {
+      message = {
+        icon: LockSimpleIcon,
+        text: 'This file is locked by DRM, so Epigraph cannot open it.',
+        primary: another,
+      };
+    } else if (error.code === 'epub_invalid') {
+      message = { icon: FileXIcon, text: 'This file is damaged and cannot be read.', primary: another };
+    } else if (error.code === 'book_exists') {
+      const bookId = error.details.bookId;
+      message = {
+        icon: BooksIcon,
+        text: 'This book is already in your library.',
+        primary: {
+          label: 'Open it',
+          onClick: () => navigate(bookId ? paths.bookHome(bookId) : paths.library()),
+        },
+        secondary: another,
+      };
+    } else if ((error.code === 'offline' || error.code === 'internal') && file) {
+      message = {
+        icon: error.code === 'offline' ? WifiSlashIcon : WarningCircleIcon,
+        text:
+          error.code === 'offline'
+            ? 'No connection to the server, so the book was not sent.'
+            : 'The book could not be added.',
+        primary: { label: 'Try again', onClick: () => void send(file) },
+        secondary: another,
+      };
+    } else if (error.code === 'login_required') {
+      message = {
+        icon: UserCircleIcon,
+        text: 'Your session has ended. Sign in, then add the book again.',
+        primary: { label: 'Sign in', onClick: connection.signIn },
+      };
+    } else {
+      message = { icon: WarningCircleIcon, text: error.message, primary: another };
+    }
+    const { text, ...rest } = message;
+    return (
+      <>
+        {picker}
+        {existing && <BookRow book={existing} />}
+        <StatusMessage {...rest}>{text}</StatusMessage>
+      </>
+    );
+  }
+
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: dropping is a shortcut. The button does the same.
+    <div
+      className={styles.step}
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => {
+        event.preventDefault();
+        const dropped = event.dataTransfer.files[0];
+        if (dropped) void send(dropped);
+      }}
+    >
+      {picker}
+      <p className="t-reading">Choose an EPUB file. Epigraph finds its chapters and pictures.</p>
+      <div className={styles.buttons}>
+        <Button variant="main" icon={FilePlusIcon} disabled={connection.state !== 'online'} onClick={choose}>
+          Choose file
+        </Button>
+      </div>
+      {wide && <p className="t-small">You can also drop the file here.</p>}
+    </div>
+  );
+};
+
+type Step = 'check' | 'correct' | 'series' | 'position';
+
+/** Steps 2 to 4, for one uploaded book that is not in the library yet. */
+const Draft = ({ initial, step, onStep }: { initial: BookDraft; step: Step; onStep(step: Step): void }) => {
+  // Kept from the first render, so that effects do not run again for a new object with the same calls.
+  const [books] = useState(useBookImport());
+  const reveal = useRevealTitle();
+  const navigate = useNavigate();
+  const phone = useLayout() === 'phone';
+  /** Without ticks: only the titles the reader asked for. */
+  const [base, setBase] = useState(initial);
+  const [titled, setTitled] = useState(initial);
+  const [corrections, setCorrections] = useState<Corrections>({});
+  const [series, setSeries] = useState<KnownSeries[] | null>(null);
+  const [choice, setChoice] = useState<SeriesInput | null>(null);
+  const [ticked, setTicked] = useState<Set<Id>>(new Set());
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const request = useRef(0);
+
+  useEffect(() => {
+    let current = true;
+    books.series().then(
+      (list) => current && setSeries(list),
+      // Without the list the series from the file, a new one and none can still be chosen.
+      () => current && setSeries([]),
+    );
+    return () => {
+      current = false;
+    };
+  }, [books]);
+
+  const chapters = corrected(base.chapters, corrections);
+  const story = chapters.filter((chapter) => chapter.included);
+  const read = story.filter((chapter) => ticked.has(chapter.id));
+
+  const loadTitles = useCallback(
+    async (ids: ReadonlySet<Id>) => {
+      const turn = ++request.current;
+      const ords = initial.chapters.filter((chapter) => ids.has(chapter.id)).map((chapter) => chapter.ord);
+      try {
+        const answer = await books.loadDraft(initial.id, ords);
+        // A later tick may have been answered first.
+        if (turn === request.current) setTitled(answer);
+      } catch {
+        // The rows keep saying the chapter number. The titles come with the book.
+      }
+    },
+    [books, initial],
+  );
+
+  const tick = (next: Set<Id>) => {
+    setTicked(next);
+    void loadTitles(next);
+  };
+
+  const showTitle = async (id: Id) => {
+    setProblem(null);
+    try {
+      await reveal(id);
+      setBase(await books.loadDraft(initial.id));
+      await loadTitles(ticked);
+    } catch {
+      setProblem('The title could not be loaded. Check your connection.');
+    }
+  };
+
+  const confirm = async () => {
+    const chosen = choice && seriesChoice(choice);
+    if (!chosen || saving) return;
+    setSaving(true);
+    setProblem(null);
+    try {
+      await books.confirm(initial.id, {
+        title: initial.title,
+        author: initial.author,
+        series: chosen,
+        corrections: changes(initial.chapters, corrections),
+        readChapterIds: read.map((chapter) => chapter.id),
+      });
+      navigate(paths.bookHome(initial.id), { replace: true });
+    } catch (error) {
+      const { code, message } = asApiError(error);
+      setProblem(code === 'offline' ? 'No connection to the server. Your choices are still here.' : message);
+      setSaving(false);
+    }
+  };
+
+  const furthest = furthestRead(read.map((chapter) => ({ ...chapter, read: true })));
+  const save = saving ? (
+    <StatusMessage icon={HourglassMediumIcon}>Adding your book.</StatusMessage>
+  ) : (
+    <div className={styles.buttons}>
+      <Button variant="main" icon={furthest ? CheckIcon : ArrowRightIcon} onClick={() => void confirm()}>
+        {furthest ? `Save, read up to ${chapterLabel(furthest)}` : 'I have not started yet'}
+      </Button>
+    </div>
+  );
+  const notice = problem && <StatusMessage icon={WarningCircleIcon}>{problem}</StatusMessage>;
+
+  return (
+    <AddBookPage
+      step={step === 'series' ? 3 : step === 'position' ? 4 : 2}
+      // On larger windows the list is long beside the fold, so the answer stays in reach.
+      dock={step === 'position' && !phone ? save : undefined}
+    >
+      {(step === 'check' || step === 'correct') && <BookRow book={initial} />}
+      {step === 'check' && (
+        <ChapterSummary
+          chapters={chapters}
+          onContinue={() => onStep('series')}
+          onCorrect={() => onStep('correct')}
+        />
+      )}
+      {step === 'correct' && (
+        <ChapterCorrection chapters={chapters} onChange={setCorrections} onDone={() => onStep('check')} />
+      )}
+      {step === 'series' &&
+        (series ? (
+          <SeriesStep
+            suggested={initial.suggestedSeries}
+            series={series}
+            value={choice ?? firstChoice(initial.suggestedSeries, series)}
+            onChange={setChoice}
+            onContinue={() => {
+              setChoice(choice ?? firstChoice(initial.suggestedSeries, series));
+              onStep('position');
+            }}
+          />
+        ) : (
+          <SkeletonLines />
+        ))}
+      {step === 'position' && (
+        <Position
+          chapters={story}
+          titled={corrected(titled.chapters, corrections)}
+          ticked={ticked}
+          onChange={tick}
+          onShowTitle={(id) => void showTitle(id)}
+        />
+      )}
+      {notice}
+      {step === 'position' && phone && save}
+    </AddBookPage>
+  );
+};
+
+const AddBookPage = ({
+  step,
+  dock,
+  children,
+}: {
+  step: number;
+  dock?: React.ReactNode;
+  children: React.ReactNode;
+}) => (
+  <Page
+    title="Add book"
+    close={{ label: 'Close', to: paths.library() }}
+    {...(dock !== undefined && { dock })}
+  >
+    <ScreenTitle detail={`Step ${step} of 4`}>Add book</ScreenTitle>
+    <div className={styles.content}>{children}</div>
+  </Page>
 );
+
+export const AddBook = () => {
+  const [books] = useState(useBookImport());
+  const [params, setParams] = useSearchParams();
+  const draftId = params.get('draft');
+  const [draft, setDraft] = useState<BookDraft | null>(null);
+  const [step, setStep] = useState<Step>('check');
+  const [failed, setFailed] = useState<ApiError | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const loaded = draft && draft.id === draftId;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` loads the draft once more.
+  useEffect(() => {
+    if (!draftId || loaded) return;
+    let current = true;
+    setFailed(null);
+    books.loadDraft(draftId).then(
+      (answer) => current && setDraft(answer),
+      (error) => current && setFailed(asApiError(error)),
+    );
+    return () => {
+      current = false;
+    };
+  }, [books, draftId, loaded, attempt]);
+
+  // The draft stays in the address, so that a reload returns to the chapter check.
+  const open = (answer: BookDraft) => {
+    setDraft(answer);
+    setStep('check');
+    setParams({ draft: answer.id }, { replace: true });
+  };
+
+  if (draft && loaded) return <Draft key={draft.id} initial={draft} step={step} onStep={setStep} />;
+
+  const gone = failed && (failed.code === 'not_found' || failed.code === 'conflict');
+  return (
+    <AddBookPage step={draftId ? 2 : 1}>
+      {!draftId ? (
+        <Upload onDraft={open} />
+      ) : !failed ? (
+        <SkeletonLines />
+      ) : gone ? (
+        <StatusMessage primary={{ label: 'Choose a file', onClick: () => setParams({}, { replace: true }) }}>
+          This upload is no longer waiting. The book may already be in your library.
+        </StatusMessage>
+      ) : (
+        <StatusMessage
+          icon={failed.code === 'offline' ? WifiSlashIcon : WarningCircleIcon}
+          primary={{ label: 'Try again', onClick: () => setAttempt(attempt + 1) }}
+        >
+          Your upload could not be loaded.
+        </StatusMessage>
+      )}
+    </AddBookPage>
+  );
+};

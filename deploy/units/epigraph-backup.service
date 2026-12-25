@@ -1,0 +1,20 @@
+[Unit]
+Description=Epigraph backup
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=2h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+User=epigraph
+EnvironmentFile=/etc/epigraph-backup/env
+ExecStart=/opt/epigraph/backup.sh
+ExecStartPost=/bin/sh -c '[ -z "$BACKUP_PING_URL" ] || curl -fsS -m 10 --retry 3 -o /dev/null "$BACKUP_PING_URL"'
+Restart=on-failure
+RestartSec=10min
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/srv/epigraph /etc/epigraph-backup

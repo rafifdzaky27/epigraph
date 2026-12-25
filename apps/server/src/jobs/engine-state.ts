@@ -1,0 +1,171 @@
+import { type AiFailureReason, AiStatus, type JobKind, now, type Timestamp } from '@epigraph/shared';
+import type { Services } from '../services';
+
+type EngineServices = Pick<Services, 'db' | 'engine'>;
+export type PauseReason = Extract<AiFailureReason, 'usage_limit' | 'login_required' | 'access_denied'>;
+
+const PAUSE_REASONS: readonly string[] = ['usage_limit', 'login_required', 'access_denied'];
+export const isPauseReason = (reason: string | null): reason is PauseReason =>
+  reason !== null && PAUSE_REASONS.includes(reason);
+
+const MINUTE = 60_000;
+/** For a limit without a reset time. */
+const UNKNOWN_RESET_MS = 30 * MINUTE;
+/** For problems that need a person. A new login file or a restart ends the wait earlier. */
+const NEEDS_PERSON_MS = 60 * MINUTE;
+/** The clocks of the server and of the AI service differ a little. */
+const RESET_MARGIN_MS = 10_000;
+
+/** Recaps and what follows them wait from this share of the session limit, so that questions keep some room. */
+const SHARE_FOR_BACKGROUND = 0.8;
+export const BACKGROUND_KINDS: readonly JobKind[] = ['recap', 'recap_pictures'];
+
+interface Pause {
+  reason: PauseReason;
+  resetsAt: Timestamp | null;
+  /** From here on one job at a time tries whether the AI answers again. */
+  probeAt: number;
+  /** What the engine itself said after the failure. When that turns into `ok`, somebody signed in. */
+  engineState: AiStatus['state'];
+}
+
+const readRow = ({ db, engine }: EngineServices) => {
+  const row = db
+    .prepare<[string], { state: string; resets_at: string | null; windows: string; checked_at: string }>(
+      'SELECT state, resets_at, windows, checked_at FROM engine_state WHERE engine = ?',
+    )
+    .get(engine.name);
+  if (!row) return null;
+  return AiStatus.parse({
+    state: row.state,
+    resetsAt: row.resets_at,
+    windows: JSON.parse(row.windows),
+    checkedAt: row.checked_at,
+  });
+};
+
+/** When the login was last written, or 0 when the engine does not say. */
+const loginTime = ({ engine }: EngineServices): number =>
+  Date.parse(engine.status().loginChangedAt ?? '') || 0;
+
+const isPast = (time: Timestamp | null) => time !== null && Date.parse(time) <= Date.now();
+
+/** Limits and login for Settings, as last seen. Survives a restart and never calls the AI. */
+export const aiStatus = (services: EngineServices): AiStatus => {
+  const { loginExpiresAt = null, state } = services.engine.status();
+  const saved = readRow(services);
+  if (!saved) return { state, resetsAt: null, windows: [], checkedAt: null, loginExpiresAt };
+  const over = saved.state === 'usage_limit' && isPast(saved.resetsAt);
+  return {
+    ...saved,
+    ...(over ? { state: 'ok', resetsAt: null } : {}),
+    // After its reset nobody knows how much of a window is used.
+    windows: saved.windows.filter((window) => !isPast(window.resetsAt)),
+    loginExpiresAt,
+  };
+};
+
+/** Decides when AI jobs may run, and keeps that in the database. */
+export class EngineState {
+  private readonly services: EngineServices;
+  private pause: Pause | null = null;
+  private windows: AiStatus['windows'];
+  /** The login that `pause` and `windows` belong to. A later one can be another account. */
+  private knownLogin: number;
+
+  constructor(services: EngineServices) {
+    this.services = services;
+    const saved = readRow(services);
+    this.windows = saved?.windows ?? [];
+    this.knownLogin = saved?.checkedAt ? Date.parse(saved.checkedAt) : loginTime(services);
+    if (saved && isPauseReason(saved.state)) {
+      this.pause = {
+        reason: saved.state,
+        resetsAt: saved.resetsAt,
+        // A restart is often how a person fixes the login, so those try at once.
+        probeAt:
+          saved.state === 'usage_limit' ? probeTime(saved.resetsAt, Date.parse(saved.checkedAt ?? '')) : 0,
+        engineState: services.engine.status().state,
+      };
+    }
+  }
+
+  get current(): Pick<Pause, 'reason' | 'resetsAt'> | null {
+    return this.pause;
+  }
+
+  /** Take it before a call and give it to `learn` after the call. */
+  get before(): { pause: Pause | null; login: number } {
+    return { pause: this.pause, login: loginTime(this.services) };
+  }
+
+  /** `probe`: only when no other AI job runs. */
+  get gate(): 'open' | 'probe' | 'closed' {
+    if (!this.pause) return 'open';
+    return this.pause.probeAt <= Date.now() ? 'probe' : 'closed';
+  }
+
+  /** When background jobs continue, or null when they may run. */
+  get backgroundHeldUntil(): Timestamp | null {
+    const session = this.windows.find(({ name }) => name === 'session');
+    if (!session?.resetsAt || session.used < SHARE_FOR_BACKGROUND || isPast(session.resetsAt)) return null;
+    return session.resetsAt;
+  }
+
+  stop(reason: PauseReason, until: Timestamp | null): void {
+    const known = this.pause?.reason === reason ? this.pause.resetsAt : null;
+    const resetsAt = [until, known].find((time) => time !== null && !isPast(time)) ?? null;
+    const probeAt = reason === 'usage_limit' ? probeTime(resetsAt, Date.now()) : Date.now() + NEEDS_PERSON_MS;
+    this.pause = { reason, resetsAt, probeAt, engineState: this.services.engine.status().state };
+    this.save();
+  }
+
+  /** Notes what a call taught us. */
+  learn({ pause, login }: EngineState['before'], succeeded: boolean): void {
+    const { windows } = this.services.engine.status();
+    if (windows.length > 0) this.windows = windows;
+    this.knownLogin = login;
+    // A call that began before the limit was reached proves nothing about it.
+    if (succeeded && pause === this.pause) this.pause = null;
+    this.save();
+  }
+
+  /**
+   * Ends a pause for a missing login after somebody signed in. Any other pause may belong to another account
+   * then, so one job tries at once. Returns whether something changed.
+   */
+  noticeLogin(): boolean {
+    const login = loginTime(this.services);
+    const signedIn =
+      this.pause?.reason === 'login_required' &&
+      this.pause.engineState === 'login_required' &&
+      this.services.engine.status().state === 'ok';
+    if (!signedIn && login <= this.knownLogin) return false;
+    this.knownLogin = login;
+    this.windows = [];
+    if (signedIn) this.pause = null;
+    else if (this.pause) this.pause.probeAt = 0;
+    this.save();
+    return true;
+  }
+
+  private save(): void {
+    const { db, engine } = this.services;
+    const unavailable = engine.status().state === 'unavailable';
+    db.prepare(
+      `INSERT INTO engine_state (engine, state, resets_at, windows, checked_at)
+       VALUES (@engine, @state, @resetsAt, @windows, @at)
+       ON CONFLICT (engine) DO UPDATE SET state = excluded.state, resets_at = excluded.resets_at,
+         windows = excluded.windows, checked_at = excluded.checked_at`,
+    ).run({
+      engine: engine.name,
+      state: this.pause?.reason ?? (unavailable ? 'unavailable' : 'ok'),
+      resetsAt: this.pause?.resetsAt ?? null,
+      windows: JSON.stringify(this.windows),
+      at: now(),
+    });
+  }
+}
+
+const probeTime = (resetsAt: Timestamp | null, from: number): number =>
+  resetsAt === null ? from + UNKNOWN_RESET_MS : Date.parse(resetsAt) + RESET_MARGIN_MS;

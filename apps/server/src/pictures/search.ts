@@ -1,0 +1,218 @@
+import { type Id, now } from '@epigraph/shared';
+import { z } from 'zod';
+import { visibleRow } from '../db/visible';
+import { JobError } from '../jobs/index';
+import type { Services } from '../services';
+import { checkPictures, type Verdict } from './check';
+import { download } from './download';
+import { distance, type Prepared, preparePicture } from './prepare';
+import { storePrepared } from './store';
+import type { Subject } from './subject';
+
+const TIMEOUT_MS = 25_000;
+/** Search engines block a client that asks quickly. */
+const GAP_MS = 2_000;
+const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_STORED = 60;
+const PARALLEL_DOWNLOADS = 4;
+const MIN_SIDE = 200;
+const SAME_PICTURE = 6;
+
+/** One result of an image search. */
+const Hit = z.object({
+  page: z.string(),
+  image: z.string(),
+  thumbnail: z.string().nullable(),
+  title: z.string().nullable(),
+  artist: z.string().nullable(),
+});
+type Hit = z.infer<typeof Hit>;
+
+const text = z.string().nullish().catch(null);
+const Answer = z.object({
+  results: z.array(
+    z.object({ url: text, img_src: text, thumbnail_src: text, title: text, author: text }).catch({}),
+  ),
+  unresponsive_engines: z.array(z.unknown()).catch([]),
+});
+
+/** Some engines leave out the protocol. Anything that is not a web address is dropped. */
+const webAddress = (value: string | null | undefined): string | null => {
+  const address = value?.startsWith('//') ? `https:${value}` : value;
+  if (!address || !URL.canParse(address)) return null;
+  const url = new URL(address);
+  return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+};
+
+/** The artist as the engine gives it, or from a title like "Lighthouse by Name on DeviantArt". */
+const artistOf = (author: string | null | undefined, title: string | null | undefined): string | null => {
+  const named = author?.trim() || /\bby ([^|]{2,60}?) on (?:DeviantArt|ArtStation)\b/i.exec(title ?? '')?.[1];
+  return named?.trim().slice(0, 200) || null;
+};
+
+let lastSearch = 0;
+
+const askSearxng = async (address: string, query: string, signal?: AbortSignal): Promise<Hit[]> => {
+  const wait = lastSearch + GAP_MS - Date.now();
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  lastSearch = Date.now();
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  const url = new URL('search', address.endsWith('/') ? address : `${address}/`);
+  url.search = new URLSearchParams({
+    q: query,
+    categories: 'images',
+    format: 'json',
+    safesearch: '1',
+  }).toString();
+  let answer: z.infer<typeof Answer>;
+  try {
+    const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    if (!response.ok) throw new Error(`Status ${response.status}`);
+    answer = Answer.parse(await response.json());
+  } catch {
+    throw new JobError('search_blocked', { retry: true });
+  }
+  const hits = answer.results.flatMap((result): Hit[] => {
+    const page = webAddress(result.url);
+    const image = webAddress(result.img_src) ?? webAddress(result.thumbnail_src);
+    if (!page || !image) return [];
+    return [
+      {
+        page,
+        image,
+        thumbnail: webAddress(result.thumbnail_src),
+        title: result.title ?? null,
+        artist: artistOf(result.author, result.title),
+      },
+    ];
+  });
+  // One blocked engine is normal and the others are enough. Nothing at all is not an answer.
+  if (hits.length === 0 && answer.unresponsive_engines.length > 0) {
+    throw new JobError('search_blocked', { retry: true });
+  }
+  return hits.slice(0, MAX_STORED);
+};
+
+/** Results of an earlier search for the same words, or new ones. Throws search_blocked. */
+export const searchWeb = async (
+  { config, db }: Services,
+  query: string,
+  { fresh, signal }: { fresh: boolean; signal?: AbortSignal },
+): Promise<Hit[]> => {
+  const address = config.pictures.searxngUrl;
+  if (!address) throw new JobError('search_blocked');
+  const key = query.toLowerCase();
+  const stored = db
+    .prepare<[string, string], string>(
+      'SELECT results FROM picture_searches WHERE query = ? AND fetched_at > ?',
+    )
+    .pluck()
+    .get(key, new Date(Date.now() - KEEP_MS).toISOString());
+  if (stored && !fresh) return z.array(Hit).parse(JSON.parse(stored));
+  const hits = await askSearxng(address, query, signal);
+  if (hits.length > 0) {
+    db.prepare(
+      `INSERT INTO picture_searches (query, results, fetched_at) VALUES (?, ?, ?)
+       ON CONFLICT DO UPDATE SET results = excluded.results, fetched_at = excluded.fetched_at`,
+    ).run(key, JSON.stringify(hits), now());
+  }
+  return hits;
+};
+
+export interface FoundPicture extends Verdict {
+  picture: Prepared;
+  artist: string | null;
+  sourceName: string;
+  sourceUrl: string;
+}
+
+const loadHit = async (hit: Hit, signal?: AbortSignal): Promise<{ hit: Hit; picture: Prepared } | null> => {
+  // Many sites refuse the large file to strangers, but the small copy of the search engine works.
+  for (const address of new Set([hit.image, hit.thumbnail])) {
+    if (!address) continue;
+    try {
+      const picture = await preparePicture(await download(address, signal));
+      if (Math.min(picture.width, picture.height) >= MIN_SIDE) return { hit, picture };
+    } catch {
+      signal?.throwIfAborted();
+    }
+  }
+  return null;
+};
+
+/** Searches, downloads up to `limit` different pictures and checks them. Unrelated ones are left out. */
+export const findFanArt = async (
+  services: Services,
+  ownerId: Id,
+  subject: Subject,
+  options: { limit: number; fresh?: boolean; signal?: AbortSignal },
+): Promise<FoundPicture[]> => {
+  const { limit, fresh = false, signal } = options;
+  const search = { fresh, ...(signal && { signal }) };
+  const hits = await searchWeb(services, subject.query, search);
+  const waiting = [...new Map(hits.map((hit) => [hit.image, hit])).values()].slice(0, limit * 3);
+  const loaded: { hit: Hit; picture: Prepared }[] = [];
+  while (waiting.length > 0 && loaded.length < limit) {
+    const group = await Promise.all(waiting.splice(0, PARALLEL_DOWNLOADS).map((hit) => loadHit(hit, signal)));
+    for (const item of group) {
+      if (!item || loaded.length >= limit) continue;
+      const isCopy = loaded.some(
+        ({ picture }) => distance(picture.phash, item.picture.phash) <= SAME_PICTURE,
+      );
+      if (!isCopy) loaded.push(item);
+    }
+  }
+  const verdicts = await checkPictures(
+    services,
+    ownerId,
+    subject,
+    loaded.map(({ hit, picture }) => ({ data: picture.screen, title: hit.title })),
+    signal && { signal },
+  );
+  return loaded.flatMap(({ hit, picture }, index): FoundPicture[] => {
+    const verdict = verdicts[index];
+    if (!verdict || verdict.verdict === 'unrelated') return [];
+    return [
+      {
+        ...verdict,
+        picture,
+        artist: hit.artist,
+        sourceName: new URL(hit.page).hostname.replace(/^www\./, ''),
+        sourceUrl: hit.page,
+      },
+    ];
+  });
+};
+
+/** Stores safe fan art with its artist and source, or finds the copy that an earlier run stored. */
+export const storeFanArt = async (
+  services: Services,
+  ownerId: Id,
+  bookId: Id,
+  found: FoundPicture,
+): Promise<Id> => {
+  const { db } = services;
+  const stored = db
+    .prepare<[Id, Id, string, string], Id>(
+      `SELECT id FROM images WHERE owner_id = ? AND book_id = ? AND origin = 'fanart' AND doubtful = 0
+         AND source_url = ? AND phash = ?`,
+    )
+    .pluck()
+    .all(ownerId, bookId, found.sourceUrl, found.picture.phash)
+    .find((id) => visibleRow(db, ownerId, 'image', id) !== null);
+  if (stored) return stored;
+  const { picture, chapterIds, description, artist, sourceName, sourceUrl } = found;
+  const image = {
+    bookId,
+    origin: 'fanart' as const,
+    alwaysVisible: false,
+    doubtful: false,
+    chapterId: null,
+    deps: chapterIds,
+    description,
+    artist,
+    sourceName,
+    sourceUrl,
+  };
+  return storePrepared(services, ownerId, image, picture);
+};

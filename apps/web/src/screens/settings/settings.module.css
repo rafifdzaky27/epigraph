@@ -1,0 +1,31 @@
+.action {
+  padding-top: 8px;
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.keyRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 60px;
+  gap: 12px;
+  border-bottom: 1px solid var(--color-line);
+}
+.keyRow dd {
+  margin: 0;
+  font: 600 var(--text-body) / 1.4 var(--font-ui);
+  color: var(--color-title);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.dialog .steps {
+  padding-left: 20px;
+  font: 400 var(--text-body) / 1.45 var(--font-ui);
+  list-style: decimal;
+}

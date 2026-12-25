@@ -36,3 +36,6 @@ These win over the design specification and the research notes when they disagre
 | Migrations     | Only add. A rollback runs the previous version on the newer schema                                                                                                 |
 | Shutdown       | Finish or requeue within 30 seconds of SIGTERM                                                                                                                     |
 | Service worker | `vite-plugin-pwa` in `injectManifest` mode with `registerType: "prompt"` and `onNeedReload` handled. It never touches `/api/`, `/auth/`, `/cdn-cgi/` or `/kosync/` |
+| Access settings | `AUTH_MODE=access`, `PUBLIC_URL`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUDIENCE` for the app and `ACCESS_SYNC_AUDIENCE` for the sync application |
+| Settings files on the server | In `/opt/epigraph`, mode 0600, never overwritten by a deploy: `access.env` (the Access settings above), `workers-ai.env` (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_AI_TOKEN`), `tunnel.env` (`TUNNEL_TOKEN`), `searxng.env` |
+| Data on the server | `/srv/epigraph/data` and `/srv/epigraph/claude`, owned by user 10001 |

@@ -1,5 +1,15 @@
-import type { ChapterKind } from '@epigraph/shared';
-import { notImplemented } from '../http/not-implemented';
+import { ApiError, type ChapterKind } from '@epigraph/shared';
+import { openArchive } from './archive';
+import { splitChapters } from './chapters';
+import { extractContent } from './content';
+import { decodeText, parseMarkup } from './markup';
+import { readPackage } from './package';
+import { readPictures } from './pictures';
+
+export { kosyncDocument } from './kosync';
+
+const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
+const MAX_TEXT_BYTES = 48 * 1024 * 1024;
 
 export interface ParsedChapter {
   ord: number;
@@ -42,12 +52,46 @@ export interface ParsedEpub {
   images: ParsedImage[];
 }
 
+const read = async (path: string): Promise<ParsedEpub> => {
+  const archive = await openArchive(path);
+  try {
+    const pkg = await readPackage(archive);
+    const size = pkg.spine.reduce((sum, item) => sum + archive.size(item.path), 0);
+    if (size > MAX_TEXT_BYTES) throw new ApiError('file_too_large');
+
+    const docs = [];
+    for (const item of pkg.spine) {
+      const source = decodeText(await archive.read(item.path, MAX_DOCUMENT_BYTES));
+      const content = extractContent(parseMarkup(source, 'html'), item.path);
+      docs.push({ ...item, content });
+    }
+    const { chapters, pictures } = splitChapters(pkg.toc, docs);
+    if (!chapters.some((chapter) => chapter.included)) throw new ApiError('epub_no_chapters');
+
+    const images = await readPictures(
+      archive,
+      pkg,
+      docs.map((doc) => doc.content),
+      pictures,
+    );
+    const { title, author, language, series } = pkg;
+    return { title, author, language, series, chapters, images };
+  } finally {
+    archive.close();
+  }
+};
+
 /**
  * Reads an EPUB 2 or 3 file. The file is not trusted: sizes and counts are limited, paths stay inside the
  * archive, and nothing is loaded from the network. Throws `ApiError` with epub_drm, epub_invalid,
  * epub_no_chapters or file_too_large.
  */
-export const parseEpub = (_path: string): Promise<ParsedEpub> => notImplemented('epub parseEpub');
-
-/** The partial MD5 that KOReader and Readest use as the name of a document. */
-export const kosyncDocument = (_path: string): Promise<string> => notImplemented('epub kosyncDocument');
+export const parseEpub = async (path: string): Promise<ParsedEpub> => {
+  try {
+    return await read(path);
+  } catch (error) {
+    // Errors of the system, like a full disk, say nothing about the book.
+    if (error instanceof ApiError || (error instanceof Error && 'syscall' in error)) throw error;
+    throw new ApiError('epub_invalid');
+  }
+};

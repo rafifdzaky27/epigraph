@@ -1,0 +1,234 @@
+.question {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--control-field);
+  padding: 0 5px 0 20px;
+  border-radius: var(--radius-field);
+}
+.question input {
+  flex: 1;
+  min-width: 0;
+  height: var(--tap);
+  border: 0;
+  background: none;
+  color: var(--color-title);
+  font: 400 var(--text-field) / 1.2 var(--font-ui);
+  letter-spacing: -0.1px;
+  outline: none;
+}
+.question input::placeholder {
+  color: var(--color-title);
+  opacity: 1;
+}
+.question:has(input:focus-visible),
+.search:has(input:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+.question button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  border-radius: 22px;
+  color: var(--color-title);
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 48px;
+  gap: 12px;
+  padding: 0 16px;
+  border-radius: var(--radius-search);
+  background: var(--color-fill-12);
+  cursor: text;
+}
+.search svg {
+  flex: none;
+  color: var(--color-text-soft);
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: var(--tap);
+  border: 0;
+  appearance: none;
+  background: none;
+  color: var(--color-text);
+  font: 400 var(--text-body) / 1.2 var(--font-ui);
+  outline: none;
+}
+.search input::placeholder {
+  color: var(--color-text-soft);
+  opacity: 1;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.textLabel {
+  font: 600 var(--text-body) / 1.3 var(--font-ui);
+  color: var(--color-title);
+}
+.text input,
+.text textarea {
+  width: 100%;
+  border: 0;
+  border-radius: var(--radius-media);
+  background: var(--color-fill-12);
+  box-shadow: inset 0 0 0 1px var(--color-outline);
+  color: var(--color-text);
+  font: 400 var(--text-recap) / 1.5 var(--font-ui);
+}
+.text input {
+  height: var(--control-field);
+  padding: 0 16px;
+}
+.text textarea {
+  display: block;
+  height: 150px;
+  min-height: 150px;
+  padding: 14px 16px;
+  resize: vertical;
+}
+.text input:focus,
+.text textarea:focus {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
+  outline: none;
+}
+.text input::placeholder,
+.text textarea::placeholder {
+  color: var(--color-text-soft);
+  opacity: 1;
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 54px;
+  height: var(--tap);
+  border-radius: 16px;
+}
+.switch::before {
+  position: absolute;
+  inset: 6px 0;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 2px var(--color-text-soft);
+  content: "";
+  transition: background-color 140ms ease-out;
+}
+.switch::after {
+  position: absolute;
+  top: 11px;
+  left: 5px;
+  width: 22px;
+  height: 22px;
+  border-radius: 12px;
+  background: var(--color-text-soft);
+  content: "";
+  transition: transform 140ms ease-out;
+}
+.switch[aria-checked="true"]::before {
+  background: var(--color-accent);
+  box-shadow: none;
+}
+.switch[aria-checked="true"]::after {
+  top: 10px;
+  width: 24px;
+  height: 24px;
+  background: var(--color-on-accent);
+  transform: translateX(21px);
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  min-height: 70px;
+  gap: 14px;
+  padding: 13px 0;
+  box-shadow: inset 0 -1px 0 var(--color-line);
+  cursor: pointer;
+}
+.choice input {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--color-text-soft);
+  border-radius: 13px;
+  appearance: none;
+  cursor: pointer;
+}
+.choice input:checked {
+  border-color: var(--color-accent);
+  background: radial-gradient(circle, var(--color-accent) 0 5.5px, transparent 6.5px);
+}
+.choice > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.choiceName {
+  font: 600 var(--text-body) / 1.3 var(--font-ui);
+  color: var(--color-title);
+}
+
+.tabs {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 0 22px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  font: 500 var(--text-body) / 1.2 var(--font-ui);
+}
+.row {
+  gap: 0 26px;
+  font-size: var(--text-row);
+}
+.wrap {
+  flex-wrap: wrap;
+}
+.tabs > svg {
+  flex: none;
+  color: var(--color-text-soft);
+}
+.tabs label {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  align-items: center;
+  min-width: var(--tap);
+  height: 46px;
+  color: var(--color-text-soft);
+  cursor: pointer;
+}
+.wrap label {
+  height: var(--tap);
+}
+.tabs label > span,
+.tabs label::after {
+  grid-area: 1 / 1;
+}
+/* Reserves the width of the bold label, so that nothing moves when the choice changes. */
+.tabs label::after {
+  height: 0;
+  overflow: hidden;
+  font-weight: 700;
+  visibility: hidden;
+  content: attr(data-label);
+}
+.tabs label:has(:checked) {
+  color: var(--color-title);
+  font-weight: 700;
+  box-shadow: inset 0 -3px 0 var(--color-accent);
+}
+.tabs label:has(:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}

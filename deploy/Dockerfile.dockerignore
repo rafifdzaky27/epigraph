@@ -1,0 +1,15 @@
+# Keeps secrets, books, databases and local builds out of the build context.
+.git
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/*.env
+**/*.epub
+**/*.db
+**/*.db-*
+data
+apps/server/data
+**/coverage
+**/test-results
+**/playwright-report

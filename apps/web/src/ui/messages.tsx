@@ -1,0 +1,173 @@
+import type { AiStatus } from '@epigraph/shared';
+import type { Icon } from '@phosphor-icons/react';
+import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
+import { InfoIcon } from '@phosphor-icons/react/dist/csr/Info';
+import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
+import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
+import { WifiSlashIcon } from '@phosphor-icons/react/dist/csr/WifiSlash';
+import type { ReactNode } from 'react';
+import { type Connection, useConnection, useStatus } from '../data';
+import { paths } from '../routes';
+import { Button, Tap, type Target } from './buttons';
+import { cx, formatMoment } from './helpers';
+import styles from './messages.module.css';
+
+export type MessageAction = { label: string; icon?: Icon } & Target;
+
+export interface StatusMessageProps {
+  icon?: Icon;
+  children: ReactNode;
+  /** Filled. In a spoiler question it is always the safe answer. */
+  primary?: MessageAction | undefined;
+  secondary?: MessageAction | undefined;
+  /** Leave the line above out when something else already ends with one. */
+  joined?: boolean;
+}
+
+/** One look for every status. The icon and the words carry the meaning, there is no error colour. */
+export const StatusMessage = ({
+  icon: Glyph = InfoIcon,
+  children,
+  primary,
+  secondary,
+  joined,
+}: StatusMessageProps) => (
+  <div role="status" className={cx(styles.status, joined && styles.joined)}>
+    <Glyph size={24} aria-hidden />
+    <div className={styles.statusBody}>
+      <div>{children}</div>
+      {(primary || secondary) && (
+        <div className={styles.actions}>
+          {primary && (
+            <Button variant="small" {...primary}>
+              {primary.label}
+            </Button>
+          )}
+          {secondary && (
+            <Button variant="outline" {...secondary}>
+              {secondary.label}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  </div>
+);
+
+export interface QuietLineProps {
+  icon?: Icon;
+  children: ReactNode;
+  action?: ({ label: string } & Target) | undefined;
+}
+
+export const QuietLine = ({ icon: Glyph, children, action }: QuietLineProps) => (
+  <div className={cx('t-small', styles.quiet)}>
+    {Glyph && <Glyph size={19} aria-hidden />}
+    <span className={styles.quietText}>{children}</span>
+    {action && (
+      <Tap target={action} className={styles.quietAction}>
+        {action.label}
+      </Tap>
+    )}
+  </div>
+);
+
+/** Stands where text is still being made. */
+export const SkeletonLines = () => (
+  <div className={styles.skeleton} aria-hidden>
+    <span />
+    <span />
+    <span />
+    <span />
+  </div>
+);
+
+export interface EmptyStateProps {
+  title: string;
+  detail?: ReactNode;
+  /** A button or a link. */
+  action?: ReactNode;
+}
+
+export const EmptyState = ({ title, detail, action }: EmptyStateProps) => (
+  <div className={styles.empty}>
+    <p className={cx('t-reading', styles.emptyTitle)}>{title}</p>
+    {detail && <p className="t-body">{detail}</p>}
+    {action}
+  </div>
+);
+
+export interface StatusBannerProps {
+  connection: Pick<Connection, 'state' | 'storage' | 'retry' | 'signIn'>;
+  /** Leave it out where the state of Claude does not matter. */
+  ai?: Pick<AiStatus, 'state' | 'resetsAt'> | undefined;
+  settingsTo?: string;
+}
+
+/**
+ * Says why new content does not arrive. Only the most important reason is shown: without a session or a
+ * connection nothing else can be known.
+ */
+export const StatusBanner = ({ connection, ai, settingsTo = paths.settings() }: StatusBannerProps) => {
+  if (connection.state === 'login') {
+    return (
+      <StatusMessage icon={UserCircleIcon} primary={{ label: 'Sign in', onClick: connection.signIn }}>
+        Your session has ended. Everything already saved stays readable.
+      </StatusMessage>
+    );
+  }
+  if (connection.state === 'offline') {
+    return (
+      <StatusMessage icon={WifiSlashIcon} primary={{ label: 'Try again', onClick: connection.retry }}>
+        No internet. Everything already saved stays readable.
+      </StatusMessage>
+    );
+  }
+  if (connection.storage === 'memory') {
+    return (
+      <StatusMessage
+        icon={WarningCircleIcon}
+        primary={{ label: 'Load again', onClick: () => window.location.reload() }}
+      >
+        This browser cannot save anything right now. Changes may be lost when you close the page.
+      </StatusMessage>
+    );
+  }
+  switch (ai?.state) {
+    case 'usage_limit':
+      return (
+        <StatusMessage icon={ClockIcon}>
+          {ai.resetsAt
+            ? `Claude limit reached. New work continues at ${formatMoment(ai.resetsAt)}.`
+            : 'Claude limit reached. New work continues after the reset.'}
+        </StatusMessage>
+      );
+    case 'login_required':
+      return (
+        <StatusMessage icon={UserCircleIcon} primary={{ label: 'Open settings', to: settingsTo }}>
+          Claude needs you to log in again.
+        </StatusMessage>
+      );
+    case 'access_denied':
+      return (
+        <StatusMessage icon={WarningCircleIcon} primary={{ label: 'Open settings', to: settingsTo }}>
+          This Claude account cannot be used here.
+        </StatusMessage>
+      );
+    case 'unavailable':
+      return (
+        <StatusMessage icon={WarningCircleIcon}>
+          Claude is not available right now. New work continues on its own.
+        </StatusMessage>
+      );
+    default:
+      return null;
+  }
+};
+
+/** The banner with the current state. `Page` shows it, so a screen rarely needs it directly. */
+export const ConnectionBanner = ({ withAi = false }: { withAi?: boolean }) => {
+  const connection = useConnection();
+  const status = useStatus();
+  return <StatusBanner connection={connection} ai={withAi ? status?.ai : undefined} />;
+};

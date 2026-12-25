@@ -33,6 +33,8 @@ export interface FixtureStore {
   reset(rows: DeviceRows): void;
   dispatch(op: OpInput): void;
   ask(bookId: Id, text: string): Question;
+  cancelQuestion(id: Id): void;
+  retryQuestion(id: Id): void;
 }
 
 /**
@@ -67,11 +69,17 @@ export const createFixtureStore = (
   const answer = (bookId: Id, id: Id) => {
     const question = rows.question.get(id);
     const last = furthestRead(selectChapters(rows, bookId));
-    if (!question || !last) return;
+    if (question?.state !== 'running' || !last) return;
     const body: AnswerBody = { kind: 'not_revealed', asOfChapterId: last.id, clues: [] };
     const next = new Map(rows.question);
     next.set(id, { ...question, state: 'done', answer: body, deps: [last.id] });
     set({ ...rows, question: next });
+  };
+
+  const change = (id: Id, state: Partial<Question>) => {
+    const question = rows.question.get(id);
+    if (question) set({ ...rows, question: new Map(rows.question).set(id, { ...question, ...state }) });
+    return question;
   };
 
   return {
@@ -108,6 +116,13 @@ export const createFixtureStore = (
       set({ ...rows, question: new Map(rows.question).set(question.id, question) });
       setTimeout(() => answer(bookId, question.id), answerDelayMs);
       return question;
+    },
+    cancelQuestion(id) {
+      change(id, { state: 'failed', error: 'ai_cancelled' });
+    },
+    retryQuestion(id) {
+      const question = change(id, { state: 'running', error: null });
+      if (question) setTimeout(() => answer(question.bookId, id), answerDelayMs);
     },
   };
 };

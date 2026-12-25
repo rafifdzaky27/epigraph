@@ -1,0 +1,54 @@
+.exchange,
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.exchange {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.body:empty {
+  display: none;
+}
+
+/* The bar of the reading line moves from the first chapter to the position of the reader. */
+.thinking [role="img"] > span:nth-child(2) {
+  animation: search 1.8s ease-in-out infinite alternate;
+}
+@keyframes search {
+  from {
+    left: 0%;
+    right: calc(100% - var(--read) * 0.25);
+  }
+  to {
+    left: calc(var(--read) * 0.75);
+    right: calc(100% - var(--read));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thinking [role="img"] > span:nth-child(2) {
+    animation: none;
+  }
+}
+
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 16px;
+}
+
+.clues {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+}
+.cluesFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}

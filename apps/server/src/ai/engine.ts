@@ -40,7 +40,13 @@ export type AiResult<T> =
       message: string;
     };
 
-export type EngineStatus = Omit<AiStatus, 'checkedAt'>;
+export type EngineStatus = Omit<AiStatus, 'checkedAt'> & {
+  /**
+   * When the login was last written, by a person or by a refresh. A later time than that of a limit can mean
+   * another account, so the limit is worth a new try. Missing when the engine has no login.
+   */
+  loginChangedAt?: Timestamp | null;
+};
 
 /** The only way to the AI. Calls never throw: every failure is an `AiResult`. */
 export interface AiEngine {

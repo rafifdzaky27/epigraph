@@ -1,0 +1,176 @@
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  color: var(--color-title);
+  font: 600 var(--text-tab) / 1.2 var(--font-ui);
+  letter-spacing: -0.1px;
+}
+.tab:focus-visible {
+  outline-offset: -2px;
+}
+.active {
+  background: var(--color-tab-active);
+  color: var(--color-accent);
+  font-weight: 800;
+}
+
+/* The fade is only a drawing. Taps go through it to the page. */
+.bottom {
+  position: fixed;
+  z-index: 10;
+  inset: auto 0 0;
+  padding: 56px 12px max(14px, var(--safe-bottom));
+  background: var(--fade-nav);
+  pointer-events: none;
+}
+/* A docked question field brings its own fade. */
+:global(body):has([data-dock]) .bottom {
+  background: none;
+}
+.bottomBar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: center;
+  max-width: 600px;
+  height: 66px;
+  margin: 0 auto;
+  padding: 0 6px;
+  border-radius: var(--radius-nav);
+  pointer-events: auto;
+}
+.bottomBar .tab {
+  height: 54px;
+  gap: 3px;
+  border-radius: var(--radius-field);
+}
+
+.side {
+  position: fixed;
+  z-index: 10;
+  top: 50%;
+  left: calc(16px + var(--safe-left));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 84px;
+  gap: 6px;
+  padding: 7px 0;
+  border-radius: var(--radius-side-nav);
+  background: linear-gradient(var(--color-glass), var(--color-glass)), var(--color-glass);
+  transform: translateY(-50%);
+}
+.side .tab {
+  width: 70px;
+  height: 66px;
+  gap: 4px;
+  border-radius: 27px;
+}
+.side .tab:first-child,
+.side .tab:last-child {
+  border-radius: 33px;
+}
+
+.topBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 50px;
+  gap: 12px;
+}
+.leading {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--tap);
+  gap: 6px;
+  font: 700 var(--text-row) / 1.2 var(--font-ui);
+  color: var(--color-title);
+}
+.leading > svg {
+  flex: none;
+}
+.leading > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menuButton,
+.panelHead {
+  display: flex;
+  align-items: center;
+  height: 46px;
+  gap: 8px;
+  padding: 0 14px 0 18px;
+  border-radius: var(--radius-pill);
+  font: 600 var(--text-body) / 1.2 var(--font-ui);
+  color: var(--color-title);
+}
+.menuButton {
+  flex: none;
+}
+
+.panel {
+  inset: auto;
+  width: 240px;
+  padding-bottom: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  /* Twice the glass, because the page behind the panel can hold text. */
+  background: linear-gradient(var(--color-glass), var(--color-glass)), var(--color-glass);
+  animation: open 140ms ease-out;
+}
+.panelHead {
+  justify-content: flex-end;
+  width: 100%;
+}
+.panelHead:focus-visible,
+.panelRow:focus-visible {
+  outline-offset: -3px;
+}
+.panelRow {
+  display: flex;
+  align-items: center;
+  min-height: 64px;
+  gap: 14px;
+  padding: 0 18px;
+}
+.panelRow svg {
+  flex: none;
+  color: var(--color-accent);
+}
+.panelName,
+.panelDetail {
+  display: block;
+}
+.panelName {
+  font: 700 var(--text-name) / 1.25 var(--font-ui);
+  color: var(--color-title);
+}
+.panelDetail {
+  font: 400 var(--text-small) / 1.35 var(--font-ui);
+  color: var(--color-text);
+}
+
+@media (max-width: 359px) {
+  .tab {
+    font-size: 11.5px;
+    letter-spacing: -0.3px;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .side,
+  .panel {
+    background: var(--color-glass-solid);
+  }
+}
+
+@keyframes open {
+  from {
+    opacity: 0;
+  }
+}

@@ -257,7 +257,20 @@ export const AI_SCHEMAS = {
 export type AiTask = keyof typeof AI_SCHEMAS;
 export type AiOutput<T extends AiTask> = z.infer<(typeof AI_SCHEMAS)[T]>;
 
+/**
+ * JSON Schema for the AI. Structured outputs know `anyOf` but not `oneOf`, and no number ranges. The answer is
+ * checked with the Zod schema afterwards, so nothing is lost.
+ */
 export const aiJsonSchema = (schema: z.ZodType): Record<string, unknown> => {
-  const { $schema: _, ...json } = z.toJSONSchema(schema);
+  const { $schema: _, ...json } = z.toJSONSchema(schema, {
+    override: ({ jsonSchema }) => {
+      if (jsonSchema.oneOf) {
+        jsonSchema.anyOf = jsonSchema.oneOf;
+        delete jsonSchema.oneOf;
+      }
+      delete jsonSchema.minimum;
+      delete jsonSchema.maximum;
+    },
+  });
   return json;
 };

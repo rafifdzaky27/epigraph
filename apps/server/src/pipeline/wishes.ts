@@ -1,0 +1,21 @@
+import type { AiPictureWish, Id } from '@epigraph/shared';
+import type { Db } from '../db/index';
+
+/**
+ * A picture that a recap would like to have. Stored with the recap until `recap_pictures` finds one. Then a
+ * picture block with `blockId` goes directly after the block `afterBlockId`.
+ */
+export interface PictureWish extends Pick<AiPictureWish, 'subject' | 'caption' | 'search'> {
+  blockId: Id;
+  afterBlockId: Id;
+  cardId: Id | null;
+}
+
+/** The wishes of one recap, in reading order. For the server only: never send them to a device. */
+export const pictureWishes = (db: Db, ownerId: Id, recapId: Id): PictureWish[] => {
+  const json = db
+    .prepare<[Id, Id], string>('SELECT wishes FROM recaps WHERE id = ? AND owner_id = ?')
+    .pluck()
+    .get(recapId, ownerId);
+  return json ? (JSON.parse(json) as PictureWish[]) : [];
+};

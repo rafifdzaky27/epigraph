@@ -1,17 +1,123 @@
-/* Starting values. The design specification replaces them, the names stay. */
 :root {
-  --color-background: #0e1116;
-  --color-glow: #1d2836;
-  --color-accent: #e3b873;
-  --color-text: #f2efe9;
-  --color-text-muted: #b4b2ad;
-  --color-line: #ffffff24;
-  --color-glass: #ffffff14;
-  --color-danger: #f0958a;
-  --backdrop: none;
+  color-scheme: dark;
 
-  --font-body: "Hanken Grotesk Variable", system-ui, sans-serif;
-  --space: 4px;
-  --radius: 12px;
+  /* Default palette. `applyTheme` replaces these with the colours of the book. */
+  --color-page: #16110c;
+  --color-page-0: #16110c00;
+  --color-page-90: #16110ce6;
+  --color-text: #f5f0e8;
+  --color-text-soft: #d0c6b9;
+  --color-accent: #b1cbe3;
+  --color-on-accent: #16110c;
+  --color-highlight: #56616b;
+  --color-glass: #33261b99;
+  --color-glass-solid: #33261b;
+
+  /* The same for every book */
+  --color-title: #ffffff;
+  --color-line: #ffffff33;
+  --color-outline: #ffffff59;
+  --color-track: #ffffff66;
+  --color-tab-active: #00000059;
+  --color-fill-12: #ffffff12;
+  --color-fill-14: #ffffff14;
+  --color-scrim: #000000a6;
+  --color-book-image-dim: #00000040;
+  --color-hidden-dim: #00000066;
+  --skeleton-1: #ffffff2e;
+  --skeleton-2: #ffffff24;
+  --skeleton-3: #ffffff1a;
+  --skeleton-4: #ffffff12;
+
+  --font-ui: "Hanken Grotesk Variable", "Hanken Grotesk", system-ui, sans-serif;
+  --text-title: 37px;
+  --text-screen: 30px;
+  --text-heading: 24px;
+  --text-question: 22px;
+  --text-map-person: 20px;
+  --text-name: 19px;
+  --text-recap: 18.5px;
+  --text-row: 18px;
+  --text-body: 17px;
+  --text-field: 16.5px;
+  --text-source: 16px;
+  --text-small: 15.5px;
+  --text-diagram: 14px;
+  --text-tab: 12.5px;
+
+  --space-xs: 4px;
+  --space-s: 8px;
+  --space-m: 14px;
+  --space-l: 20px;
+  --space-xl: 32px;
+  --space-2xl: 44px;
+
+  --radius-mark: 5px;
+  --radius-media: 16px;
+  --radius-control: 29px;
+  --radius-pill: 23px;
+  --radius-search: 24px;
+  --radius-field: 27px;
+  --radius-sheet: 28px;
+  --radius-nav: 33px;
+  --radius-side-nav: 42px;
+
   --tap: 44px;
+  --control: 46px;
+  --control-main: 58px;
+  --control-field: 54px;
+
+  --shadow-cover: 0 14px 34px #00000080;
+
+  --fade-nav: linear-gradient(
+    to bottom,
+    var(--color-page-0) 0%,
+    var(--color-page-90) 40%,
+    var(--color-page) 62%
+  );
+  --fade-ask-dock: linear-gradient(
+    to bottom,
+    var(--color-page-0) 0%,
+    var(--color-page-90) 24%,
+    var(--color-page) 40%
+  );
+  --fade-ask-wide: linear-gradient(
+    to bottom,
+    var(--color-page-0) 0%,
+    var(--color-page-90) 42%,
+    var(--color-page) 70%
+  );
+  --fade-scroll-top: linear-gradient(to bottom, var(--color-page) 42%, var(--color-page-0) 100%);
+  --fade-hero-top: linear-gradient(to bottom, #000000a6 0%, #00000000 100%);
+  --fade-hidden-hero: linear-gradient(to bottom, #00000099 0%, #00000099 60%, #00000000 100%);
+
+  /* Safe areas of the device */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  /* Grid of the page. Screens may use these to line up with it. */
+  --page-pad: 20px;
+  --column: 600px;
+  --content-x: 0px;
+  --list-width: 272px;
+  --nav-space: 136px;
+}
+
+/* Medium: side navigation and one column */
+@media (min-width: 768px) and (min-height: 500px) {
+  :root {
+    --page-pad: 28px;
+    --content-x: calc(124px + var(--safe-left));
+    --nav-space: 40px;
+  }
+}
+
+/* Laptop */
+@media (min-width: 1360px) and (min-height: 500px) {
+  :root {
+    --column: 640px;
+    --list-width: 300px;
+  }
 }

@@ -1,0 +1,65 @@
+import { useEffect } from 'react';
+import { Outlet } from 'react-router';
+import { useBook } from '../data';
+import { applyTheme } from '../theme';
+import {
+  AppMenu,
+  Atmosphere,
+  BottomNav,
+  Button,
+  cx,
+  rememberBook,
+  SideNav,
+  useLayout,
+  useRouteFrame,
+} from '../ui';
+import styles from './shell.module.css';
+import { useAppUpdate } from './update';
+
+/** What stays while screens change: background, colours, navigation and the notice about a new version. */
+export const AppShell = () => {
+  const { tab, menu, bookId } = useRouteFrame();
+  const book = useBook(bookId ?? '');
+  const phone = useLayout() === 'phone';
+  const update = useAppUpdate();
+  const foundId = book?.id;
+  const palette = book?.palette ?? null;
+
+  useEffect(() => {
+    if (foundId) rememberBook(foundId);
+  }, [foundId]);
+
+  // Undefined means that the book is not loaded yet. Keep the colours until it is.
+  const settled = book !== undefined;
+  useEffect(() => {
+    if (settled) applyTheme({ palette });
+  }, [settled, palette]);
+
+  const nav = tab !== null && book && { active: tab === 'none' ? null : tab, bookId: book.id };
+  return (
+    <>
+      <Atmosphere backdrop={book?.backdrop ?? null} />
+      {!phone && (
+        <>
+          <header className={styles.name}>Epigraph</header>
+          {nav && <SideNav {...nav} />}
+        </>
+      )}
+      <Outlet />
+      {!phone && menu && (
+        <div className={styles.menu}>
+          <AppMenu bookId={bookId} />
+        </div>
+      )}
+      {phone && nav && <BottomNav {...nav} />}
+      {update && (
+        <div className={cx(styles.update, phone && nav && styles.aboveNav)} role="status">
+          <span>A new version is ready.</span>
+          <Button variant="small" onClick={update.applyUpdate}>
+            Reload
+          </Button>
+        </div>
+      )}
+    </>
+  );
+};

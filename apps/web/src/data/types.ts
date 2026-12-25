@@ -93,6 +93,10 @@ export interface AskView {
   suggestions: string[];
   /** Sends the question. Resolves when the server has stored it, not when it is answered. */
   ask(text: string): Promise<Question>;
+  /** Stops a question without an answer. It stays as `failed` with `ai_cancelled`. */
+  cancel(questionId: Id): Promise<void>;
+  /** Asks a failed or held question again, with the chapters that are ticked now. */
+  retry(questionId: Id): Promise<void>;
 }
 
 export interface Suggestion {
@@ -117,6 +121,11 @@ export interface Connection {
   state: ConnectionState;
   syncing: boolean;
   lastSyncAt: string | null;
+  /**
+   * `memory` means that the browser cannot store anything. Everything works, but unsent changes are lost when
+   * the page closes, so the interface says so and offers to load the page again.
+   */
+  storage: 'device' | 'memory';
   retry(): void;
   /** Opens `/auth/renew` and returns to the current screen. */
   signIn(): void;
@@ -136,7 +145,8 @@ export interface PicturePicker {
 /** Everything of Add book. These calls need the network and throw `ApiError`. */
 export interface BookImport {
   upload(file: File, onProgress: (share: number) => void, signal?: AbortSignal): Promise<BookDraft>;
-  loadDraft(bookId: Id): Promise<BookDraft>;
+  /** With the `ord` of ticked chapters, their titles come too. */
+  loadDraft(bookId: Id, readOrds?: readonly number[]): Promise<BookDraft>;
   discard(bookId: Id): Promise<void>;
   confirm(bookId: Id, input: ConfirmBook): Promise<void>;
   series(): Promise<(Series & { nextNumber: number })[]>;

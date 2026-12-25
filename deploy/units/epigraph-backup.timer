@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly Epigraph backup
+
+[Timer]
+# The server clock may use UTC, so the time zone is written out.
+OnCalendar=*-*-* 03:15:00 Asia/Jakarta
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

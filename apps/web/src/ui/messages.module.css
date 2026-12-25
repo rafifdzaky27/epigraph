@@ -1,0 +1,84 @@
+.status {
+  display: flex;
+  gap: 12px;
+  padding: 14px 0;
+  border-block: 1px solid var(--color-line);
+  font: 600 var(--text-body) / 1.4 var(--font-ui);
+  color: var(--color-text);
+}
+.joined {
+  border-top: 0;
+}
+.status > svg {
+  flex: none;
+  color: var(--color-accent);
+}
+.statusBody {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 0 2px;
+}
+
+.quiet {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap);
+  gap: 12px;
+  line-height: 1.4;
+}
+.quiet > svg {
+  flex: none;
+}
+.quietText {
+  flex: 1;
+  min-width: 0;
+}
+.quietAction {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  justify-content: flex-end;
+  font-weight: 700;
+  color: var(--color-accent);
+}
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.skeleton span {
+  height: 13px;
+  border-radius: 6.5px;
+  background: var(--skeleton-1);
+}
+.skeleton span:nth-child(2) {
+  width: 92%;
+  background: var(--skeleton-2);
+}
+.skeleton span:nth-child(3) {
+  width: 97%;
+  background: var(--skeleton-3);
+}
+.skeleton span:nth-child(4) {
+  width: 59%;
+  background: var(--skeleton-4);
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+}
+.emptyTitle {
+  font-weight: 600;
+}

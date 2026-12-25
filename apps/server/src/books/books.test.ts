@@ -1,0 +1,300 @@
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { api, BookDraft, type ConfirmBook, ErrorBody, newId, now } from '@epigraph/shared';
+import {
+  buildTinyNovelEpub,
+  chapters,
+  fixtureImage,
+  PART_TITLES,
+} from '@epigraph/shared/fixtures/tiny-novel';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { temporaryFolder } from '../epub/test-epub';
+import { createKosyncKey, kosyncStatus } from '../kosync/index';
+import { createTestServices } from '../testing/index';
+import { getDraft } from './index';
+import { receiveUpload } from './upload';
+
+// The picture module makes the variants. Here one stored file stands for all of them.
+vi.mock('../pictures/index', async (original) => ({
+  ...(await original<typeof import('../pictures/index')>()),
+  describePicture: async () => ({
+    palette: { background: '#000000', glow: '#111111', accent: '#eeeeee' },
+    backdrop: 'data:image/png;base64,AAAA',
+  }),
+  storeImage: async (
+    services: import('../services').Services,
+    ownerId: string,
+    image: import('../pictures/index').NewImage,
+  ) => {
+    const file = await services.files.put(services.db, ownerId, image.data, 'image/png');
+    const id = newId();
+    services.db
+      .prepare(
+        `INSERT INTO images (id, owner_id, book_id, origin, always_visible, width, height, blur_file_id,
+           thumb_file_id, screen_file_id, original_file_id, rev, created_at)
+         VALUES (?, ?, ?, ?, ?, 400, 600, ?, ?, ?, ?, 1, ?)`,
+      )
+      .run(
+        id,
+        ownerId,
+        image.bookId,
+        image.origin,
+        image.alwaysVisible ? 1 : 0,
+        file.id,
+        file.id,
+        file.id,
+        file.id,
+        now(),
+      );
+    return id;
+  },
+}));
+
+let temp: ReturnType<typeof temporaryFolder>;
+beforeEach(() => {
+  temp = temporaryFolder();
+});
+afterEach(() => temp.remove());
+
+const setUp = () => {
+  const test = createTestServices({ dataDir: temp.folder });
+  const { app, db } = test;
+  const upload = (data = buildTinyNovelEpub()) =>
+    app.request('/api/books', {
+      method: 'POST',
+      headers: { 'x-file-name': encodeURIComponent('Gull Rock.epub') },
+      body: new Uint8Array(data),
+    });
+  const draft = async () => BookDraft.parse(await (await upload()).json());
+  const post = (path: string, body?: unknown) =>
+    app.request(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
+  const confirm = (book: BookDraft, input: Partial<ConfirmBook> = {}) =>
+    post(`/api/books/${book.id}/confirm`, {
+      title: book.title,
+      author: book.author,
+      series: { kind: 'new', name: 'Harrow Quay', number: 1 },
+      corrections: [],
+      readChapterIds: [],
+      ...input,
+    });
+  const count = (table: string) => db.prepare(`SELECT count(*) FROM ${table}`).pluck().get() as number;
+  const errorOf = async (response: Response) => ErrorBody.parse(await response.json()).error;
+  return { ...test, upload, draft, post, confirm, count, errorOf };
+};
+
+/** Every chapter and part title of the novel. */
+const TITLES = [...chapters.map((chapter) => chapter.title), ...Object.values(PART_TITLES)];
+const leaked = (body: unknown) => TITLES.filter((title) => JSON.stringify(body).includes(title));
+
+describe('upload', () => {
+  it('answers a draft without any chapter title and with the cover', async () => {
+    const { upload, count, services } = setUp();
+    const response = await upload();
+    expect(response.status).toBe(200);
+    const body = BookDraft.parse(await response.json());
+    // No chapter or part title may appear anywhere in the answer.
+    expect(leaked(body)).toEqual([]);
+    expect(body.suggestedSeries).toEqual({ name: 'Harrow Quay', number: 1 });
+    expect(body.cover?.files.thumb).toBeTruthy();
+    expect(body.chapters).toHaveLength(16);
+    expect(body.chapters[1]).toMatchObject({ number: 1, title: null, titleHidden: true, included: true });
+    expect(body.chapters[1]).toMatchObject({ partTitle: null, partTitleHidden: true });
+    expect(body.chapters[15]).toMatchObject({ included: false });
+    expect(count('passages')).toBeGreaterThan(14);
+    expect(readdirSync(join(services.config.dataDir, 'files')).filter((n) => n.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('answers the same book for the same file', async () => {
+    const { draft, upload, confirm, errorOf, count } = setUp();
+    const first = await draft();
+    expect((await draft()).id).toBe(first.id);
+    await confirm(first);
+    const again = await upload();
+    expect(again.status).toBe(409);
+    expect(await errorOf(again)).toMatchObject({ code: 'book_exists', bookId: first.id });
+    expect(count('books')).toBe(1);
+  });
+
+  it('keeps nothing of a file that is refused', async () => {
+    const { upload, errorOf, count, services } = setUp();
+    const response = await upload(buildTinyNovelEpub({ drm: true }));
+    expect(response.status).toBe(422);
+    expect((await errorOf(response)).code).toBe('epub_drm');
+    expect(count('books') + count('files')).toBe(0);
+    expect(readdirSync(join(services.config.dataDir, 'files'))).toEqual([]);
+  });
+
+  it('needs the file name and stops a file over the limit', async () => {
+    const { app, services } = setUp();
+    expect((await app.request('/api/books', { method: 'POST', body: 'x' })).status).toBe(400);
+    const request = new Request('http://localhost/', { method: 'POST', body: 'x'.repeat(100) });
+    const path = services.files.tempPath();
+    await expect(receiveUpload(request, path, 10)).rejects.toMatchObject({ code: 'file_too_large' });
+    expect(existsSync(path)).toBe(false);
+  });
+});
+
+describe('chapter check', () => {
+  const rows = <T>(db: ReturnType<typeof setUp>['db'], sql: string) => db.prepare(sql).all() as T[];
+
+  it('starts a book that was not started yet without any tick or recap', async () => {
+    const { draft, confirm, count, services, published } = setUp();
+    const book = await draft();
+    expect((await confirm(book)).status).toBe(200);
+    expect(count('reads')).toBe(0);
+    expect(services.jobs.added.map((job) => job.kind)).toEqual(['book_images']);
+    expect(published.map((event) => event.type)).toEqual(['sync']);
+  });
+
+  it('applies corrections, allows gaps and queues recaps in reading order', async () => {
+    const { draft, confirm, db, services } = setUp();
+    const book = await draft();
+    const id = (ord: number) => book.chapters[ord]?.id as string;
+    const response = await confirm(book, {
+      corrections: [{ chapterId: id(7), kind: 'chapter', number: 99 }],
+      readChapterIds: [id(3), id(0), id(1), id(1)],
+    });
+    expect(response.status).toBe(200);
+    expect(rows(db, 'SELECT kind, number FROM chapters WHERE ord = 7')).toEqual([
+      { kind: 'chapter', number: 99 },
+    ]);
+    expect(
+      rows(db, 'SELECT ch.ord FROM reads r JOIN chapters ch ON ch.id = r.chapter_id ORDER BY 1'),
+    ).toEqual([{ ord: 0 }, { ord: 1 }, { ord: 3 }]);
+    expect(services.jobs.added.filter((job) => job.kind === 'recap').map((job) => job.ord)).toEqual([
+      0, 1, 3,
+    ]);
+    expect(services.jobs.added[0]).toMatchObject({ chapterId: id(0), dedupeKey: `recap:${id(0)}` });
+    expect(rows(db, "SELECT ord FROM chapters WHERE recap_state = 'queued' ORDER BY ord")).toHaveLength(3);
+  });
+
+  it('uses a reading position that arrived before the book', async () => {
+    const { app, db, draft, confirm, services, ownerId } = setUp();
+    const book = await draft();
+    const document = db.prepare('SELECT kosync_document FROM books').pluck().get();
+    const key = createKosyncKey(services, ownerId);
+    const sent = await app.request('/kosync/syncs/progress', {
+      method: 'PUT',
+      headers: {
+        'x-auth-user': key.username,
+        'x-auth-key': createHash('md5').update(key.password).digest('hex'),
+      },
+      body: JSON.stringify({
+        document,
+        progress: '/body/DocFragment[8]/body',
+        percentage: 0.5,
+        device: 'Tablet',
+      }),
+    });
+    expect(sent.status).toBe(200);
+    expect(kosyncStatus(services, ownerId).unmatchedDocuments).toBe(1);
+    expect((await confirm(book)).status).toBe(200);
+    expect(kosyncStatus(services, ownerId).unmatchedDocuments).toBe(0);
+  });
+
+  it('refuses ticks outside the story and changes nothing', async () => {
+    const { draft, confirm, count, db } = setUp();
+    const book = await draft();
+    for (const readChapterIds of [[book.chapters[15]?.id as string], [newId()]]) {
+      expect((await confirm(book, { readChapterIds })).status).toBe(400);
+    }
+    expect(count('reads') + count('series')).toBe(0);
+    expect(db.prepare('SELECT state FROM books').pluck().get()).toBe('draft');
+    expect((await confirm(book)).status).toBe(200);
+    expect((await confirm(book)).status).toBe(409);
+  });
+
+  it('offers the series with the next number and joins it by name', async () => {
+    const { draft, confirm, app, upload, count } = setUp();
+    await confirm(await draft());
+    const { series } = api.listSeries.response.parse(await (await app.request('/api/series')).json());
+    expect(series).toMatchObject([{ name: 'Harrow Quay', nextNumber: 2 }]);
+    const second = BookDraft.parse(await (await upload(buildTinyNovelEpub({ version: 2 }))).json());
+    await confirm(second, { series: { kind: 'new', name: 'harrow quay', number: 2 } });
+    expect(count('series')).toBe(1);
+  });
+
+  it('shows one title on request, with the name of its part, and remembers it', async () => {
+    const { draft, post, app, published } = setUp();
+    const book = await draft();
+    const chapter = book.chapters[2]?.id as string;
+    const response = await post(`/api/chapters/${chapter}/reveal-title`);
+    expect(await response.json()).toEqual({
+      chapterId: chapter,
+      title: 'Low Water',
+      partTitle: 'The Long Ebb',
+    });
+    const reloaded = BookDraft.parse(await (await app.request(`/api/books/${book.id}/draft`)).json());
+    expect(leaked(reloaded).sort()).toEqual(['Low Water', 'The Long Ebb']);
+    expect(published).toHaveLength(1);
+  });
+
+  it('answers the titles of the ticked chapters only and saves nothing', async () => {
+    const { upload, services, ownerId } = setUp();
+    const draft = BookDraft.parse(await (await upload()).json());
+    const ticked = draft.chapters.filter((chapter) => chapter.included).slice(0, 2);
+    const titles = (answer: BookDraft) =>
+      answer.chapters.filter((chapter) => chapter.title !== null).map((chapter) => chapter.ord);
+
+    const read = new Set(ticked.map((chapter) => chapter.ord));
+    expect(titles(getDraft(services, ownerId, draft.id, read))).toEqual([...read]);
+    expect(titles(getDraft(services, ownerId, draft.id))).toEqual([]);
+  });
+
+  it('discards a draft completely and only a draft', async () => {
+    const { draft, app, confirm, count } = setUp();
+    const first = await draft();
+    const discard = () => app.request(`/api/books/${first.id}/draft`, { method: 'DELETE' });
+    expect((await discard()).status).toBe(200);
+    expect(count('books') + count('chapters') + count('passages') + count('images')).toBe(0);
+    expect((await discard()).status).toBe(404);
+    const second = await draft();
+    await confirm(second);
+    expect((await app.request(`/api/books/${second.id}/draft`, { method: 'DELETE' })).status).toBe(409);
+  });
+});
+
+describe('stored files', () => {
+  it('serves visible pictures as private and unchanging, and never a book', async () => {
+    const { draft, app, db } = setUp();
+    const book = await draft();
+    const picture = await app.request(`/img/${book.cover?.files.thumb}`);
+    expect(picture.status).toBe(200);
+    expect(picture.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+    expect(picture.headers.get('content-type')).toBe('image/png');
+    expect(new Uint8Array(await picture.arrayBuffer())).toEqual(fixtureImage('cover'));
+
+    const epub = db.prepare('SELECT file_id FROM books').pluck().get() as string;
+    expect((await app.request(`/img/${epub}`)).status).toBe(404);
+    db.prepare('UPDATE images SET always_visible = 0').run();
+    expect((await app.request(`/img/${book.cover?.files.thumb}`)).status).toBe(404);
+  });
+
+  it('cleans up old files that nothing refers to, and only those', async () => {
+    const { draft, services, db, ownerId } = setUp();
+    await draft();
+    const { files } = services;
+    const orphan = await files.put(db, ownerId, new Uint8Array([1]), 'image/png');
+    const recent = await files.put(db, ownerId, new Uint8Array([2]), 'image/png');
+    const abandoned = files.tempPath();
+    writeFileSync(abandoned, 'half');
+
+    const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    const kept = (db.prepare('SELECT sha256 FROM files').pluck().all() as string[]).filter(
+      (sha) => sha !== recent.sha256,
+    );
+    db.prepare('UPDATE files SET created_at = ? WHERE id <> ?').run(old.toISOString(), recent.id);
+    for (const path of [abandoned, ...kept.map((sha) => files.path(sha))]) utimesSync(path, old, old);
+    await files.cleanUp(db);
+
+    expect(existsSync(abandoned)).toBe(false);
+    expect(existsSync(files.path(orphan.sha256))).toBe(false);
+    expect(existsSync(files.path(recent.sha256))).toBe(true);
+    // The book and its cover are still referenced, however old they are.
+    for (const sha of kept.filter((hash) => hash !== orphan.sha256)) {
+      expect(existsSync(files.path(sha))).toBe(true);
+    }
+    expect(db.prepare('SELECT count(*) FROM files').pluck().get()).toBe(3);
+  });
+});

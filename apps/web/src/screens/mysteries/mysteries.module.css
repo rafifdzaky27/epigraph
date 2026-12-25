@@ -1,0 +1,113 @@
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+}
+.listBody {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding-top: 18px;
+}
+.columnHead {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 0 14px 14px;
+}
+.needsReview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 38px;
+}
+.review,
+.solved {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.review > :last-child {
+  align-self: stretch;
+}
+.question {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap);
+  font: 600 var(--text-row) / 1.3 var(--font-ui);
+}
+.soft {
+  font: 400 var(--text-small) / 1.35 var(--font-ui);
+  color: var(--color-text-soft);
+}
+
+.form,
+.newForm {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.newForm {
+  padding-top: 22px;
+  gap: 22px;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fieldLabel {
+  font: 600 var(--text-body) / 1.3 var(--font-ui);
+  color: var(--color-title);
+}
+.field select {
+  width: 100%;
+  height: var(--control-field);
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-media);
+  background: var(--color-fill-12);
+  box-shadow: inset 0 0 0 1px var(--color-outline);
+  color: var(--color-text);
+  font: 400 var(--text-body) / 1.2 var(--font-ui);
+}
+.field option,
+.field optgroup {
+  background: var(--color-page);
+  color: var(--color-text);
+}
+
+.cardChoices legend {
+  margin-bottom: 8px;
+}
+.cardChoices > div {
+  max-height: 260px;
+  overflow-y: auto;
+}
+.cardChoices label {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap);
+  gap: 12px;
+  cursor: pointer;
+}
+.cardChoices input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0 3px;
+  accent-color: var(--color-accent);
+}
+.cardChoices span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

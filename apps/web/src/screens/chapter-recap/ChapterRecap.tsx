@@ -1,5 +1,65 @@
-export const ChapterRecap = () => (
-  <main>
-    <h1>Chapter recap</h1>
-  </main>
-);
+import { chapterHeading, chapterLabel } from '@epigraph/shared';
+import { useParams } from 'react-router';
+import { useChapters, useConnection, useRecap } from '../../data';
+import { paths } from '../../routes';
+import { Button, EmptyState, Page, ScreenTitle, SkeletonLines } from '../../ui';
+import { ChapterNotes } from './ChapterNotes';
+import styles from './chapter-recap.module.css';
+import { RecapContent } from './RecapContent';
+import { RecapList } from './RecapList';
+import { RecapStatus } from './RecapStatus';
+
+export const ChapterRecap = () => {
+  const { bookId = '', chapterId = '' } = useParams();
+  const view = useRecap(chapterId);
+  const chapters = useChapters(bookId);
+  const { syncing } = useConnection();
+  const chapter = view?.chapter;
+  const body = view?.recap?.body;
+  const title = chapter?.read ? chapter.title : null;
+  return (
+    <Page
+      title={chapter ? (title ? chapterHeading(chapter) : chapterLabel(chapter)) : 'Chapter'}
+      back={{ label: 'Chapters', to: paths.chapters(bookId) }}
+      list={<RecapList bookId={bookId} chapterId={chapterId} chapters={chapters ?? []} />}
+      listLabel="Chapter list"
+      banner={view && !body ? 'all' : 'connection'}
+    >
+      {view && chapter && (
+        // The key starts every chapter afresh: closed scenes, no open picture, no half-written note.
+        <div key={chapter.id}>
+          <ScreenTitle>
+            {chapterLabel(chapter)}
+            {title && (
+              <>
+                , <br />
+                {title}
+              </>
+            )}
+          </ScreenTitle>
+          {view.recap && body && chapter.read ? (
+            <RecapContent bookId={bookId} recap={view.recap} body={body} />
+          ) : (
+            <div className={styles.status}>
+              <RecapStatus bookId={bookId} view={view} />
+            </div>
+          )}
+          <ChapterNotes bookId={bookId} chapterId={chapter.id} />
+        </div>
+      )}
+      {view === null &&
+        (syncing ? (
+          <SkeletonLines />
+        ) : (
+          <EmptyState
+            title="This chapter is not on this device."
+            action={
+              <Button variant="outline" to={paths.chapters(bookId)}>
+                Open chapters
+              </Button>
+            }
+          />
+        ))}
+    </Page>
+  );
+};

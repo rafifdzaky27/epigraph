@@ -35,6 +35,7 @@ export const ERRORS = {
   ai_cancelled: { status: 503, message: 'The request to Claude was stopped.' },
   held_by_audit: { status: 502, message: 'The spoiler check held this back.' },
   search_blocked: { status: 503, message: 'Picture search is not available right now.' },
+  generation_unavailable: { status: 503, message: 'Pictures cannot be generated right now.' },
   offline: { status: 503, message: 'No connection to the server.' },
   not_implemented: { status: 501, message: 'This is not built yet.' },
   internal: { status: 500, message: 'Something went wrong on the server.' },

@@ -1,6 +1,34 @@
-import type { AiRecap, Id } from '@epigraph/shared';
-import { notImplemented } from '../http/not-implemented';
+import {
+  type AiCardUpdate,
+  type AiMention,
+  type AiQuote,
+  type AiRecap,
+  type AiText,
+  type Block,
+  type CardKind,
+  type Id,
+  MAX_RECAP_VISUALS,
+  type MarkRequest,
+  markText,
+  newId,
+  normalizeText,
+  now,
+  RecapBody,
+  type RichText,
+  resolveDiagram,
+  type Source,
+  uniqueSources,
+} from '@epigraph/shared';
+import { nextRev, transact } from '../db/index';
+import { setDeps, touchChapterDependents } from '../db/visible';
+import { JobError } from '../jobs/index';
 import type { Services } from '../services';
+import { type KnownRefs, lookUp } from './context';
+import { areTicked, createEvidence, readScope } from './evidence';
+import { diagramTexts } from './items';
+import { createNameSources, type KnownName } from './names';
+import { clip } from './text';
+import type { PictureWish } from './wishes';
 
 export interface RecapDraft {
   ownerId: Id;
@@ -8,15 +36,367 @@ export interface RecapDraft {
   chapterId: Id;
   /** After the quote check and the audit. Only what is left here is stored. */
   output: AiRecap;
-  /** Card and mystery ids by the keys that were used in the prompt. */
-  refs: ReadonlyMap<string, Id>;
+  /** Cards and mysteries by the keys, names and questions that the prompt used. */
+  refs: KnownRefs;
+  /** Names of the cards in the prompt. A text that uses one depends on the chapter that first prints it. */
+  names: KnownName[];
+  /** Chapters of the knowledge in the prompt. New card summaries can repeat it, so they depend on them. */
+  contextChapterIds: Id[];
   held: boolean;
 }
+
+const MAX_CAPTION = 200;
+const MAX_SUMMARY = 600;
 
 /**
  * Stores everything one chapter produced in one transaction: recap, names, facts, summaries, relationships,
  * mysteries, clues, proposed answers and all their dependencies. A new card or mystery with the name of an
- * existing one becomes that one, also when the existing one is hidden from the reader.
+ * existing one becomes that one, also when the existing one is hidden from the reader. Columns that start with
+ * user_ are never written here. A chapter that already has a recap is left as it is.
  */
-export const publishRecap = (_services: Services, _draft: RecapDraft): { recapId: Id } =>
-  notImplemented('pipeline publishRecap');
+export const publishRecap = (services: Services, draft: RecapDraft): { recapId: Id } => {
+  const { recapId, rev } = transact(services.db, () => store(services, draft));
+  if (rev !== null) {
+    services.events.publish(draft.ownerId, { type: 'sync', rev });
+    services.jobs.wake();
+  }
+  return { recapId };
+};
+
+/** Every text of a recap that can hold a name. */
+const textsOf = (body: RecapBody): string[] => [
+  body.summary,
+  ...body.blocks.flatMap((block) =>
+    block.type === 'text'
+      ? [block.body.text]
+      : block.type === 'diagram'
+        ? [block.caption, ...diagramTexts(block.diagram)]
+        : [],
+  ),
+  ...body.missed.map((item) => item.body.text),
+  ...body.scenes.flatMap((scene) => [scene.title, scene.body.text]),
+  ...body.suggestedQuestions,
+];
+
+const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: number | null } => {
+  const { ownerId, bookId, chapterId, output, refs } = draft;
+  const existing = db
+    .prepare<[Id, Id], Id>('SELECT id FROM recaps WHERE chapter_id = ? AND owner_id = ?')
+    .pluck()
+    .get(chapterId, ownerId);
+  if (existing) return { recapId: existing, rev: null };
+
+  const scope = readScope(db, ownerId, chapterId);
+  if (!scope) throw new JobError('ai_cancelled', { reason: 'cancelled' });
+  if (!areTicked(db, ownerId, draft.contextChapterIds)) {
+    throw new JobError('ai_cancelled', { reason: 'cancelled', retry: true });
+  }
+  const evidence = createEvidence(db, scope);
+  const inScope = JSON.stringify([...scope.chapters.values()]);
+  const sourcesOfNames = createNameSources(evidence.chapters(), draft.names);
+  /** The quoted chapters, this one, and those that the names in the texts come from. */
+  const depsFor = (texts: string[], quoted: Id[] = []): Set<Id> => {
+    const chapters = new Set([chapterId, ...quoted]);
+    for (const text of texts) for (const id of sourcesOfNames(text, chapters)) chapters.add(id);
+    return chapters;
+  };
+  const rev = nextRev(db, ownerId);
+  const at = now();
+  const recapId = newId();
+  /** Cards and mysteries belong to the series, or to the book when it has none. */
+  const home = { ownerId, seriesId: scope.seriesId, bookId: scope.seriesId ? null : bookId };
+  const inHome = 'owner_id = :ownerId AND series_id IS :seriesId AND book_id IS :bookId';
+
+  // Cards
+
+  const cardByName = new Map<string, Id>();
+  const cardOf = (ref: string): Id | null => cardByName.get(normalizeText(ref)) ?? lookUp(refs.cards, ref);
+
+  /** Every name of every card, hidden ones too. A main name comes before an alias, an older card first. */
+  const allNames = db
+    .prepare<typeof home, { cardId: Id; kind: CardKind; name: string }>(
+      `SELECT cards.id AS cardId, cards.kind, names.name
+       FROM (SELECT card_id, name, role FROM card_names WHERE owner_id = :ownerId
+             UNION ALL
+             SELECT id, user_name, 'name' FROM cards WHERE owner_id = :ownerId AND user_name IS NOT NULL) names
+       JOIN (SELECT * FROM cards WHERE ${inHome} AND deleted_at IS NULL) cards ON cards.id = names.card_id
+       ORDER BY names.role = 'alias', cards.id`,
+    )
+    .all(home);
+  const nameIndex = new Map<string, Id>();
+  for (const { cardId, kind, name } of allNames) {
+    const key = `${kind} ${normalizeText(name)}`;
+    if (!nameIndex.has(key)) nameIndex.set(key, cardId);
+  }
+
+  const insertName = db.prepare(
+    'INSERT INTO card_names (id, owner_id, card_id, name, role, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+  );
+  const addName = (cardId: Id, name: string, role: 'name' | 'alias') => {
+    const id = newId();
+    insertName.run(id, ownerId, cardId, name, role, at);
+    setDeps(db, 'card_name', id, depsFor([name]));
+  };
+
+  const cardFor = (update: AiCardUpdate): Id | null => {
+    const known =
+      (update.ref === null ? null : lookUp(refs.cards, update.ref)) ??
+      nameIndex.get(`${update.kind} ${normalizeText(update.name)}`);
+    if (known) return known;
+    // A card shows at least one fact, so a new one cannot start without.
+    if (update.facts.length === 0) return null;
+    const id = newId();
+    db.prepare(
+      `INSERT INTO cards (id, owner_id, series_id, book_id, kind, rev, created_at)
+       VALUES (:id, :ownerId, :seriesId, :bookId, :kind, :rev, :at)`,
+    ).run({ ...home, id, kind: update.kind, rev, at });
+    nameIndex.set(`${update.kind} ${normalizeText(update.name)}`, id);
+    return id;
+  };
+
+  const cardIds: Id[] = [];
+  for (const update of output.cards) {
+    const name = update.name.trim();
+    if (normalizeText(name) === '') continue;
+    const cardId = cardFor(update);
+    if (!cardId) continue;
+    cardIds.push(cardId);
+    for (const label of [name, ...update.aliases.map((alias) => alias.name), update.ref ?? '']) {
+      if (normalizeText(label) !== '') cardByName.set(normalizeText(label), cardId);
+    }
+    // Repeated for every chapter: a fact must never be visible without a name.
+    addName(cardId, name, 'name');
+    for (const alias of update.aliases) addName(cardId, alias.name.trim(), 'alias');
+    for (const fact of update.facts) {
+      const id = newId();
+      db.prepare(
+        `INSERT INTO card_facts (id, owner_id, card_id, chapter_id, text, quote, visual, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(id, ownerId, cardId, chapterId, fact.text, evidence.here(fact.quote), fact.visual ? 1 : 0, at);
+      setDeps(db, 'card_fact', id, depsFor([fact.text]));
+    }
+    if (update.summary.trim() !== '') {
+      const id = newId();
+      db.prepare(
+        'INSERT INTO card_summaries (id, owner_id, card_id, text, created_at) VALUES (?, ?, ?, ?, ?)',
+      ).run(id, ownerId, cardId, update.summary.trim(), at);
+      setDeps(db, 'card_summary', id, depsFor([update.summary], draft.contextChapterIds));
+    }
+  }
+
+  // Relationships
+
+  for (const tie of output.relationships) {
+    const [from, to] = [cardOf(tie.from), cardOf(tie.to)];
+    if (!from || !to || from === to) continue;
+    const same = db
+      .prepare<[Id, Id, Id, string, string]>(
+        `SELECT 1 FROM relationships WHERE owner_id = ? AND from_card_id = ? AND to_card_id = ? AND type = ?
+           AND deleted_at IS NULL AND chapter_id IN (SELECT value FROM json_each(?))`,
+      )
+      .get(ownerId, from, to, tie.type, inScope);
+    // One from a later chapter does not count. It is hidden again when only that chapter is unticked.
+    if (same) continue;
+    const label = clip(tie.label, 60) || tie.type.replace('_', ' ');
+    const id = newId();
+    db.prepare(
+      `INSERT INTO relationships (id, owner_id, series_id, book_id, from_card_id, to_card_id, type, label,
+                                  chapter_id, quote, rev, created_at)
+       VALUES (:id, :ownerId, :seriesId, :bookId, :from, :to, :type, :label, :chapterId, :quote, :rev, :at)`,
+    ).run({
+      ...home,
+      id,
+      from,
+      to,
+      type: tie.type,
+      label,
+      chapterId,
+      quote: evidence.here(tie.quote),
+      rev,
+      at,
+    });
+    setDeps(db, 'relationship', id, depsFor([label]));
+  }
+
+  // Mysteries
+
+  const mysteryByQuestion = new Map<string, Id>();
+  const mysteryOf = (ref: string): Id | null =>
+    mysteryByQuestion.get(normalizeText(ref)) ?? lookUp(refs.mysteries, ref);
+  /** Hidden and deleted ones too: a mystery that the reader deleted must not come back. */
+  const allMysteries = db
+    .prepare<typeof home & { inScope: string }, { id: Id; question: string; deleted: 0 | 1; open: 0 | 1 }>(
+      `SELECT id, question, deleted_at IS NOT NULL AS deleted,
+              origin = 'user' OR (
+                EXISTS (SELECT 1 FROM deps d WHERE d.entity = 'mystery' AND d.entity_id = mysteries.id)
+                AND NOT EXISTS (
+                  SELECT 1 FROM deps d WHERE d.entity = 'mystery' AND d.entity_id = mysteries.id
+                    AND d.chapter_id NOT IN (SELECT value FROM json_each(:inScope))
+                )
+              ) AS open
+       FROM mysteries WHERE ${inHome} ORDER BY id`,
+    )
+    .all({ ...home, inScope });
+
+  const mysteryIds: Id[] = [];
+  for (const update of output.mysteries) {
+    const question = update.question.trim();
+    if (normalizeText(question) === '') continue;
+    const byRef = update.ref === null ? null : mysteryOf(update.ref);
+    const known = allMysteries.find((row) =>
+      byRef ? row.id === byRef : normalizeText(row.question) === normalizeText(question),
+    );
+    if (known?.deleted) continue;
+    const id = known?.id ?? byRef ?? newId();
+    if (known) {
+      db.prepare('UPDATE mysteries SET rev = ? WHERE id = ?').run(rev, id);
+      // The same question was asked in a chapter that is hidden or comes later. This one asks it as well.
+      if (!known.open) setDeps(db, 'mystery', id, depsFor([known.question]));
+    } else if (!byRef) {
+      db.prepare(
+        `INSERT INTO mysteries (id, owner_id, series_id, book_id, question, origin, rev, created_at)
+         VALUES (:id, :ownerId, :seriesId, :bookId, :question, 'ai', :rev, :at)`,
+      ).run({ ...home, id, question, rev, at });
+      setDeps(db, 'mystery', id, depsFor([question]));
+    }
+    mysteryIds.push(id);
+    mysteryByQuestion.set(normalizeText(question), id);
+    for (const ref of update.cards) {
+      const cardId = cardOf(ref);
+      if (!cardId) continue;
+      db.prepare(
+        `INSERT INTO mystery_cards (mystery_id, card_id, chapter_id) VALUES (?, ?, ?)
+         ON CONFLICT DO UPDATE SET chapter_id = excluded.chapter_id
+         WHERE chapter_id NOT IN (SELECT value FROM json_each(?))`,
+      ).run(id, cardId, chapterId, inScope);
+    }
+    for (const clue of update.clues) {
+      const clueId = newId();
+      db.prepare(
+        `INSERT INTO clues (id, owner_id, mystery_id, chapter_id, text, quote, origin, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'ai', ?)`,
+      ).run(clueId, ownerId, id, chapterId, clue.text, evidence.here(clue.quote), at);
+      setDeps(db, 'clue', clueId, depsFor([clue.text]));
+    }
+  }
+
+  const sourcesOf = (quotes: AiQuote[]): Source[] =>
+    uniqueSources(quotes.map(evidence.source).filter((source) => source !== null));
+
+  for (const proposal of output.proposedAnswers) {
+    const mysteryId = mysteryOf(proposal.mystery);
+    const text = proposal.answer.trim();
+    const sources = sourcesOf(proposal.quotes);
+    if (!mysteryId || text === '' || sources.length === 0) continue;
+    const given = db
+      .prepare<[Id, Id], string>('SELECT text FROM mystery_answers WHERE mystery_id = ? AND owner_id = ?')
+      .pluck()
+      .all(mysteryId, ownerId);
+    // Also when the reader rejected it. The same answer is not offered twice.
+    if (given.some((answer) => normalizeText(answer) === normalizeText(text))) continue;
+    const id = newId();
+    db.prepare(
+      `INSERT INTO mystery_answers (id, owner_id, mystery_id, text, sources, user_state, created_at)
+       VALUES (?, ?, ?, ?, ?, 'proposed', ?)`,
+    ).run(id, ownerId, mysteryId, text, JSON.stringify(sources), at);
+    const quoted = sources.map((source) => source.chapterId);
+    setDeps(db, 'mystery_answer', id, depsFor([text], quoted));
+    db.prepare('UPDATE mysteries SET rev = ? WHERE id = ?').run(rev, mysteryId);
+  }
+
+  // Recap
+
+  const seen = new Set<string>();
+  const markOf = ({ phrase, kind, ref }: AiMention): MarkRequest[] => {
+    const targetId = kind === 'card' ? cardOf(ref) : mysteryOf(ref);
+    return targetId ? [{ phrase, target: kind, targetId }] : [];
+  };
+  const rich = (item: AiText): { body: RichText; sources: Source[] } => ({
+    body: markText(item.text.trim(), item.mentions.flatMap(markOf), seen),
+    sources: sourcesOf(item.quotes),
+  });
+  // An earlier chapter can be unticked at the last moment. Then its quotes have no source any more.
+  const supported = <T extends AiText>(items: T[]) =>
+    items.filter((item) => item.text.trim() !== '' && sourcesOf(item.quotes).length > 0);
+
+  const wishes: PictureWish[] = [];
+  let visuals = 0;
+  const blocks = supported(output.points).flatMap((point): Block[] => {
+    const text: Block = { type: 'text', id: newId(), ...rich(point) };
+    const { visual } = point;
+    if (!visual || visuals >= MAX_RECAP_VISUALS) return [text];
+    if (visual.type === 'picture') {
+      visuals += 1;
+      wishes.push({
+        blockId: newId(),
+        afterBlockId: text.id,
+        subject: visual.subject,
+        cardId: visual.card === null ? null : cardOf(visual.card),
+        caption: clip(visual.caption, MAX_CAPTION),
+        search: visual.search,
+      });
+      return [text];
+    }
+    const resolved = resolveDiagram(visual.diagram, { card: cardOf, source: evidence.source });
+    if (!resolved) return [text];
+    visuals += 1;
+    return [text, { type: 'diagram', id: newId(), caption: clip(visual.caption, MAX_CAPTION), ...resolved }];
+  });
+  if (blocks.length === 0) throw new JobError('ai_cancelled', { reason: 'cancelled', retry: true });
+
+  const body = RecapBody.parse({
+    summary: clip(output.summary, MAX_SUMMARY),
+    blocks,
+    missed: supported(output.missed).map((item) => ({ type: 'text', id: newId(), ...rich(item) })),
+    scenes: supported(output.scenes).map((scene) => ({
+      id: newId(),
+      title: clip(scene.title, 120) || 'Scene',
+      ...rich(scene),
+    })),
+    cardIds: [...new Set(cardIds)],
+    mysteryIds: [...new Set(mysteryIds)],
+    suggestedQuestions: output.suggestedQuestions
+      .map((question) => question.trim())
+      .filter((question) => question !== '' && question.length <= 200)
+      .slice(0, 5),
+    doubtfulPictures: 0,
+  } satisfies RecapBody);
+  const cited = [
+    ...body.blocks.flatMap((block) => (block.type === 'picture' ? [] : block.sources)),
+    ...[...body.missed, ...body.scenes].flatMap((item) => item.sources),
+  ].map((source) => source.chapterId);
+
+  db.prepare(
+    `INSERT INTO recaps (id, owner_id, book_id, chapter_id, body, held, pictures_state, wishes, rev, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    recapId,
+    ownerId,
+    bookId,
+    chapterId,
+    JSON.stringify(body),
+    draft.held ? 1 : 0,
+    wishes.length > 0 ? 'searching' : 'done',
+    JSON.stringify(wishes),
+    rev,
+    at,
+  );
+  setDeps(db, 'recap', recapId, depsFor([...textsOf(body), ...wishes.map((wish) => wish.caption)], cited));
+  db.prepare('UPDATE chapters SET recap_state = ?, recap_error = NULL, rev = ? WHERE id = ?').run(
+    draft.held ? 'held' : 'ready',
+    rev,
+    chapterId,
+  );
+  // New rows can make a hidden card visible, and with it older relationships and mysteries.
+  touchChapterDependents(db, ownerId, [chapterId], rev);
+  if (wishes.length > 0) {
+    jobs.enqueue(ownerId, {
+      kind: 'recap_pictures',
+      bookId,
+      chapterId,
+      targetId: recapId,
+      dedupeKey: `recap_pictures:${recapId}`,
+    });
+  }
+  return { recapId, rev };
+};

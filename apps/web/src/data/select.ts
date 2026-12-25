@@ -158,7 +158,7 @@ export const selectNotes = (rows: DeviceRows, bookId: Id, filter: NoteFilter = {
     .filter(({ note, target }) => matches(filter.search, note.text, target?.label ?? ''))
     .sort((a, b) => newestFirst(a.note.updatedAt, b.note.updatedAt));
 
-export const selectAsk = (rows: DeviceRows, bookId: Id): Omit<AskView, 'ask'> => {
+export const selectAsk = (rows: DeviceRows, bookId: Id): Omit<AskView, 'ask' | 'cancel' | 'retry'> => {
   const chapters = selectChapters(rows, bookId);
   const latest = readChapters(chapters).at(-1);
   const recap = latest ? selectRecap(rows, latest.id)?.recap : null;

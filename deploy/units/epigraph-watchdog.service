@@ -1,0 +1,7 @@
+[Unit]
+Description=Restart Epigraph when it hangs
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/epigraph/watchdog.sh

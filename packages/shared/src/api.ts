@@ -177,7 +177,20 @@ export const api = {
    */
   uploadBook: define({ method: 'POST', path: '/api/books', upload: 'raw', response: BookDraft }),
   /** For returning to a draft after a reload. */
-  bookDraft: define({ method: 'GET', path: '/api/books/:id/draft', params: ById, response: BookDraft }),
+  bookDraft: define({
+    method: 'GET',
+    path: '/api/books/:id/draft',
+    params: ById,
+    query: z.object({
+      /** `ord` of the chapters the reader has ticked so far. Their titles are answered, nothing is saved. */
+      read: z
+        .string()
+        .max(6000)
+        .regex(/^\d+(,\d+)*$/)
+        .optional(),
+    }),
+    response: BookDraft,
+  }),
   confirmBook: define({
     method: 'POST',
     path: '/api/books/:id/confirm',
@@ -211,6 +224,23 @@ export const api = {
     path: '/api/questions',
     status: 202,
     body: z.object({ id: Id, bookId: Id, text: z.string().trim().min(1).max(1000) }),
+    response: Question,
+  }),
+  /** One question as the device would get it from a sync. For a device that waits for its answer. */
+  question: define({ method: 'GET', path: '/api/questions/:id', params: ById, response: Question }),
+  /** Stops a question that has no answer yet. It stays as `failed` with `ai_cancelled`. */
+  cancelQuestion: define({
+    method: 'POST',
+    path: '/api/questions/:id/cancel',
+    params: ById,
+    response: Question,
+  }),
+  /** Asks a failed or held question again, with the chapters that are ticked now. */
+  retryQuestion: define({
+    method: 'POST',
+    path: '/api/questions/:id/retry',
+    status: 202,
+    params: ById,
     response: Question,
   }),
   /** Runs a failed job again. */

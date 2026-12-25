@@ -1,0 +1,49 @@
+.status {
+  padding-top: 24px;
+}
+.writing {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+
+.visual {
+  padding-bottom: 10px;
+}
+
+.scene {
+  border-bottom: 1px solid var(--color-line);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+@media (min-width: 768px) and (min-height: 500px) {
+  .cards {
+    grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+  }
+}
+
+.editor {
+  scroll-margin-bottom: calc(var(--nav-space) + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.list section + section {
+  padding-top: 22px;
+}
+.list h2 {
+  padding: 12px 0 8px 14px;
+}
+.list > a {
+  margin-left: 14px;
+}

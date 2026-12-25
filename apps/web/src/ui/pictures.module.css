@@ -1,0 +1,448 @@
+.atmosphere {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  background: var(--color-page);
+}
+.atmosphere img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.15);
+}
+/* Dark enough for text on any picture, also on a white one. */
+.atmosphere::after {
+  position: absolute;
+  inset: 0;
+  background: var(--color-page);
+  opacity: 0.78;
+  content: "";
+}
+
+.fading {
+  pointer-events: none;
+}
+.fading img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.homePicture {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 50%;
+  width: 100vw;
+  height: 600px;
+  -webkit-mask-image: linear-gradient(#000 49%, rgb(0 0 0 / 0.5) 72%, transparent 94%);
+  mask-image: linear-gradient(#000 49%, rgb(0 0 0 / 0.5) 72%, transparent 94%);
+}
+.homePicture,
+.cardPicture {
+  transform: translateX(-50%);
+}
+/* Darkens the top bar, then the title and everything below it. */
+.homePicture::after,
+.cardPicture::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.homePicture::after {
+  background:
+    linear-gradient(#000000a6 30px, transparent 150px),
+    linear-gradient(transparent 34%, color-mix(in srgb, var(--color-page) 80%, transparent) 51%);
+}
+
+.cardPicture {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 50%;
+  width: 100vw;
+  height: 440px;
+  -webkit-mask-image: linear-gradient(
+    #000 68%,
+    rgb(0 0 0 / 0.844) 76%,
+    rgb(0 0 0 / 0.5) 84%,
+    rgb(0 0 0 / 0.156) 92%,
+    transparent
+  );
+  mask-image: linear-gradient(
+    #000 68%,
+    rgb(0 0 0 / 0.844) 76%,
+    rgb(0 0 0 / 0.5) 84%,
+    rgb(0 0 0 / 0.156) 92%,
+    transparent
+  );
+}
+.cardPicture::after {
+  bottom: auto;
+  height: 140px;
+  background: var(--fade-hero-top);
+}
+
+.insetPicture {
+  width: calc(100% + 2 * var(--page-pad));
+  height: 288px;
+  margin: 0 calc(-1 * var(--page-pad)) -28px;
+  -webkit-mask-image: linear-gradient(
+    transparent,
+    rgb(0 0 0 / 0.156) 6.5%,
+    rgb(0 0 0 / 0.5) 13%,
+    rgb(0 0 0 / 0.844) 19.5%,
+    #000 26%,
+    #000 66%,
+    rgb(0 0 0 / 0.844) 74.5%,
+    rgb(0 0 0 / 0.5) 83%,
+    rgb(0 0 0 / 0.156) 91.5%,
+    transparent
+  );
+  mask-image: linear-gradient(
+    transparent,
+    rgb(0 0 0 / 0.156) 6.5%,
+    rgb(0 0 0 / 0.5) 13%,
+    rgb(0 0 0 / 0.844) 19.5%,
+    #000 26%,
+    #000 66%,
+    rgb(0 0 0 / 0.844) 74.5%,
+    rgb(0 0 0 / 0.5) 83%,
+    rgb(0 0 0 / 0.156) 91.5%,
+    transparent
+  );
+}
+
+@media (min-width: 768px) and (min-height: 500px) {
+  .homePicture,
+  .cardPicture {
+    width: calc(100vw - var(--content-x));
+    -webkit-mask-image:
+      linear-gradient(to right, transparent, #000 16%, #000 84%, transparent),
+      linear-gradient(#000 60%, transparent);
+    mask-image:
+      linear-gradient(to right, transparent, #000 16%, #000 84%, transparent),
+      linear-gradient(#000 60%, transparent);
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+  }
+  .insetPicture {
+    width: 100%;
+    margin-inline: 0;
+    -webkit-mask-image:
+      linear-gradient(to right, transparent, #000 16%, #000 84%, transparent),
+      linear-gradient(transparent, #000 20%, #000 66%, transparent);
+    mask-image:
+      linear-gradient(to right, transparent, #000 16%, #000 84%, transparent),
+      linear-gradient(transparent, #000 20%, #000 66%, transparent);
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+  }
+}
+
+@media (min-width: 1024px) and (min-height: 500px) {
+  .homePicture,
+  .cardPicture {
+    transform: none;
+  }
+  .homePicture {
+    inset: 0 auto 0 0;
+    width: 59vw;
+    height: auto;
+    -webkit-mask-image:
+      linear-gradient(to right, #000 50%, transparent), linear-gradient(#000 57%, transparent 86%);
+    mask-image: linear-gradient(to right, #000 50%, transparent), linear-gradient(#000 57%, transparent 86%);
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+  }
+  .homePicture::after {
+    background:
+      linear-gradient(#000000a6 30px, transparent 150px),
+      linear-gradient(transparent 32%, color-mix(in srgb, var(--color-page) 80%, transparent) 62%);
+  }
+  .cardPicture {
+    inset: 0 0 0 auto;
+    /* Screens set where their text column ends, measured from the left edge of the window. */
+    width: calc(100vw - var(--card-text-end, 798px) + 12px);
+    height: auto;
+    -webkit-mask-image:
+      linear-gradient(to right, transparent, #000 42%), linear-gradient(to top, transparent, #000 30%);
+    mask-image:
+      linear-gradient(to right, transparent, #000 42%), linear-gradient(to top, transparent, #000 30%);
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+  }
+}
+
+.cover {
+  width: auto;
+  max-width: 100%;
+  height: 276px;
+  margin: 12px auto 22px;
+  object-fit: contain;
+  box-shadow: var(--shadow-cover);
+}
+
+.nameButton {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: var(--control);
+  gap: 8px;
+  padding: 4px 14px 4px 18px;
+  border-radius: var(--radius-pill);
+  font: 700 var(--text-name) / 1.2 var(--font-ui);
+  color: var(--color-title);
+}
+.nameButton svg {
+  flex: none;
+}
+
+.inline {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.inline button {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+.scene {
+  aspect-ratio: 332 / 208;
+}
+.scene img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bookPicture img {
+  width: 100%;
+  height: auto;
+}
+.bookPicture::after {
+  position: absolute;
+  inset: 0;
+  background: var(--color-book-image-dim);
+  content: "";
+}
+.inline figcaption {
+  display: flex;
+  flex-direction: column;
+}
+.caption {
+  font: 600 var(--text-small) / 1.4 var(--font-ui);
+  color: var(--color-text);
+}
+.credit {
+  font: 400 var(--text-small) / 1.4 var(--font-ui);
+  color: var(--color-text-soft);
+}
+.kept {
+  aspect-ratio: 332 / 208;
+  background: var(--color-fill-12);
+}
+.keptLine {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  gap: 9px;
+}
+
+.tileGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px 16px;
+}
+@media (min-width: 768px) {
+  .tileGrid {
+    grid-template-columns: repeat(auto-fill, minmax(167px, 1fr));
+  }
+}
+
+.tile {
+  min-width: 0;
+  font: 400 var(--text-small) / 1.35 var(--font-ui);
+}
+.tileArea {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 130px;
+  background: var(--color-fill-14);
+  color: var(--color-text-soft);
+}
+.square {
+  height: auto;
+  aspect-ratio: 1;
+}
+.tileArea img,
+.galleryArea img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tileHidden::after {
+  position: absolute;
+  inset: 0;
+  background: var(--color-hidden-dim);
+  content: "";
+}
+.tileSign {
+  position: relative;
+  z-index: 1;
+  color: var(--color-title);
+}
+.selected::after {
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 4px var(--color-accent);
+  content: "";
+}
+.inUse {
+  box-shadow: 0 0 0 3px var(--color-accent);
+}
+.badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+.tileLine {
+  padding-top: 7px;
+  color: var(--color-text);
+}
+.sourceSite {
+  position: relative;
+  display: inline-block;
+  font-weight: 600;
+  color: var(--color-accent);
+}
+.sourceSite::after {
+  position: absolute;
+  inset: -4px -12px -20px;
+  content: "";
+}
+
+.gallery {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 8px;
+}
+.galleryArea {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--radius-media);
+}
+
+.addPicture {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: start;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1;
+  gap: 8px;
+  border-radius: var(--radius-media);
+  font: 600 var(--text-body) / 1.2 var(--font-ui);
+  color: var(--color-accent);
+}
+.dashes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.dashes rect {
+  width: calc(100% - 1.5px);
+  height: calc(100% - 1.5px);
+  fill: none;
+  stroke: var(--color-outline);
+  stroke-dasharray: 5 5;
+  stroke-width: 1.5;
+}
+
+.hiddenHero {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  min-height: 406px;
+  margin-inline: calc(-1 * var(--page-pad));
+  padding: 150px 20px 40px;
+  isolation: isolate;
+}
+.hiddenHero > img {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  -webkit-mask-image: linear-gradient(#000 60%, transparent);
+  mask-image: linear-gradient(#000 60%, transparent);
+}
+.hiddenHero::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--fade-hidden-hero);
+  content: "";
+}
+.heroMessage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-title);
+  text-align: center;
+}
+.heroMessage > p:not([class]) {
+  font: 700 var(--text-row) / 1.3 var(--font-ui);
+}
+
+.references h3 {
+  padding-bottom: 8px;
+  font: 600 var(--text-body) / 1.3 var(--font-ui);
+  color: var(--color-title);
+}
+.references ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.references li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: 400 var(--text-body) / 1.4 var(--font-ui);
+}
+.references li > span {
+  min-width: 0;
+}
+.references img {
+  flex: none;
+  background: var(--color-fill-14);
+  object-fit: cover;
+}
+.artist {
+  display: block;
+  overflow-wrap: anywhere;
+}

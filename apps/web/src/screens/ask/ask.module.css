@@ -1,0 +1,24 @@
+.banner:not(:empty) {
+  padding-top: 22px;
+}
+
+.conversation {
+  display: flex;
+  flex-direction: column;
+  padding-top: 24px;
+}
+
+.item {
+  scroll-margin-top: 16px;
+}
+.item + .item {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-line);
+}
+
+@media (min-width: 768px) and (min-height: 500px) {
+  .item {
+    scroll-margin-top: 90px;
+  }
+}

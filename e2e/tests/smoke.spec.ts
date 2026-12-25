@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './app';
 
 test('the library opens and has no accessibility errors', async ({ page }) => {
   await page.goto('/');

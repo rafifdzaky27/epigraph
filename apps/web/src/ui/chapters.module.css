@@ -1,0 +1,164 @@
+.chapter,
+.part {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.chapter {
+  min-height: 60px;
+  padding: 8px 0;
+}
+.part {
+  min-height: 50px;
+  padding: 10px 0;
+}
+.chapter::before,
+.part::before {
+  position: absolute;
+  inset: 0 auto 0 14px;
+  width: 2px;
+  background: var(--color-track);
+  content: "";
+}
+.read::before {
+  background: var(--color-accent);
+}
+.skipped::before {
+  content: none;
+}
+
+.tick {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 15px;
+  cursor: pointer;
+  background: var(--color-page);
+  box-shadow: inset 0 0 0 2px var(--color-text-soft);
+}
+.tick::after {
+  position: absolute;
+  inset: -7px;
+  content: "";
+}
+.tick:has(:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+.ticked {
+  background: var(--color-accent);
+  box-shadow: none;
+  color: var(--color-on-accent);
+}
+.dashed {
+  border: 2px dashed var(--color-text);
+  background: none;
+  box-shadow: none;
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  min-height: var(--tap);
+  gap: 1px;
+  overflow-wrap: anywhere;
+}
+.title {
+  font: 600 var(--text-body) / 1.3 var(--font-ui);
+  color: var(--color-text);
+}
+.read .title {
+  color: var(--color-title);
+}
+.trailing {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: var(--tap);
+  gap: 7px;
+  font: 600 var(--text-small) / 1.2 var(--font-ui);
+  color: var(--color-accent);
+}
+.sign {
+  flex: none;
+  color: var(--color-accent);
+}
+
+.partText {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  gap: 14px;
+}
+.partText > svg {
+  flex: none;
+  color: var(--color-accent);
+}
+.partTitle {
+  font: 700 var(--text-row) / 1.3 var(--font-ui);
+  color: var(--color-title);
+}
+
+.line {
+  --y: 12px;
+  position: relative;
+  width: 100%;
+  height: 24px;
+}
+.withClues {
+  --y: 38px;
+  height: 56px;
+}
+.line > * {
+  position: absolute;
+}
+.track,
+.done {
+  top: calc(var(--y) - 1.5px);
+  left: 0;
+  width: 100%;
+  height: 3px;
+  border-radius: 1.5px;
+  background: var(--color-track);
+}
+.done {
+  background: var(--color-accent);
+}
+.searching {
+  top: calc(var(--y) - 3.5px);
+  height: 7px;
+  border-radius: 3.5px;
+  background: var(--color-accent);
+}
+.dot {
+  top: calc(var(--y) - 7px);
+  width: 14px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--color-accent);
+  transform: translateX(-50%);
+}
+.clueTick {
+  top: calc(var(--y) - 13px);
+  width: 3.5px;
+  height: 26px;
+  border-radius: 1.75px;
+  background: var(--color-text);
+  transform: translateX(-50%);
+}
+.clueLabel {
+  top: 0;
+  width: 26px;
+  font: 600 var(--text-diagram) / 1.2 var(--font-ui);
+  color: var(--color-text);
+  text-align: center;
+  transform: translateX(-50%);
+}

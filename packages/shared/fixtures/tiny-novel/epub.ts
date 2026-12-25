@@ -181,6 +181,9 @@ ${pages.map(({ id }) => `<itemref idref="${id}"/>`).join('\n')}
       '<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><EncryptedData xmlns="http://www.w3.org/2001/04/xmlenc#"><EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"/><CipherData><CipherReference URI="OEBPS/chapter0.xhtml"/></CipherData></EncryptedData></encryption>',
     );
   }
-  // The specification wants `mimetype` first and uncompressed.
-  return zipSync({ mimetype: [strToU8('application/epub+zip'), { level: 0 }], ...files }, { level: 6 });
+  // The specification wants `mimetype` first and uncompressed. A fixed time gives the same bytes every time.
+  return zipSync(
+    { mimetype: [strToU8('application/epub+zip'), { level: 0 }], ...files },
+    { level: 6, mtime: new Date(2026, 0, 1) },
+  );
 };

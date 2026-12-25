@@ -4,6 +4,7 @@ import { HTTPException } from 'hono/http-exception';
 import { authenticate, authRoutes } from './auth/index';
 import { bookRoutes } from './books/index';
 import { eventRoutes } from './events/index';
+import { fileRoutes } from './files/routes';
 import { type App, type AppEnv, route } from './http/route';
 import { jobRoutes } from './jobs/index';
 import { kosyncKeyRoutes, kosyncRoutes } from './kosync/index';
@@ -43,6 +44,7 @@ export const createApp = (services: Services): App => {
   bookRoutes(app, services);
   questionRoutes(app, services);
   jobRoutes(app, services);
+  fileRoutes(app, services);
   pictureRoutes(app, services);
   kosyncKeyRoutes(app, services);
   settingsRoutes(app, services);

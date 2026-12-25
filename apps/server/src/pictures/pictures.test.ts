@@ -1,0 +1,673 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import {
+  type AiPictureCheck,
+  type AiVisualFacts,
+  ErrorBody,
+  type Id,
+  Image,
+  newId,
+  now,
+  PictureCandidate,
+  PictureRequest,
+  type PictureTarget,
+  type RecapBody,
+} from '@epigraph/shared';
+import {
+  allOrds,
+  buildTinyNovelEpub,
+  chapters,
+  encodePng,
+  fixtureCardId,
+  fixtureIds,
+  fixtureImage,
+} from '@epigraph/shared/fixtures/tiny-novel';
+import sharp from 'sharp';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { visibleRow } from '../db/visible';
+import { storeTinyNovel } from '../db/visible-fixture';
+import { temporaryFolder } from '../epub/test-epub';
+import { JobError, type JobHandler, type JobRun } from '../jobs/index';
+import { createTestServices } from '../testing/index';
+import {
+  describePicture,
+  pictureQuota,
+  runBookImagesJob,
+  runGenerateJob,
+  runRecapPicturesJob,
+  runSearchJob,
+} from './index';
+
+// The fake web runs on this machine. Every other private address stays refused.
+vi.mock('./address', async (original) => {
+  const real = await original<typeof import('./address')>();
+  return {
+    isPublicAddress: (address: string) => address === '127.0.0.1' || real.isPublicAddress(address),
+    isWebPort: () => true,
+  };
+});
+
+/** Pictures that look different from each other. */
+const art = (n: number, width = 400, height = 300) =>
+  encodePng(width, height, (x, y) =>
+    Math.floor((x * (n + 2)) / width + (y * ((n * 3) % 5)) / height) % 2 === 0
+      ? [200 - n * 15, 60 + n * 20, 40]
+      : [20, 30 + n * 5, 60 + n * 15],
+  );
+
+// The search waits two seconds between requests, and pictures take time to encode.
+vi.setConfig({ testTimeout: 30_000 });
+
+interface Web {
+  address: string;
+  /** Answers by path. */
+  pages: Map<string, (response: http.ServerResponse) => void>;
+  requests: string[];
+  search: { status: number; body: unknown };
+  image: { status: number; body: unknown };
+  forms: FormData[];
+}
+
+let web: Web;
+let server: http.Server;
+let temp: ReturnType<typeof temporaryFolder>;
+
+beforeEach(async () => {
+  temp = temporaryFolder();
+  const pages: Web['pages'] = new Map();
+  server = http.createServer((request, response) => {
+    const path = (request.url ?? '/').split('?')[0] as string;
+    web.requests.push(request.url ?? '/');
+    const page = pages.get(path);
+    if (path === '/search') {
+      response.writeHead(web.search.status).end(JSON.stringify(web.search.body));
+    } else if (page) page(response);
+    else response.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  web = {
+    address,
+    pages,
+    requests: [],
+    search: { status: 200, body: { results: [], unresponsive_engines: [] } },
+    image: { status: 200, body: {} },
+    forms: [],
+  };
+  // The address of the image service is fixed, so its requests are answered here.
+  const realFetch = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    if (!String(input).startsWith('https://api.cloudflare.com/')) return realFetch(input, init);
+    web.forms.push(init?.body as FormData);
+    const { status, body } = web.image;
+    const picture = Buffer.from(art(10 + web.forms.length)).toString('base64');
+    return Response.json(status === 200 ? { success: true, result: { image: picture } } : body, { status });
+  });
+});
+
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+  temp.remove();
+});
+
+const serve = (path: string, data: Uint8Array, type = 'image/png') =>
+  web.pages.set(path, (response) => response.writeHead(200, { 'content-type': type }).end(data));
+
+/** Offers `count` pictures in the search. */
+const offer = (count: number, more: object[] = []) => {
+  const results = Array.from({ length: count }, (_, n) => {
+    serve(`/art-${n}.png`, art(n));
+    return {
+      url: `${web.address}/page-${n}`,
+      img_src: `${web.address}/art-${n}.png`,
+      thumbnail_src: null,
+      title: `Study ${n} by Painter ${n} on DeviantArt`,
+    };
+  });
+  web.search.body = {
+    results: [...results, ...more],
+    unresponsive_engines: [['brave', 'too many requests']],
+  };
+};
+
+type Check = AiPictureCheck['pictures'][number];
+
+const setUp = (
+  options: {
+    read?: Iterable<number>;
+    check?: (key: string, prompt: string) => Partial<Check> | null;
+    facts?: AiVisualFacts;
+    fail?: 'picture_check' | 'visual_facts';
+    requestsPerDay?: number;
+  } = {},
+) => {
+  const test = createTestServices({
+    dataDir: temp.folder,
+    engine: {
+      fail: (request) => (request.task === options.fail ? 'usage_limit' : null),
+      answer: ({ task, prompt }) => {
+        if (task === 'visual_facts') return options.facts;
+        if (task !== 'picture_check') return undefined;
+        const keys = [...prompt.matchAll(/<picture key="([^"]+)"/g)].map((match) => match[1] as string);
+        const pictures = keys.flatMap((key): Check[] => {
+          const change = options.check?.(key, prompt);
+          if (change === null) return [];
+          return [
+            {
+              key,
+              verdict: 'safe',
+              description: 'A girl on a rock',
+              chapters: ['ch-1'],
+              closeToReference: false,
+              ...change,
+            },
+          ];
+        });
+        return { pictures };
+      },
+    },
+  });
+  const { services, db, ownerId, app } = test;
+  storeTinyNovel(db, ownerId, options.read ?? allOrds());
+  services.config.pictures = {
+    searxngUrl: web.address,
+    cloudflare: { accountId: 'account', token: 'test-token' },
+    requestsPerDay: options.requestsPerDay ?? 20,
+  };
+  const run = (handler: JobHandler, change: Partial<JobRun> = {}) =>
+    handler(
+      {
+        id: newId(),
+        ownerId,
+        kind: 'picture_search',
+        bookId: fixtureIds.book,
+        chapterId: null,
+        targetId: null,
+        attempt: 1,
+        signal: new AbortController().signal,
+        ...change,
+      },
+      services,
+    );
+  const post = (path: string, body: unknown = {}) =>
+    app.request(path, { method: 'POST', body: JSON.stringify(body) });
+  const get = async (id: Id) =>
+    PictureRequest.parse(await (await app.request(`/api/pictures/requests/${id}`)).json());
+  const start = async (kind: 'search' | 'generate', target: PictureTarget, more: object = {}) => {
+    const response = await post(`/api/pictures/${kind}`, {
+      target,
+      ...(kind === 'search' ? { fresh: false } : { anotherAngleOf: null }),
+      ...more,
+    });
+    expect(response.status).toBe(202);
+    return PictureRequest.parse(await response.json());
+  };
+  const search = async (target: PictureTarget, more: object = {}) => {
+    const { id } = await start('search', target, more);
+    await run(runSearchJob, { targetId: id });
+    return get(id);
+  };
+  const generate = async (target: PictureTarget, more: object = {}) => {
+    const { id } = await start('generate', target, more);
+    await run(runGenerateJob, { targetId: id });
+    return get(id);
+  };
+  const untick = (ord: number) =>
+    db.prepare('DELETE FROM reads WHERE chapter_id = ?').run(fixtureIds.chapter(ord));
+  const errorOf = async (response: Response) => ErrorBody.parse(await response.json()).error.code;
+  return { ...test, run, post, get, start, search, generate, untick, errorOf };
+};
+
+const tessa = fixtureCardId('Tessa Venn');
+const card: PictureTarget = { type: 'card', cardId: tessa };
+/** The stored picture in the answer to a choice or a link. */
+const imageIn = async (response: Response) =>
+  Image.parse(((await response.json()) as { image: unknown }).image);
+const codeOf = (work: Promise<unknown>) =>
+  work.then(
+    () => 'no error',
+    (error: unknown) => (error instanceof JobError ? error.code : String(error)),
+  );
+
+describe('describePicture', () => {
+  it('gives a small background and dark colours for every picture', async () => {
+    for (const data of [fixtureImage('cover'), fixtureImage('map'), fixtureImage('ornament'), art(3)]) {
+      const { palette, backdrop } = await describePicture(data);
+      expect(backdrop).toMatch(/^data:image\/webp;base64,/);
+      expect(backdrop.length).toBeLessThan(4096);
+      const light = (hex: string) =>
+        Math.max(...[1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)));
+      expect(light(palette.background)).toBeLessThan(40);
+      expect(light(palette.accent)).toBeGreaterThan(180);
+    }
+  });
+
+  it('refuses what is not a picture, a cut off picture and SVG', async () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>');
+    const cut = fixtureImage('map').subarray(0, 900);
+    for (const data of [svg, cut, Buffer.from('hello')]) {
+      await expect(describePicture(data)).rejects.toMatchObject({ code: 'image_unavailable' });
+    }
+  });
+});
+
+describe('search', () => {
+  it('stores candidates with artist and source and drops unrelated ones', async () => {
+    offer(3);
+    const { search, services } = setUp({
+      check: (key) => (key === 'picture-2' ? { verdict: 'unrelated' } : {}),
+    });
+    const request = await search(card);
+    expect(request.state).toBe('done');
+    expect(request.candidates).toHaveLength(2);
+    expect(request.candidates[0]).toMatchObject({
+      origin: 'fanart',
+      blurOnly: false,
+      artist: 'Painter 0',
+      sourceName: '127.0.0.1',
+      sourceUrl: `${web.address}/page-0`,
+      width: 400,
+      height: 300,
+    });
+    const asked = new URL(web.requests[0] as string, web.address).searchParams;
+    expect(asked.get('q')).toBe('Tessa Venn Harrow Quay fan art');
+    expect(services.engine.calls[0]?.images).toHaveLength(3);
+  });
+
+  it('hides everything that is not clearly safe until the reader asks', async () => {
+    offer(6);
+    const changes: Record<string, Partial<Check> | null> = {
+      'picture-1': { verdict: 'doubtful' },
+      'picture-2': { verdict: 'spoiler' },
+      // No answer, no known chapter, and a name the reader has not met.
+      'picture-3': null,
+      'picture-4': { chapters: ['ch-99'] },
+      'picture-5': { description: 'A girl next to Morgarath' },
+    };
+    const { search, app, post, errorOf } = setUp({
+      check: (key) => changes[key] ?? (key in changes ? null : {}),
+    });
+    const { candidates } = await search(card);
+    expect(candidates.map((item) => item.blurOnly)).toEqual([true, true, true, true, true, false]);
+    const hidden = candidates[0] as (typeof candidates)[number];
+    expect(hidden).toMatchObject({
+      files: { thumb: null, screen: null, original: null },
+      description: null,
+      sourceUrl: null,
+    });
+    expect((await app.request(`/img/${hidden.files.blur}`)).status).toBe(200);
+    const refused = await post(`/api/pictures/candidates/${hidden.id}/choose`, { as: 'hero' });
+    expect(await errorOf(refused)).toBe('content_hidden');
+
+    const revealed = await post(`/api/pictures/candidates/${hidden.id}/reveal`);
+    const shown = PictureCandidate.parse(await revealed.json());
+    expect(shown).toMatchObject({ blurOnly: false, sourceUrl: `${web.address}/page-0` });
+    expect((await app.request(`/img/${shown.files.thumb}`)).status).toBe(200);
+  });
+
+  it('sends the AI nothing from chapters that are not ticked', async () => {
+    offer(1);
+    for (const last of [1, 4, 8]) {
+      const { search, services, db } = setUp({ read: allOrds(last) });
+      db.prepare("UPDATE card_facts SET text = text || ' FACT-' || chapter_id").run();
+      await search(card);
+      const { prompt = '', system = '' } = services.engine.calls[0] ?? {};
+      expect(prompt).toContain(`FACT-${fixtureIds.chapter(1)}`);
+      for (const { ord, marker } of chapters.filter((chapter) => chapter.ord > last)) {
+        expect(prompt + system).not.toContain(`FACT-${fixtureIds.chapter(ord)}`);
+        expect(prompt + system).not.toContain(marker);
+      }
+    }
+  });
+
+  it('answers with the stored result and searches again only when asked', async () => {
+    offer(1);
+    const { search, start, services } = setUp();
+    const first = await search(card);
+    expect((await start('search', card)).id).toBe(first.id);
+    expect(services.jobs.added).toHaveLength(1);
+    await search(card, { fresh: true });
+    expect(web.requests.filter((url) => url.startsWith('/search'))).toHaveLength(2);
+  });
+
+  it('goes on when single pictures are broken, private, too large or copies', async () => {
+    serve('/page.png', Buffer.from('<html>'), 'image/png');
+    serve('/small.png', art(5));
+    web.pages.set('/large.png', (response) =>
+      response.writeHead(200, { 'content-length': String(64 * 1024 * 1024) }).end(),
+    );
+    web.pages.set('/inside.png', (response) =>
+      response.writeHead(302, { location: 'http://10.0.0.1/secret.png' }).end(),
+    );
+    serve('/copy.png', await sharp(art(0)).resize(300).png().toBuffer());
+    const hit = (img_src: string, thumbnail_src: string | null = null) => ({
+      url: `${web.address}/somewhere`,
+      img_src: img_src.startsWith('/') ? web.address + img_src : img_src,
+      thumbnail_src,
+      title: null,
+    });
+    offer(1, [
+      hit('/page.png'),
+      hit('/missing.png', `${web.address}/small.png`),
+      hit('/large.png'),
+      hit('/inside.png'),
+      hit('/copy.png'),
+      hit('http://192.168.1.1/a.png'),
+      hit('data:image/png;base64,AAAA'),
+      { nonsense: true },
+    ]);
+    const { candidates } = await setUp().search(card);
+    expect(candidates).toHaveLength(2);
+  });
+
+  it('asks for another try when every engine is blocked', async () => {
+    web.search.body = { results: [], unresponsive_engines: [['brave', 'too many requests']] };
+    const { start, run, db } = setUp();
+    const { id } = await start('search', card);
+    const failure = await run(runSearchJob, { targetId: id }).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ code: 'search_blocked', retry: true });
+    web.search = { status: 429, body: {} };
+    expect(await codeOf(run(runSearchJob, { targetId: id }))).toBe('search_blocked');
+    expect(db.prepare('SELECT count(*) FROM picture_searches').pluck().get()).toBe(0);
+  });
+
+  it('pauses with the Claude limit instead of showing unchecked pictures', async () => {
+    offer(1);
+    const { start, run, get } = setUp({ fail: 'picture_check' });
+    const { id } = await start('search', card);
+    expect(await codeOf(run(runSearchJob, { targetId: id }))).toBe('ai_usage_limit');
+    expect((await get(id)).candidates).toEqual([]);
+  });
+
+  it('refuses hidden targets and a book without a tick', async () => {
+    const { post, errorOf } = setUp({ read: [] });
+    const ask = (target: PictureTarget) => post('/api/pictures/search', { target, fresh: false });
+    expect(await errorOf(await ask(card))).toBe('not_found');
+    expect(await errorOf(await ask({ type: 'book', bookId: fixtureIds.book }))).toBe('nothing_read');
+  });
+});
+
+describe('choosing', () => {
+  it('makes a candidate the main picture of its card and hides it with its chapters', async () => {
+    offer(1);
+    const { search, post, get, db, ownerId, untick } = setUp({
+      check: () => ({ chapters: ['ch-1', 'ch-4'] }),
+    });
+    const request = await search(card);
+    const candidate = request.candidates[0];
+    const choose = async () =>
+      imageIn(await post(`/api/pictures/candidates/${candidate?.id}/choose`, { as: 'hero' }));
+    const image = await choose();
+    expect(image).toMatchObject({ origin: 'fanart', artist: 'Painter 0', files: candidate?.files });
+    expect(new Set(image.deps)).toEqual(new Set([fixtureIds.chapter(1), fixtureIds.chapter(4)]));
+    expect((await choose()).id).toBe(image.id);
+    expect(visibleRow(db, ownerId, 'card', tessa)?.data.heroImageId).toBe(image.id);
+
+    untick(4);
+    expect(visibleRow(db, ownerId, 'image', image.id)).toBeNull();
+    expect((await get(request.id)).candidates).toEqual([]);
+  });
+
+  it('gives the book a new hero with its colours, and a recap block another picture', async () => {
+    offer(1);
+    const { search, post, db, ownerId } = setUp();
+    const { candidates } = await search({ type: 'book', bookId: fixtureIds.book });
+    const response = await post(`/api/pictures/candidates/${candidates[0]?.id}/choose`, { as: 'hero' });
+    const image = await imageIn(response);
+    const book = visibleRow(db, ownerId, 'book', fixtureIds.book)?.data;
+    expect(book?.hero?.imageId).toBe(image.id);
+    expect(book?.palette).toEqual(image.palette);
+    expect(book?.backdrop).toMatch(/^data:image\/webp/);
+  });
+});
+
+describe('paste a link', () => {
+  const paste = (test: ReturnType<typeof setUp>, url: string) =>
+    test.post('/api/pictures/link', { target: card, url, artist: 'Someone' });
+
+  it('stores the picture with its source and uses it', async () => {
+    serve('/mine.jpg', await sharp(art(2)).jpeg().toBuffer(), 'text/plain');
+    const test = setUp();
+    const image = await imageIn(await paste(test, `${web.address}/mine.jpg`));
+    expect(image).toMatchObject({
+      origin: 'link',
+      artist: 'Someone',
+      sourceUrl: `${web.address}/mine.jpg`,
+      deps: [],
+    });
+    expect(visibleRow(test.db, test.ownerId, 'card', tessa)?.data.heroImageId).toBe(image.id);
+  });
+
+  it('refuses pages, private addresses and redirects to them', async () => {
+    serve('/page', Buffer.from('<html></html>'), 'image/png');
+    for (const [path, location] of [
+      ['/to-router', 'http://192.168.1.1/a.png'],
+      ['/to-file', 'file:///etc/passwd'],
+      ['/loop', '/loop'],
+    ] as const) {
+      web.pages.set(path, (response) => response.writeHead(302, { location }).end());
+    }
+    const test = setUp();
+    const addresses = [
+      ...['/page', '/to-router', '/to-file', '/loop', '/missing'].map((path) => web.address + path),
+      'http://169.254.169.254/latest',
+      'http://[::1]/a.png',
+      'http://0x0a000001/a.png',
+      'http://name:secret@example.com/a.png',
+    ];
+    for (const url of addresses) {
+      expect([url, await test.errorOf(await paste(test, url))]).toEqual([url, 'image_unavailable']);
+    }
+    expect(test.db.prepare("SELECT count(*) FROM images WHERE origin = 'link'").pluck().get()).toBe(0);
+  });
+});
+
+describe('generation', () => {
+  const facts: AiVisualFacts = {
+    facts: [
+      { fact: 'The subject has salt-white hair', chapter: 'ch-1', quote: 'salt-white hair cut short' },
+      { fact: 'The subject wears a crown', chapter: 'ch-1', quote: 'a crown of stars' },
+      { fact: 'The subject stands with Morgarath', chapter: 'ch-1', quote: 'small for it' },
+    ],
+    unknown: [],
+  };
+
+  it('uses proven facts and two safe references, and offers four pictures', async () => {
+    offer(3);
+    const { generate, services, db, ownerId } = setUp({
+      facts,
+      // The first picture of the search may be a spoiler, so it must not be a reference.
+      check: (key, prompt) =>
+        !prompt.includes('<reference') && key === 'picture-1' ? { verdict: 'doubtful' } : {},
+    });
+    const request = await generate(card);
+    expect(request.state).toBe('done');
+    expect(request.candidates).toHaveLength(4);
+    expect(request.candidates.every((item) => item.origin === 'ai' && !item.blurOnly)).toBe(true);
+    expect(request.references.map((image) => image.artist).sort()).toEqual(['Painter 1', 'Painter 2']);
+    expect(web.forms).toHaveLength(4);
+    const form = web.forms[0] as FormData;
+    const prompt = String(form.get('prompt'));
+    expect(prompt).toContain('salt-white hair');
+    expect(prompt).not.toMatch(/crown|Morgarath|Tessa/);
+    expect(form.get('input_image_1')).toBeInstanceOf(Blob);
+    expect(form.get('input_image_2')).toBeNull();
+    expect(new Set(web.forms.map((item) => item.get('seed'))).size).toBe(4);
+    expect(pictureQuota(services, ownerId)).toMatchObject({ used: 1, limit: 20 });
+    const roles = visibleRow(db, ownerId, 'card', tessa)?.data.images.filter(
+      ({ role }) => role === 'reference',
+    );
+    expect(roles).toHaveLength(2);
+  });
+
+  it('keeps the references for another angle', async () => {
+    offer(2);
+    const { generate } = setUp({ facts });
+    const first = await generate(card);
+    const searches = web.requests.length;
+    const second = await generate(card, { anotherAngleOf: first.id });
+    expect(second.id).not.toBe(first.id);
+    expect(second.references).toEqual(first.references);
+    expect(web.requests).toHaveLength(searches);
+    expect(String(web.forms[4]?.get('prompt'))).toContain('from a different side');
+  });
+
+  it('says in the stored picture what it was based on', async () => {
+    const { generate, post, services } = setUp({ facts });
+    services.config.pictures.searxngUrl = null;
+    const { candidates, references } = await generate(card);
+    expect(references).toEqual([]);
+    const response = await post(`/api/pictures/candidates/${candidates[0]?.id}/choose`, { as: 'gallery' });
+    const image = await imageIn(response);
+    expect(image.generated).toEqual({ referenceImageIds: [], closeToReference: false, textOnly: true });
+  });
+
+  it('works from the text alone when the search is blocked', async () => {
+    web.search.status = 503;
+    const { candidates, references } = await setUp({ facts }).generate(card);
+    expect([candidates.length, references.length]).toEqual([4, 0]);
+  });
+
+  it('hides the pictures when they could not be checked', async () => {
+    const { generate, services } = setUp({ facts, fail: 'picture_check' });
+    services.config.pictures.searxngUrl = null;
+    const { candidates } = await generate(card);
+    expect(candidates.map((item) => item.blurOnly)).toEqual([true, true, true, true]);
+  });
+
+  it('counts only requests that reached the image service, and stops at the limit', async () => {
+    const test = setUp({ facts, fail: 'visual_facts', requestsPerDay: 1 });
+    const used = () => pictureQuota(test.services, test.ownerId).used;
+    const { id } = await test.start('generate', card);
+    expect(used()).toBe(1);
+    const book: PictureTarget = { type: 'book', bookId: fixtureIds.book };
+    const refused = await test.post('/api/pictures/generate', { target: book, anotherAngleOf: null });
+    expect(refused.status).toBe(429);
+    expect(ErrorBody.parse(await refused.json()).error.resetsAt).toMatch(/T00:00:00.000Z$/);
+
+    expect(await codeOf(test.run(runGenerateJob, { targetId: id }))).toBe('ai_usage_limit');
+    test.db.prepare("UPDATE picture_requests SET state = 'failed' WHERE id = ?").run(id);
+    expect(used()).toBe(0);
+    expect(web.forms).toHaveLength(0);
+  });
+
+  it('shows the quota as used up when Cloudflare says so', async () => {
+    web.image = { status: 429, body: { success: false, errors: [{ code: 4006, message: 'used up' }] } };
+    const { start, run, services, ownerId, db } = setUp({ facts });
+    services.config.pictures.searxngUrl = null;
+    const { id } = await start('generate', card);
+    expect(await codeOf(run(runGenerateJob, { targetId: id }))).toBe('picture_quota');
+    db.prepare("UPDATE picture_requests SET state = 'failed' WHERE id = ?").run(id);
+    expect(pictureQuota(services, ownerId)).toMatchObject({ used: 20, limit: 20 });
+  });
+
+  it('asks for another try when the image service fails', async () => {
+    web.image = { status: 500, body: { success: false, errors: [] } };
+    const { start, run, services } = setUp({ facts });
+    services.config.pictures.searxngUrl = null;
+    const { id } = await start('generate', card);
+    const failure = await run(runGenerateJob, { targetId: id }).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ code: 'generation_unavailable', retry: true });
+  });
+});
+
+describe('pictures of a recap', () => {
+  const withWish = (test: ReturnType<typeof setUp>, cardId: Id | null) => {
+    const { db } = test;
+    const recap = db
+      .prepare('SELECT id, body FROM recaps WHERE chapter_id = ?')
+      .get(fixtureIds.chapter(1)) as { id: Id; body: string };
+    const body = JSON.parse(recap.body) as RecapBody;
+    const blocks = body.blocks.filter((block) => block.type !== 'picture');
+    const wish = {
+      blockId: newId(),
+      afterBlockId: blocks[0]?.id,
+      cardId,
+      subject: 'character',
+      caption: 'A girl reads a ledger',
+      search: 'girl ledger',
+    };
+    db.prepare("UPDATE recaps SET body = ?, wishes = ?, pictures_state = 'searching' WHERE id = ?").run(
+      JSON.stringify({ ...body, blocks }),
+      JSON.stringify([wish]),
+      recap.id,
+    );
+    const work = (change: Partial<JobRun> = {}) =>
+      test.run(runRecapPicturesJob, { kind: 'recap_pictures', targetId: recap.id, ...change });
+    const read = () => visibleRow(db, test.ownerId, 'recap', recap.id)?.data;
+    return { wish, work, read };
+  };
+
+  it('puts safe fan art below the point it explains', async () => {
+    offer(2);
+    const test = setUp({ check: (key) => (key === 'picture-1' ? { verdict: 'spoiler' } : {}) });
+    const { wish, work, read } = withWish(test, null);
+    await work();
+    const recap = read();
+    expect(recap?.picturesState).toBe('done');
+    expect(recap?.body?.blocks[1]).toMatchObject({
+      type: 'picture',
+      id: wish.blockId,
+      caption: wish.caption,
+    });
+    const calls = web.requests.length;
+    await work();
+    expect(web.requests).toHaveLength(calls);
+  });
+
+  it('counts pictures that may be spoilers and shows none of them', async () => {
+    offer(2);
+    const test = setUp({ check: () => ({ verdict: 'doubtful' }) });
+    const { work, read } = withWish(test, null);
+    await work();
+    expect(read()?.body?.doubtfulPictures).toBe(2);
+    expect(read()?.body?.blocks.some((block) => block.type === 'picture')).toBe(false);
+  });
+
+  it('uses a stored picture of the card without a search', async () => {
+    offer(1);
+    const test = setUp();
+    const { candidates } = await test.search(card);
+    await test.post(`/api/pictures/candidates/${candidates[0]?.id}/choose`, { as: 'hero' });
+    const { work, read } = withWish(test, tessa);
+    const calls = web.requests.length;
+    await work();
+    expect(read()?.body?.blocks[1]?.type).toBe('picture');
+    expect(web.requests).toHaveLength(calls);
+  });
+
+  it('finishes without a picture when the search stays blocked', async () => {
+    web.search.status = 503;
+    const { work, read } = withWish(setUp(), null);
+    expect(await codeOf(work())).toBe('search_blocked');
+    expect(read()?.picturesState).toBe('searching');
+    await work({ attempt: 3 });
+    expect(read()?.picturesState).toBe('done');
+  });
+});
+
+describe('pictures of the book', () => {
+  it('stores each one once, hidden until its chapter is ticked', async () => {
+    const { services, db, ownerId, run, untick } = setUp();
+    const file = await services.files.put(db, ownerId, buildTinyNovelEpub(), 'application/epub+zip');
+    db.prepare('UPDATE books SET file_sha256 = ?').run(file.sha256);
+    const stored = () =>
+      db
+        .prepare("SELECT id FROM images WHERE origin = 'book' AND chapter_id = ? AND created_at >= ?")
+        .pluck()
+        .all(fixtureIds.chapter(3), started) as Id[];
+    const started = now();
+    await run(runBookImagesJob, { kind: 'book_images' });
+    await run(runBookImagesJob, { kind: 'book_images' });
+    const [id, ...others] = stored();
+    expect(others).toEqual([]);
+    expect(visibleRow(db, ownerId, 'image', id as Id)?.data).toMatchObject({
+      description: 'Sketch of a tall bird',
+      chapterId: fixtureIds.chapter(3),
+    });
+    untick(3);
+    expect(visibleRow(db, ownerId, 'image', id as Id)).toBeNull();
+  });
+});

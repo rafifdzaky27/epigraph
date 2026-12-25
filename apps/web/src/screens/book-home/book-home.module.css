@@ -1,0 +1,172 @@
+.block {
+  display: flex;
+  flex-direction: column;
+}
+.top {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The position always stands 421 px below the top, so a long title grows upwards into the picture. */
+.withHero .top {
+  min-height: calc(353px - var(--safe-top));
+}
+.window {
+  flex: 1;
+  min-height: 44px;
+  margin: 0 calc(-1 * var(--page-pad)) 12px;
+}
+.window:focus-visible {
+  outline-offset: -4px;
+}
+.cover {
+  align-self: center;
+}
+.noPicture {
+  padding: 44px 0 22px;
+}
+
+.long {
+  font-size: 32px;
+  letter-spacing: -0.96px;
+}
+.longest {
+  font-size: 27px;
+  letter-spacing: -0.81px;
+}
+.author {
+  padding-top: 5px;
+  font: 700 var(--text-body) / 1.2 var(--font-ui);
+  color: var(--color-title);
+}
+.series {
+  font: 400 var(--text-source) / 1.35 var(--font-ui);
+  color: var(--color-text);
+}
+.position {
+  padding-top: 18px;
+  font: 600 var(--text-row) / 1.3 var(--font-ui);
+  color: var(--color-title);
+}
+.actions {
+  display: flex;
+  flex-direction: column;
+  padding-top: 10px;
+  gap: 10px;
+}
+.suggestion {
+  padding-bottom: 6px;
+}
+
+.banner:not(:empty) {
+  padding-top: 22px;
+}
+.arriving {
+  padding-top: 36px;
+}
+
+/* Lifts the name onto the picture, 12 px above its lower edge. */
+.featured {
+  position: relative;
+}
+.featuredName {
+  position: relative;
+  display: flex;
+  margin: -58px 0 12px;
+}
+.featured + ul:not(:empty) {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-line);
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.coverTile {
+  width: 110px;
+}
+.whole button,
+.coverTile button {
+  height: auto;
+}
+.whole button img,
+.coverTile button img {
+  position: static;
+  height: auto;
+}
+
+@media (min-width: 768px) and (min-height: 500px) {
+  .withHero .top {
+    min-height: calc(317px - var(--safe-top));
+  }
+}
+
+/* The book stays at the left. Only the right column moves, and the wheel works everywhere. */
+@media (min-width: 1024px) and (min-height: 500px) {
+  .home {
+    --book: clamp(360px, 35.2vw, 420px);
+    --right: 55.3vw;
+    display: grid;
+    grid-template-columns:
+      calc(max(var(--content-x) + var(--book) + 60px, var(--right)) - var(--content-x))
+      minmax(0, 560px);
+    align-items: start;
+  }
+  .block,
+  .withHero {
+    position: sticky;
+    top: calc(86px + var(--safe-top));
+    width: var(--book);
+    height: calc(100dvh - 126px - var(--safe-top) - var(--safe-bottom));
+    justify-content: flex-end;
+  }
+  .top,
+  .withHero .top {
+    flex: 0 1 auto;
+    justify-content: flex-end;
+    min-height: 0;
+  }
+  .withHero .top {
+    flex: 1;
+  }
+  .window {
+    margin: 0 0 12px;
+  }
+  .top > :not(.cover, .window) {
+    flex: none;
+  }
+  .cover {
+    flex: 0 1 480px;
+    align-self: flex-start;
+    min-height: 0;
+    margin-bottom: 24px;
+  }
+  .cover img {
+    height: 100%;
+    margin: 0;
+  }
+  .banner:empty + section {
+    /* biome-ignore lint/complexity/noImportantStyles: the component sets this space inline. */
+    padding-top: 0 !important;
+  }
+  .banner:not(:empty) {
+    padding-top: 0;
+  }
+  .arriving {
+    padding-top: 0;
+  }
+}
+@media (min-width: 1360px) and (min-height: 500px) {
+  .home {
+    --book: 480px;
+    --right: 57vw;
+  }
+}

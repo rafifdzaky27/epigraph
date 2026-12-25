@@ -1,13 +1,15 @@
 import { imageUrl } from '@epigraph/shared';
+import { deviceHooks } from './device/hooks';
 import { fixtureHooks, fixtureImageSource } from './fixture/index';
 import type { DataHooks, ImageSource } from './types';
 
 /**
- * The only door between screens and data. Until the Dexie version exists, every hook answers from the
- * fixture novel. That version replaces `hooks` and `imageSource` here, and no screen has to change.
+ * The only door between screens and data. `VITE_DATA=fixture` answers every hook from the invented novel, for
+ * work on screens without a server and for tests. Without it the data comes from this device, which stays in
+ * step with the server.
  */
-const hooks: DataHooks = fixtureHooks;
-const isFixture = hooks === fixtureHooks;
+const isFixture = import.meta.env.VITE_DATA === 'fixture';
+const hooks: DataHooks = isFixture ? fixtureHooks : deviceHooks;
 
 export const imageSource: ImageSource = isFixture ? fixtureImageSource : imageUrl;
 

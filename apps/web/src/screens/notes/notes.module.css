@@ -1,0 +1,41 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-top: 14px;
+}
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding-top: 22px;
+}
+.linked {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.linkedTitle {
+  font: 700 19px / 1.3 var(--font-ui);
+  color: var(--color-title);
+}
+.help {
+  color: var(--color-text-soft);
+}
+.columnHead {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 0 14px 14px;
+}
+.firstLine {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+
+/* The editor stands alone on phones: the navigation would cover its buttons while the keyboard is up. */
+:global(body:has([data-note-editor]) [data-bottom-nav]) {
+  display: none;
+}

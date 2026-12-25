@@ -67,6 +67,8 @@ export const AiStatus = z.object({
     }),
   ),
   checkedAt: Timestamp.nullable(),
+  /** When the login ends at the latest. It can end up to three days earlier. Missing until it is known. */
+  loginExpiresAt: Timestamp.nullable().optional(),
 });
 export type AiStatus = z.infer<typeof AiStatus>;
 

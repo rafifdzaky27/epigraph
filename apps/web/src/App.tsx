@@ -1,6 +1,7 @@
 import { type ComponentType, lazy, Suspense } from 'react';
 import { createBrowserRouter, Navigate, type RouteObject, RouterProvider } from 'react-router';
 import { patterns, type ScreenName } from './routes';
+import { AppShell } from './shell/AppShell';
 
 const screens: Record<ScreenName, () => Promise<{ default: ComponentType }>> = {
   library: () => import('./screens/library'),
@@ -19,18 +20,36 @@ const screens: Record<ScreenName, () => Promise<{ default: ComponentType }>> = {
   settings: () => import('./screens/settings'),
 };
 
+/** Shows every shared component. It is not part of the built app. */
+const Gallery = import.meta.env.DEV ? lazy(() => import('./shell/dev/Gallery')) : null;
+
 export const routes: RouteObject[] = [
-  ...(Object.keys(patterns) as ScreenName[]).map((name) => {
-    const Screen = lazy(screens[name]);
-    return {
-      path: patterns[name],
-      element: (
-        <Suspense fallback={null}>
-          <Screen />
-        </Suspense>
-      ),
-    };
-  }),
+  {
+    element: <AppShell />,
+    children: (Object.keys(patterns) as ScreenName[]).map((name) => {
+      const Screen = lazy(screens[name]);
+      return {
+        path: patterns[name],
+        element: (
+          <Suspense fallback={null}>
+            <Screen />
+          </Suspense>
+        ),
+      };
+    }),
+  },
+  ...(Gallery
+    ? [
+        {
+          path: '/dev/ui',
+          element: (
+            <Suspense fallback={null}>
+              <Gallery />
+            </Suspense>
+          ),
+        },
+      ]
+    : []),
   { path: '*', element: <Navigate to={patterns.library} replace /> },
 ];
 

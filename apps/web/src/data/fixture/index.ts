@@ -114,9 +114,13 @@ const connection = {
   state: 'online',
   syncing: false,
   lastSyncAt: null,
+  storage: 'device',
   retry: () => undefined,
   signIn: () => undefined,
 } as const;
+
+const cancel = async (id: Id) => fixtureStore.cancelQuestion(id);
+const retry = async (id: Id) => fixtureStore.retryQuestion(id);
 
 export const fixtureHooks: DataHooks = {
   useSession: () => ({
@@ -144,7 +148,7 @@ export const fixtureHooks: DataHooks = {
   useAsk: (bookId) => {
     const view = useRows((rows) => selectAsk(rows, bookId), [bookId]);
     const ask = useCallback(async (text: string) => fixtureStore.ask(bookId, text), [bookId]);
-    return useMemo(() => ({ ...view, ask }), [view, ask]);
+    return useMemo(() => ({ ...view, ask, cancel, retry }), [view, ask]);
   },
   useSuggestion: (bookId) => useRows((rows) => selectSuggestion(rows, bookId), [bookId]),
   useImage: (imageId) => useRows((rows) => (imageId ? (rows.image.get(imageId) ?? null) : null), [imageId]),

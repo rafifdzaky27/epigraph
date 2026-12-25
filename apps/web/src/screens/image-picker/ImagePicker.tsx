@@ -1,5 +1,420 @@
-export const ImagePicker = () => (
-  <main>
-    <h1>Image picker</h1>
-  </main>
-);
+import { ERRORS, type Id, type Image, type PictureCandidate, type PictureTarget } from '@epigraph/shared';
+import { ArrowsClockwiseIcon } from '@phosphor-icons/react/dist/csr/ArrowsClockwise';
+import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
+import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
+import { HourglassMediumIcon } from '@phosphor-icons/react/dist/csr/HourglassMedium';
+import { LinkIcon } from '@phosphor-icons/react/dist/csr/Link';
+import { PaintBrushIcon } from '@phosphor-icons/react/dist/csr/PaintBrush';
+import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
+import {
+  useBook,
+  useBookImages,
+  useCard,
+  useCards,
+  useConnection,
+  useOps,
+  usePicturePicker,
+  useSession,
+  useStatus,
+} from '../../data';
+import { paths } from '../../routes';
+import {
+  Button,
+  ConfirmSheet,
+  cx,
+  EmptyState,
+  formatMoment,
+  ListItem,
+  Page,
+  QuietLine,
+  ScreenTitle,
+  StatusMessage,
+} from '../../ui';
+import { FanArt } from './FanArt';
+import { Options, References } from './Generated';
+import styles from './image-picker.module.css';
+import { PasteLinkDialog } from './PasteLinkDialog';
+import { problemText } from './problem';
+import { StoredPictures } from './StoredPictures';
+
+export const ImagePicker = () => {
+  const bookId = useParams().bookId ?? '';
+  const [query] = useSearchParams();
+  const cardId = query.get('cardId');
+  const recapId = query.get('recapId');
+  const blockId = query.get('blockId');
+  const target: PictureTarget = cardId
+    ? { type: 'card', cardId }
+    : recapId && blockId
+      ? { type: 'recap_block', recapId, blockId }
+      : { type: 'book', bookId };
+  // A new target starts with a new state.
+  return <Picker key={JSON.stringify(target)} bookId={bookId} target={target} />;
+};
+
+const Picker = ({ bookId, target }: { bookId: Id; target: PictureTarget }) => {
+  const navigate = useNavigate();
+  const book = useBook(bookId);
+  const cardView = useCard(target.type === 'card' ? target.cardId : '');
+  const cards = useCards(bookId);
+  const images = useBookImages(bookId) ?? [];
+  const status = useStatus();
+  const session = useSession();
+  const offline = useConnection().state !== 'online';
+  const { dispatch } = useOps();
+  const picker = usePicturePicker(target);
+  const { search, generation } = picker;
+
+  const [view, setView] = useState<'pictures' | 'generate' | null>(null);
+  const [chosenId, setChosenId] = useState<Id | null>(null);
+  const [asking, setAsking] = useState<PictureCandidate | null>(null);
+  const [pasting, setPasting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [searchProblem, setSearchProblem] = useState<string | null>(null);
+
+  const card = target.type === 'card' ? cardView?.card : undefined;
+  const isMissing = target.type === 'card' ? cardView === null : book === null;
+  const name =
+    target.type === 'card'
+      ? (card?.name ?? '')
+      : target.type === 'book'
+        ? (book?.title ?? '')
+        : 'Picture in a recap';
+  const backTo = target.type === 'card' ? paths.cardDetail(bookId, target.cardId) : paths.bookHome(bookId);
+  const leave = () => {
+    // A recap block does not say which chapter it is in, so the way back is the way in.
+    if (target.type === 'recap_block' && window.history.length > 1) void navigate(-1);
+    else void navigate(backTo, { replace: true });
+  };
+
+  const startSearch = async (fresh: boolean) => {
+    setSearchProblem(null);
+    try {
+      await picker.startSearch({ fresh });
+    } catch (error) {
+      setSearchProblem(problemText(error));
+    }
+  };
+  const searched = useRef(false);
+  useEffect(() => {
+    if (search !== null || offline || isMissing || searched.current) return;
+    searched.current = true;
+    void startSearch(false);
+  });
+
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await action();
+    } catch (error) {
+      setProblem(problemText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const running = generation?.state === 'queued' || generation?.state === 'running';
+  const options = generation?.state === 'done' ? generation.candidates : [];
+  const unchosen = options.length > 0 && options.every((option) => option.imageId === null);
+  const shown = view ?? (running || unchosen ? 'generate' : 'pictures');
+  const quota = status?.pictures;
+  const usedUp = quota !== undefined && quota.used >= quota.limit;
+  const canGenerate = session?.features.generatePictures !== false;
+  const chosen = options.find((option) => option.id === chosenId);
+
+  const generate = (anotherAngle: boolean) => {
+    setView('generate');
+    setChosenId(null);
+    if (!usedUp) void run(() => picker.generate({ anotherAngle }));
+  };
+  const openGenerate = () => {
+    // Four pictures that still wait for a choice are shown before new ones are made.
+    if (running || unchosen) setView('generate');
+    else generate(false);
+  };
+  const use = (candidate: PictureCandidate) =>
+    run(async () => {
+      await picker.choose(candidate.id, 'hero');
+      leave();
+    });
+  const chooseStored = (image: Image) => {
+    if (target.type === 'card') {
+      dispatch({ type: 'card.set_hero', payload: { cardId: target.cardId, imageId: image.id } });
+    } else if (target.type === 'book') {
+      const imageId = image.id === book?.cover?.imageId ? null : image.id;
+      dispatch({ type: 'book.set_hero', payload: { bookId, imageId } });
+    } else {
+      const { recapId, blockId } = target;
+      dispatch({ type: 'recap.set_picture', payload: { recapId, blockId, imageId: image.id } });
+    }
+    leave();
+  };
+
+  const coverId = book?.cover?.imageId ?? null;
+  const usable = images.filter((image) => !image.blurOnly);
+  const fromBook = usable.filter(
+    (image) => image.origin === 'book' && (target.type === 'book' || image.id !== coverId),
+  );
+  const linked = new Set(card?.images.map((image) => image.imageId));
+  const saved = usable.filter(
+    (image) =>
+      image.origin !== 'book' && (target.type === 'card' ? linked.has(image.id) : target.type === 'book'),
+  );
+  const inUseId =
+    target.type === 'card'
+      ? (card?.heroImageId ?? null)
+      : target.type === 'book'
+        ? (book?.hero?.imageId ?? coverId)
+        : null;
+
+  const pasteButton = (
+    <Button variant="outline" icon={LinkIcon} fullWidth disabled={offline} onClick={() => setPasting(true)}>
+      Paste image link
+    </Button>
+  );
+  const limitMessage = quota && (
+    <StatusMessage icon={ClockIcon}>
+      You have used today's images. More images at {formatMoment(quota.resetsAt)}.
+    </StatusMessage>
+  );
+  const backToPictures = (
+    <Button variant="outline" fullWidth onClick={() => setView('pictures')}>
+      Back to pictures
+    </Button>
+  );
+
+  const pictures = () => {
+    const candidates = search?.state === 'done' ? search.candidates : [];
+    const allHidden = candidates.length > 0 && candidates.every((candidate) => candidate.blurOnly);
+    const nothing = search?.state === 'done' && candidates.length === 0;
+    const own = allHidden || nothing;
+    const generateButton = canGenerate ? (
+      <Button
+        variant={own ? 'main' : 'outline'}
+        icon={PaintBrushIcon}
+        fullWidth
+        disabled={offline || busy}
+        onClick={openGenerate}
+      >
+        Generate image
+      </Button>
+    ) : (
+      <p className="t-small">This account cannot generate images.</p>
+    );
+    const makeOwn = (
+      <div className={styles.actions}>
+        {allHidden && (
+          <>
+            <h2 className="t-name">Make your own instead</h2>
+            {canGenerate && (
+              <p className="t-body">Epigraph can make a picture from what you have read so far.</p>
+            )}
+          </>
+        )}
+        {own ? generateButton : pasteButton}
+        {own ? pasteButton : generateButton}
+      </div>
+    );
+    const fanArt = (
+      <FanArt
+        search={search}
+        problem={searchProblem}
+        offline={offline}
+        name={name}
+        onChoose={(candidate) => !busy && void use(candidate)}
+        onReview={setAsking}
+        onSearchAgain={() => void startSearch(true)}
+      />
+    );
+    const stored = (
+      <>
+        <StoredPictures
+          title="From the book"
+          images={fromBook}
+          coverId={coverId}
+          inUseId={inUseId}
+          onChoose={chooseStored}
+        />
+        <StoredPictures
+          title="Saved pictures"
+          images={saved}
+          coverId={coverId}
+          inUseId={inUseId}
+          onChoose={chooseStored}
+        />
+      </>
+    );
+    // With nothing safe to show, making a picture comes before everything that is already stored.
+    return own ? (
+      <>
+        {fanArt}
+        {makeOwn}
+        {stored}
+      </>
+    ) : (
+      <>
+        {stored}
+        {fanArt}
+        {makeOwn}
+      </>
+    );
+  };
+
+  const optionActions = (
+    <div className={cx(styles.actions, styles.decide)}>
+      <Button
+        variant="main"
+        icon={CheckIcon}
+        disabled={!chosen || busy || offline}
+        onClick={() => chosen && void use(chosen)}
+      >
+        Use this picture
+      </Button>
+      <Button
+        variant="outline"
+        icon={ArrowsClockwiseIcon}
+        fullWidth
+        disabled={busy || offline || usedUp || !canGenerate}
+        onClick={() => generate(true)}
+      >
+        Try another angle
+      </Button>
+    </div>
+  );
+
+  const generated = () => {
+    if (generation && options.length > 0) {
+      return (
+        <>
+          <References request={generation} />
+          {usedUp && limitMessage}
+          <Options
+            candidates={options}
+            chosenId={chosenId}
+            onChoose={(candidate) => setChosenId(candidate.id)}
+            onReview={setAsking}
+          />
+          {optionActions}
+          {backToPictures}
+        </>
+      );
+    }
+    if (generation && running) {
+      return (
+        <>
+          <References request={generation} />
+          {generation.resumesAt ? (
+            <StatusMessage icon={ClockIcon}>
+              Claude limit reached. The pictures are made after {formatMoment(generation.resumesAt)}.
+            </StatusMessage>
+          ) : (
+            <StatusMessage icon={HourglassMediumIcon}>
+              Making four pictures. You can leave this page.
+            </StatusMessage>
+          )}
+          <div className={styles.options} aria-hidden>
+            <span />
+            <span />
+            <span />
+            <span />
+          </div>
+          {backToPictures}
+        </>
+      );
+    }
+    return (
+      <>
+        {usedUp ? (
+          limitMessage
+        ) : busy ? (
+          <StatusMessage icon={HourglassMediumIcon}>Asking for four pictures.</StatusMessage>
+        ) : (
+          generation?.state === 'failed' && (
+            <StatusMessage
+              icon={WarningCircleIcon}
+              primary={offline ? undefined : { label: 'Try again', onClick: () => generate(false) }}
+            >
+              {ERRORS[generation.error ?? 'internal'].message}
+            </StatusMessage>
+          )
+        )}
+        <div className={styles.actions}>
+          {usedUp && pasteButton}
+          {backToPictures}
+        </div>
+      </>
+    );
+  };
+
+  const title =
+    shown === 'pictures' ? 'Change picture' : options.length > 0 ? 'Choose a picture' : 'Generate image';
+  const ready = target.type === 'card' ? cardView !== undefined : book !== undefined;
+
+  return (
+    <Page
+      title={title}
+      back={{ label: target.type === 'recap_block' ? 'Recap' : name, onClick: leave }}
+      column={target.type === 'card' ? 'left' : 'reading'}
+      list={
+        target.type === 'card'
+          ? cards?.map((item) => (
+              <ListItem
+                key={item.id}
+                title={item.name}
+                current={item.id === target.cardId}
+                to={paths.cardDetail(bookId, item.id)}
+              />
+            ))
+          : undefined
+      }
+      listLabel="Cards"
+    >
+      {isMissing ? (
+        <EmptyState
+          title="This is not here"
+          detail="It may belong to a chapter that is not ticked."
+          action={
+            <Button variant="outline" onClick={() => void navigate(paths.bookHome(bookId))}>
+              Book home
+            </Button>
+          }
+        />
+      ) : (
+        ready && (
+          <div className={styles.picker}>
+            <ScreenTitle detail={name}>{title}</ScreenTitle>
+            {problem && <StatusMessage icon={WarningCircleIcon}>{problem}</StatusMessage>}
+            {offline && <QuietLine>Pictures from the web need a connection.</QuietLine>}
+            {shown === 'pictures' ? pictures() : generated()}
+          </div>
+        )
+      )}
+      <ConfirmSheet
+        open={asking !== null}
+        title="Show this picture?"
+        text="It may contain spoilers."
+        revealLabel="Show"
+        onSafe={() => setAsking(null)}
+        onReveal={() => {
+          const id = asking?.id;
+          setAsking(null);
+          if (id) void run(() => picker.reveal(id));
+        }}
+      />
+      {pasting && (
+        <PasteLinkDialog
+          onClose={() => setPasting(false)}
+          onSave={async (url, artist) => {
+            await picker.pasteLink(url, artist);
+            setPasting(false);
+            leave();
+          }}
+        />
+      )}
+    </Page>
+  );
+};

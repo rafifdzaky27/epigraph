@@ -1,0 +1,88 @@
+.picker {
+  display: flex;
+  flex-direction: column;
+  max-width: 640px;
+  gap: 30px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.placeholders,
+.options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 30px 16px;
+}
+.placeholders span,
+.options > span {
+  background: var(--color-fill-12);
+}
+.placeholders span {
+  height: 130px;
+}
+.options > span {
+  aspect-ratio: 1;
+}
+
+.textOnly {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font: 600 var(--text-body) / 1.4 var(--font-ui);
+}
+.textOnly svg {
+  flex: none;
+  color: var(--color-accent);
+}
+
+.close p {
+  font-weight: 700;
+}
+.note,
+.chosen {
+  font: 600 var(--text-small) / 1.35 var(--font-ui);
+}
+.note {
+  color: var(--color-text);
+}
+.chosen {
+  color: var(--color-accent);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* With room for a list beside it, the decision stays in reach while the four options scroll. */
+@media (min-width: 1024px) and (min-height: 500px) {
+  .decide {
+    position: sticky;
+    z-index: 2;
+    bottom: 0;
+    padding: 14px 0 24px;
+    background: var(--color-page);
+  }
+}
+
+/* Beside the list, the decision stays in reach while the four options scroll. */
+@media (min-width: 1024px) and (min-height: 500px) {
+  .decide {
+    position: sticky;
+    z-index: 2;
+    bottom: 0;
+    padding: 14px 0 24px;
+    background: var(--color-page);
+  }
+}

@@ -1,0 +1,157 @@
+/* Only the picture and its own controls take clicks, not the box that places them. */
+.hero {
+  display: contents;
+}
+.spacer {
+  /* The picture ends 406 px from the top, and the top bar stands on it. */
+  height: 356px;
+}
+.hidden {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.hidden > :first-child {
+  align-self: stretch;
+}
+.side {
+  display: contents;
+}
+.name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: var(--top);
+  overflow-wrap: anywhere;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 14px;
+}
+.kind {
+  font: 600 var(--text-body) / 1.3 var(--font-ui);
+  color: var(--color-title);
+}
+.source,
+.editedLine {
+  display: flex;
+  align-items: center;
+  font: 400 var(--text-small) / 1.35 var(--font-ui);
+  color: var(--color-text-soft);
+}
+.source {
+  gap: 7px;
+}
+.editedLine {
+  gap: 8px;
+}
+.summary {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.soft {
+  color: var(--color-text-soft);
+}
+.fact {
+  overflow-wrap: anywhere;
+}
+.fact + .fact {
+  margin-top: 8px;
+}
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 28px;
+}
+.form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+  padding-top: 14px;
+}
+.form > a,
+.form > button {
+  align-self: flex-start;
+}
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.saveBar {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+@media (min-width: 768px) and (min-height: 500px) {
+  .spacer {
+    height: 320px;
+  }
+  .form {
+    padding-top: 0;
+  }
+}
+
+@media (min-width: 1024px) and (min-height: 500px) {
+  .textColumn,
+  .side {
+    --card-text: 320px;
+  }
+  .textColumn {
+    max-width: var(--card-text);
+  }
+  /* Where the text ends: navigation, list, divider and the space after it. */
+  .side {
+    --card-text-end: calc(var(--content-x) + var(--list-width) + 63px + var(--card-text));
+  }
+  .sideHidden {
+    display: block;
+    position: absolute;
+    /* Above the content area, or its buttons could not be clicked. It starts where the text ends. */
+    z-index: 2;
+    inset: 0 0 0 var(--card-text-end);
+  }
+  /* The shared cover bleeds to the edges of a phone page. Here it fills the place of the picture. */
+  .sideHidden .hidden,
+  .sideHidden .hidden > div {
+    height: 100%;
+    margin-inline: 0;
+  }
+  .sideHidden .hidden > div {
+    padding-top: 240px;
+  }
+}
+
+@media (min-width: 1150px) and (min-height: 500px) {
+  .textColumn,
+  .side {
+    --card-text: 350px;
+  }
+}
+
+@media (min-width: 1360px) and (min-height: 500px) {
+  .textColumn,
+  .side {
+    --card-text: 450px;
+  }
+}
+
+@media (min-width: 1700px) and (min-height: 500px) {
+  .textColumn,
+  .side {
+    --card-text: 520px;
+  }
+}

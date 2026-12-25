@@ -1,0 +1,55 @@
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+}
+.pick {
+  padding-bottom: 6px;
+}
+
+.detail {
+  container-type: inline-size;
+  max-width: 868px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: 8px;
+}
+@container (min-width: 620px) {
+  .columns {
+    grid-template-rows: repeat(var(--rows), auto);
+    grid-template-columns: repeat(2, minmax(0, 420px));
+    grid-auto-flow: column;
+    column-gap: 28px;
+  }
+}
+
+.listTitle {
+  padding: 0 0 14px 14px;
+}
+.listItem {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 11px 12px 11px 14px;
+  border-bottom: 1px solid var(--color-line);
+}
+.listItem:focus-visible {
+  outline-offset: -2px;
+}
+.listName {
+  font: 600 var(--text-body) / 1.3 var(--font-ui);
+  color: var(--color-text);
+}
+.listItem[aria-current] {
+  background: var(--color-fill-14);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+.listItem[aria-current] .listName {
+  font-weight: 700;
+  color: var(--color-title);
+}

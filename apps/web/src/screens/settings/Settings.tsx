@@ -1,5 +1,338 @@
-export const Settings = () => (
-  <main>
-    <h1>Settings</h1>
-  </main>
+import { type AiStatus, ERRORS, type Job, type JobKind, type ServerStatus } from '@epigraph/shared';
+import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
+import { PlugsIcon } from '@phosphor-icons/react/dist/csr/Plugs';
+import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
+import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
+import { useState } from 'react';
+import { useConnection, useJobs, useOps, useSession, useSettings, useStatus } from '../../data';
+import {
+  Button,
+  ConfirmSheet,
+  formatMoment,
+  Page,
+  ScreenTitle,
+  Section,
+  Setting,
+  Sheet,
+  StatusMessage,
+  Switch,
+} from '../../ui';
+import { formatBytes, useDeviceStorage } from './device-storage';
+import { KosyncKeyDialog } from './KosyncKeyDialog';
+import { problemText } from './problem';
+import styles from './settings.module.css';
+
+const JOB_NAMES: Record<JobKind, string> = {
+  question: 'Question',
+  picture_search: 'Picture search',
+  picture_generate: 'Image generation',
+  recap: 'Recap',
+  recap_pictures: 'Recap pictures',
+  book_images: 'Book pictures',
+};
+
+const WINDOW_NAMES = { session: 'Usage', week: 'Weekly usage', other: 'Other usage' } as const;
+
+const LoginDialog = ({ onClose }: { onClose(): void }) => {
+  const connection = useConnection();
+  return (
+    <Sheet open title="Log in to Claude again" onClose={onClose}>
+      <div className={styles.dialog}>
+        <ol className={styles.steps}>
+          <li>Open the server that runs Epigraph.</li>
+          <li>Sign in there to the Claude account that Epigraph uses.</li>
+          <li>Come back and check again.</li>
+        </ol>
+        <p className="t-small">Never enter a password or a token in Epigraph.</p>
+        <Button
+          variant="main"
+          onClick={() => {
+            connection.retry();
+            onClose();
+          }}
+        >
+          Check again
+        </Button>
+      </div>
+    </Sheet>
+  );
+};
+
+const Usage = ({ ai }: { ai: AiStatus }) => {
+  const limit =
+    ai.state === 'usage_limit'
+      ? `Limit reached.${ai.resetsAt ? ` Resets at ${formatMoment(ai.resetsAt)}` : ''}`
+      : null;
+  if (ai.windows.length === 0) {
+    return (
+      <Setting
+        name="Usage"
+        detail={limit ?? 'Shown after Claude has done some work'}
+        trailing={limit ? undefined : 'Not known'}
+      />
+    );
+  }
+  return ai.windows.map((window, index) => (
+    <Setting
+      key={window.name}
+      name={WINDOW_NAMES[window.name]}
+      detail={
+        (index === 0 && limit) ||
+        (window.resetsAt ? `Resets at ${formatMoment(window.resetsAt)}` : 'Reset time not known')
+      }
+      trailing={`${Math.round(window.used * 100)}%`}
+    />
+  ));
+};
+
+const Claude = ({ ai }: { ai: AiStatus }) => {
+  const [loggingIn, setLoggingIn] = useState(false);
+  if (ai.state === 'login_required') {
+    return (
+      <>
+        <StatusMessage
+          icon={UserCircleIcon}
+          primary={{ label: 'Log in again', onClick: () => setLoggingIn(true) }}
+        >
+          Claude needs a new login. Saved recaps and answers stay readable.
+        </StatusMessage>
+        {loggingIn && <LoginDialog onClose={() => setLoggingIn(false)} />}
+      </>
+    );
+  }
+  return (
+    <>
+      {ai.state === 'access_denied' && (
+        <StatusMessage icon={WarningCircleIcon}>This Claude account cannot be used here.</StatusMessage>
+      )}
+      {ai.state === 'unavailable' && (
+        <StatusMessage icon={WarningCircleIcon}>
+          Claude is not available right now. New work continues on its own.
+        </StatusMessage>
+      )}
+      <Usage ai={ai} />
+      {ai.state === 'ok' && (
+        <Setting
+          name="Claude login"
+          detail={ai.loginExpiresAt ? `Ends by ${formatDay(ai.loginExpiresAt)} at the latest` : undefined}
+          trailing="Active"
+        />
+      )}
+    </>
+  );
+};
+
+const formatDay = (iso: string): string =>
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+
+const Queue = ({ ai }: { ai: AiStatus | undefined }) => {
+  const queue = useJobs();
+  const [problem, setProblem] = useState<string | null>(null);
+  const jobs = queue?.jobs ?? [];
+  const waiting = jobs.filter((job) => job.state !== 'failed' && job.state !== 'done').length;
+  const failed = jobs.filter((job) => job.state === 'failed');
+  const retry = async (job: Job) => {
+    setProblem(null);
+    try {
+      await queue?.retry(job.id);
+    } catch (error) {
+      setProblem(problemText(error));
+    }
+  };
+  return (
+    <>
+      <Setting
+        name="Waiting jobs"
+        detail={
+          ai?.state === 'login_required'
+            ? 'They start again after you log in'
+            : 'Recaps and questions in the queue'
+        }
+        trailing={waiting}
+      />
+      {problem && <StatusMessage icon={WarningCircleIcon}>{problem}</StatusMessage>}
+      {failed.map((job) => (
+        <Setting
+          key={job.id}
+          name={`${JOB_NAMES[job.kind]} failed`}
+          detail={ERRORS[job.error ?? 'internal'].message}
+          trailing={
+            <Button variant="outline" onClick={() => void retry(job)}>
+              Try again
+            </Button>
+          }
+        />
+      ))}
+    </>
+  );
+};
+
+const Readest = ({ kosync }: { kosync: ServerStatus['kosync'] }) => {
+  const offline = useConnection().state !== 'online';
+  const [dialog, setDialog] = useState<'new' | 'replace' | null>(null);
+  const unmatched = kosync.unmatchedDocuments;
+  return (
+    <>
+      {kosync.configured ? (
+        <>
+          <Setting
+            name="Connection"
+            detail={
+              kosync.lastSeenAt
+                ? `Last heard from ${kosync.lastDevice ?? 'Readest'} at ${formatMoment(kosync.lastSeenAt)}`
+                : 'Waiting for the first position from Readest'
+            }
+            trailing={kosync.lastSeenAt ? 'Connected' : 'Key made'}
+          />
+          {unmatched > 0 && (
+            <p className="t-small">
+              {unmatched === 1
+                ? '1 book that Readest sent is not in your library.'
+                : `${unmatched} books that Readest sent are not in your library.`}
+            </p>
+          )}
+          <div className={styles.action}>
+            <Button
+              variant="outline"
+              icon={PlugsIcon}
+              disabled={offline}
+              onClick={() => setDialog('replace')}
+            >
+              Make a new key
+            </Button>
+          </div>
+        </>
+      ) : (
+        <StatusMessage
+          icon={PlugsIcon}
+          primary={offline ? undefined : { label: 'Connect', onClick: () => setDialog('new') }}
+        >
+          Readest is not connected. Tick your chapters yourself, or connect it.
+        </StatusMessage>
+      )}
+      {/* Stays mounted when the status changes, or the new password would be gone before it was copied. */}
+      {dialog && <KosyncKeyDialog replaces={dialog === 'replace'} onClose={() => setDialog(null)} />}
+    </>
+  );
+};
+
+const Images = ({ pictures }: { pictures: ServerStatus['pictures'] | undefined }) => (
+  <>
+    {pictures && (
+      <Setting
+        name="Used today"
+        detail={`About ${pictures.limit} a day, resets at ${formatMoment(pictures.resetsAt)}`}
+        trailing={pictures.used}
+      />
+    )}
+    <Setting
+      name="Picture safety"
+      detail="A picture that may give something away stays blurred until you choose to show it"
+    />
+  </>
 );
+
+const Spoilers = () => {
+  const settings = useSettings();
+  const { dispatch } = useOps();
+  const [asking, setAsking] = useState(false);
+  const set = (showUnreadTitles: boolean) =>
+    dispatch({ type: 'settings.update', payload: { showUnreadTitles } });
+  return (
+    <>
+      <Setting
+        name="Show unread chapter titles"
+        detail="Titles can give things away"
+        trailing={
+          settings && (
+            <Switch
+              label="Show unread chapter titles"
+              checked={settings.showUnreadTitles}
+              onChange={(on) => (on ? setAsking(true) : set(false))}
+            />
+          )
+        }
+      />
+      <ConfirmSheet
+        open={asking}
+        title="Show unread titles?"
+        text="You have not read these chapters yet, so their titles may contain spoilers."
+        revealLabel="Show"
+        onSafe={() => setAsking(false)}
+        onReveal={() => {
+          setAsking(false);
+          set(true);
+        }}
+      />
+    </>
+  );
+};
+
+const ThisDevice = () => {
+  const session = useSession();
+  const connection = useConnection();
+  const { pending } = useOps();
+  const storage = useDeviceStorage();
+  const signedOut = connection.state === 'login';
+  return (
+    <>
+      <Setting
+        name="Account"
+        detail={
+          session && (session.authMode === 'dev' ? 'Local development, no login needed' : session.user.email)
+        }
+        trailing={signedOut ? 'Signed out' : 'Signed in'}
+      />
+      <Setting
+        name="Saved data"
+        detail={
+          connection.storage === 'memory'
+            ? 'This browser cannot save anything right now'
+            : storage.kept === false
+              ? 'The browser may clear it when space runs low'
+              : 'Saved books stay readable without internet'
+        }
+        trailing={connection.storage === 'device' && storage.used !== null && formatBytes(storage.used)}
+      />
+      <Setting
+        name="Sync"
+        detail={
+          connection.lastSyncAt ? `Last synced at ${formatMoment(connection.lastSyncAt)}` : 'Not synced yet'
+        }
+        trailing={pending > 0 ? `${pending} to send` : undefined}
+      />
+      <Setting name="Version" trailing={session?.version.slice(0, 12)} />
+    </>
+  );
+};
+
+export const Settings = () => {
+  const status = useStatus();
+  return (
+    <Page title="Settings">
+      <ScreenTitle>Settings</ScreenTitle>
+      <Section title="Claude" gap={2} space={22}>
+        {status ? (
+          <Claude ai={status.ai} />
+        ) : (
+          <StatusMessage icon={ClockIcon}>Claude and Readest appear here after the first sync.</StatusMessage>
+        )}
+        <Queue ai={status?.ai} />
+      </Section>
+      {status && (
+        <Section title="Readest" gap={2} space={32}>
+          <Readest kosync={status.kosync} />
+        </Section>
+      )}
+      <Section title="Images" gap={2} space={32}>
+        <Images pictures={status?.pictures} />
+      </Section>
+      <Section title="Spoilers" gap={2} space={32}>
+        <Spoilers />
+      </Section>
+      <Section title="This device" gap={2} space={32}>
+        <ThisDevice />
+      </Section>
+    </Page>
+  );
+};

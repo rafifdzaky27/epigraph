@@ -1,0 +1,202 @@
+.list {
+  display: flex;
+  flex-direction: column;
+}
+.list > li + li {
+  margin-top: var(--row-gap);
+  padding-top: var(--row-gap);
+  border-top: 1px solid var(--color-line);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--tap);
+  gap: 12px;
+  padding: 2px 0;
+}
+.row > svg,
+.nameCell > svg,
+.sceneHead > svg {
+  flex: none;
+  color: var(--color-accent);
+}
+.rowText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.detailLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+
+.newClue {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 var(--text-small) / 1.35 var(--font-ui);
+  color: var(--color-accent);
+}
+.newClue::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: currentColor;
+  content: "";
+}
+
+.nameCell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 48px;
+  gap: 9px;
+  box-shadow: inset 0 -1px 0 var(--color-line);
+  font: 600 var(--text-body) / 1.2 var(--font-ui);
+  color: var(--color-title);
+}
+.nameCell > span {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+.nameCell img,
+.item img {
+  flex: none;
+  border-radius: 17px;
+  object-fit: cover;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 12px;
+  padding: 11px 12px 11px 14px;
+  box-shadow: inset 0 -1px 0 var(--color-line);
+}
+.item:focus-visible {
+  outline-offset: -2px;
+}
+.itemTitle {
+  font: 600 var(--text-body) / 1.3 var(--font-ui);
+  color: var(--color-text);
+}
+.item[aria-current] {
+  background: var(--color-fill-14);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+.item[aria-current] .itemTitle {
+  font-weight: 700;
+  color: var(--color-title);
+}
+
+.clue {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.clue blockquote {
+  flex: 1;
+  min-width: 0;
+  font: 400 var(--text-row) / 1.4 var(--font-ui);
+}
+
+.sceneHead {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 46px;
+  gap: 12px;
+}
+.sceneHead > span {
+  flex: 1;
+  min-width: 0;
+}
+.sceneBody {
+  padding: 4px 0 6px;
+}
+
+.entry {
+  position: relative;
+  padding: 0 0 16px 26px;
+}
+.entry::before {
+  position: absolute;
+  z-index: 1;
+  top: 15px;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--color-accent);
+  content: "";
+}
+.entry::after {
+  position: absolute;
+  top: 22px;
+  bottom: -22px;
+  left: 6px;
+  width: 2px;
+  background: var(--color-line);
+  content: "";
+}
+.lastEntry {
+  padding-bottom: 0;
+}
+.lastEntry::after {
+  content: none;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 0;
+  box-shadow: inset 0 -1px 0 var(--color-line);
+}
+.settingName {
+  font: 600 var(--text-body) / 1.3 var(--font-ui);
+  color: var(--color-title);
+}
+.settingValue {
+  flex: none;
+  font: 700 var(--text-row) / 1.2 var(--font-ui);
+  color: var(--color-title);
+}
+
+.note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.note > button {
+  width: 100%;
+  min-height: var(--tap);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.noteLink {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: var(--tap);
+  gap: 8px;
+  font: 600 var(--text-small) / 1.2 var(--font-ui);
+  color: var(--color-accent);
+}
+.noteLink svg {
+  flex: none;
+}
+
+.soft {
+  color: var(--color-text-soft);
+}

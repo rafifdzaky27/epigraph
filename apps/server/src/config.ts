@@ -11,8 +11,11 @@ const Env = z
     DATA_DIR: z.string().min(1).default('./data'),
     AI_ENGINE: z.enum(['fake', 'cli']).default('fake'),
     CLAUDE_CONFIG_DIR: optional,
+    CLAUDE_MODEL: z.preprocess(empty, z.string().default('sonnet')),
+    CLAUDE_MODEL_LIGHT: z.preprocess(empty, z.string().default('haiku')),
     ACCESS_TEAM_DOMAIN: optional,
     ACCESS_AUDIENCE: optional,
+    ACCESS_SYNC_AUDIENCE: optional,
     PUBLIC_URL: z.preprocess(empty, z.url().default('http://localhost:5173')),
     SEARXNG_URL: z.preprocess(empty, z.url().optional()),
     CLOUDFLARE_ACCOUNT_ID: optional,
@@ -36,12 +39,19 @@ const Env = z
   });
 
 export interface Config {
-  auth: { mode: 'dev' } | { mode: 'access'; teamDomain: string; audience: string };
+  auth:
+    | { mode: 'dev' }
+    | { mode: 'access'; teamDomain: string; audience: string; syncAudience: string | null };
   host: string;
   port: number;
   dataDir: string;
   publicUrl: string;
-  ai: { engine: 'fake' | 'cli'; claudeConfigDir: string | null };
+  ai: {
+    engine: 'fake' | 'cli';
+    claudeConfigDir: string | null;
+    /** Model for each tier: an alias such as "sonnet" or a full model id. */
+    models: { main: string; light: string };
+  };
   pictures: {
     searxngUrl: string | null;
     cloudflare: { accountId: string; token: string } | null;
@@ -65,6 +75,7 @@ export const loadConfig = (source: Record<string, string | undefined> = process.
             mode: 'access',
             teamDomain: env.ACCESS_TEAM_DOMAIN as string,
             audience: env.ACCESS_AUDIENCE as string,
+            syncAudience: env.ACCESS_SYNC_AUDIENCE ?? null,
           }
         : { mode: 'dev' },
     // Development mode has no login, so it must not be reachable from the network.
@@ -75,6 +86,7 @@ export const loadConfig = (source: Record<string, string | undefined> = process.
     ai: {
       engine: env.AI_ENGINE,
       claudeConfigDir: env.CLAUDE_CONFIG_DIR ? resolve(env.CLAUDE_CONFIG_DIR) : null,
+      models: { main: env.CLAUDE_MODEL, light: env.CLAUDE_MODEL_LIGHT },
     },
     pictures: {
       searxngUrl: env.SEARXNG_URL ?? null,

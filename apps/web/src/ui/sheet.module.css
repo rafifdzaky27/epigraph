@@ -1,0 +1,120 @@
+.modal {
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  overscroll-behavior: contain;
+}
+.modal::backdrop {
+  background: var(--color-scrim);
+  animation: appear 160ms ease-out;
+}
+
+.sheet {
+  inset: auto 0 0;
+  width: 100%;
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--color-page);
+  animation: rise 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.tall {
+  height: calc(100dvh - 104px);
+}
+
+.panel {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 10px 20px max(40px, var(--safe-bottom));
+}
+.head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 50px;
+  gap: 12px;
+  background: var(--color-page);
+}
+.head button {
+  margin-right: -11px;
+}
+.body {
+  padding-top: 14px;
+}
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 26px 20px max(30px, var(--safe-bottom));
+}
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.actionPanel {
+  padding: 24px 20px max(26px, var(--safe-bottom));
+}
+.actionPanel ul {
+  padding-top: 6px;
+}
+.actionPanel li + li {
+  border-top: 1px solid var(--color-line);
+}
+.action {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 52px;
+  gap: 14px;
+  font: 600 var(--text-body) / 1.2 var(--font-ui);
+  color: var(--color-title);
+}
+.action svg {
+  flex: none;
+  color: var(--color-accent);
+}
+
+@media (min-width: 768px) and (min-height: 500px) {
+  .sheet {
+    inset: 0;
+    width: 420px;
+    height: fit-content;
+    max-height: calc(100dvh - 80px);
+    margin: auto;
+    border-radius: var(--radius-sheet);
+    animation-name: appear;
+  }
+  .tall {
+    width: 560px;
+  }
+  .panel {
+    padding: 16px 26px 26px;
+  }
+  .confirm,
+  .actionPanel {
+    padding: 26px;
+  }
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}

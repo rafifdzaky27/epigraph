@@ -1,4 +1,12 @@
-import { type Card, type Chapter, furthestRead, type Id, type Mystery, type Op } from '@epigraph/shared';
+import {
+  type Book,
+  type Card,
+  type Chapter,
+  furthestRead,
+  type Id,
+  type Mystery,
+  type Op,
+} from '@epigraph/shared';
 import type { DeviceRows } from './types';
 
 /**
@@ -53,10 +61,13 @@ export const applyOp = (rows: DeviceRows, op: Op): DeviceRows => {
       );
     }
     const chapters = chaptersOf(bookId);
-    patch('book', bookId, () => ({
-      chaptersRead: chapters.filter((chapter) => chapter.read).length,
-      furthestChapterId: furthestRead(chapters)?.id ?? null,
-    }));
+    // Rows of another series hold the book but none of its chapters.
+    if (chapters.length > 0) {
+      patch('book', bookId, () => ({
+        chaptersRead: chapters.filter((chapter) => chapter.read).length,
+        furthestChapterId: furthestRead(chapters)?.id ?? null,
+      }));
+    }
     if (!read) hideDependents(next, new Set(ids));
   };
   const hideTitle = (chapter: Chapter) => {
@@ -295,6 +306,20 @@ const sortClues = (rows: DeviceRows, clues: Mystery['clues']): Mystery['clues'] 
 /** Hides everything that needs one of the unticked chapters. */
 const hideDependents = (rows: DeviceRows, unticked: ReadonlySet<Id>): void => {
   const stays = ({ deps }: { deps: Id[] }) => !deps.some((id) => unticked.has(id));
+  const isHidden = (imageId: Id | undefined) => {
+    const image = rows.image.get(imageId ?? '');
+    return image !== undefined && !stays(image);
+  };
+  // The page goes back to the cover. Its small background picture comes from the server.
+  if ([...rows.book.values()].some((book) => isHidden(book.hero?.imageId))) {
+    rows.book = new Map(
+      [...rows.book].map(([id, book]): [Id, Book] => {
+        if (!isHidden(book.hero?.imageId)) return [id, book];
+        const palette = rows.image.get(book.cover?.imageId ?? '')?.palette ?? null;
+        return [id, { ...book, hero: null, palette, backdrop: null }];
+      }),
+    );
+  }
   rows.recap = new Map([...rows.recap].filter(([, row]) => stays(row)));
   rows.relationship = new Map([...rows.relationship].filter(([, row]) => stays(row)));
   rows.image = new Map([...rows.image].filter(([, row]) => stays(row)));
