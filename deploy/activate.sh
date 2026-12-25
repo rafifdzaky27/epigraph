@@ -24,6 +24,8 @@ prev="$(sed -n 's/^TAG=//p' .env)"
 
 if [ -n "$prev" ]; then
   if systemctl cat epigraph-backup.service >/dev/null 2>&1; then
+    # Several deployments in a row would otherwise reach the start limit of the unit.
+    sudo systemctl reset-failed epigraph-backup.service 2>/dev/null || true
     sudo systemctl start epigraph-backup.service || { echo "backup failed, nothing was changed" >&2; exit 1; }
   else
     echo "WARNING: backup is not installed, deploying without one" >&2
