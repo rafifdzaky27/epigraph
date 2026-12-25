@@ -848,6 +848,15 @@ describe('pictures of a recap', () => {
     expect(await work(setUp())).toMatchObject({ origin: 'fanart' });
     expect(web.forms).toHaveLength(0);
 
+    web.search.status = 503;
+    const blocked = setUp();
+    blocked.db.prepare('DELETE FROM picture_searches').run();
+    await expect(work(blocked)).rejects.toMatchObject({
+      code: 'search_blocked',
+      waitUntil: expect.any(String),
+    });
+
+    web.search.status = 200;
     web.search.body = { results: [] };
     const drawn = setUp({ requestsPerDay: 40 });
     drawn.db.prepare('DELETE FROM picture_searches').run();

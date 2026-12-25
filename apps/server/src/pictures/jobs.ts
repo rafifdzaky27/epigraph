@@ -135,6 +135,8 @@ const fanArtFor = async (
   return { imageId, left: 0 };
 };
 
+const BLOCKED_MS = 30 * 60_000;
+
 /** Cards without fan art that wait for the image service. After a restart they are searched once more. */
 const waitForDrawing = new Set<Id>();
 
@@ -146,7 +148,14 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
   const subject = subjectOf(db, run.ownerId, { type: 'card', cardId });
   const found =
     config.pictures.searxngUrl && !waitForDrawing.has(cardId)
-      ? await findFanArt(services, run.ownerId, subject, { limit: WISH_LIMIT, signal: run.signal })
+      ? await findFanArt(services, run.ownerId, subject, { limit: WISH_LIMIT, signal: run.signal }).catch(
+          (error) => {
+            if (!(error instanceof JobError) || error.code !== 'search_blocked') throw error;
+            // Nobody waits for this picture, so it can come whenever the search works again.
+            const waitUntil = new Date(Date.now() + BLOCKED_MS).toISOString();
+            throw new JobError('search_blocked', { waitUntil });
+          },
+        )
       : [];
   const stored: Id[] = [];
   for (const item of found.filter(({ verdict }) => verdict === 'safe').slice(0, KEEP_FOR_CARD)) {

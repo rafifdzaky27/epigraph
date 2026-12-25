@@ -70,6 +70,7 @@ These win over the design specification and the research notes when they disagre
 | Pictures in a recap | Every recap looks for up to three. First what the AI asked for, then illustrations that the book has in the chapter, then cards that the recap names, the ones shown least often first |
 | First picture of a card | Every card except a term gets one: safe fan art, or else one drawn from the facts of the card. Each is a job of the kind `recap_pictures` whose target is the card |
 | Daily quota | Automatic drawing leaves 20 requests a day to the reader. Without quota the job waits for the reset at midnight UTC and goes on by itself |
+| Blocked image search | The job of a card waits half an hour and searches again, as often as needed |
 | Until there is a picture | The first letter of the name stands in its place. A picture that may be a spoiler is never shown as a portrait |
 | Cards screen | Picture and name only. The text is on the card. Whoever the book says most about comes first |
 | Marks for news | Left out while more than half of the cards or mysteries are new, because then they say nothing |
