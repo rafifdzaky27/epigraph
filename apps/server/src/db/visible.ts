@@ -126,6 +126,7 @@ export const touchChapterDependents = (db: Db, ownerId: Id, chapterIds: Id[], re
   const mysteries = [
     ...dependents('mystery'),
     ...find('SELECT DISTINCT mystery_id FROM clues WHERE id IN $IDS', dependents('clue')),
+    ...find("SELECT DISTINCT mystery_id FROM clues WHERE origin = 'user' AND chapter_id IN $IDS", chapterIds),
     ...find('SELECT DISTINCT mystery_id FROM mystery_answers WHERE id IN $IDS', dependents('mystery_answer')),
     ...find('SELECT DISTINCT mystery_id FROM mystery_cards WHERE chapter_id IN $IDS', chapterIds),
   ];
@@ -170,7 +171,7 @@ export const readChapterTexts = (
   const chapters = db
     .prepare<[{ ownerId: Id; ids: string }], VisibleChapter>(
       `SELECT ch.id, ch.book_id AS bookId, ch.ord, ch.kind, ch.number, ch.title,
-         b.series_number AS seriesNumber, ch.text
+         b.series_place AS seriesNumber, ch.text
        FROM chapters ch JOIN books b ON b.id = ch.book_id
        JOIN reads r ON r.chapter_id = ch.id AND r.owner_id = :ownerId
        WHERE ch.owner_id = :ownerId AND ch.id IN (SELECT value FROM json_each(:ids)) ORDER BY ${POSITION}`,
@@ -210,7 +211,7 @@ export const searchPassages = (db: Db, ownerId: Id, bookId: Id, query: string, l
        JOIN books wanted ON wanted.id = :bookId
        WHERE passages_fts MATCH :match AND p.owner_id = :ownerId AND ch.included = 1
          AND ${activeBookSql('b')} AND ${activeBookSql('wanted')}
-         AND (b.id = wanted.id OR (b.series_id = wanted.series_id AND b.series_number < wanted.series_number))
+         AND (b.id = wanted.id OR (b.series_id = wanted.series_id AND b.series_place < wanted.series_place))
        ORDER BY score DESC, p.id LIMIT :limit`,
     )
     .all({ ownerId, bookId, match, limit });
@@ -233,7 +234,7 @@ export const promptContext = (db: Db, ownerId: Id, bookId: Id): PromptContext =>
   const books = db
     .prepare<[{ ownerId: Id; bookId: Id; seriesId: Id | null }], Id>(
       `SELECT b.id FROM books b WHERE ${activeBookSql('b')} AND (b.id = :bookId OR b.series_id = :seriesId)
-       ORDER BY b.series_number`,
+       ORDER BY b.series_place`,
     )
     .pluck()
     .all({ ownerId, bookId, seriesId: scope.seriesId });

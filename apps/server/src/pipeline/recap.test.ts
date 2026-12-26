@@ -64,6 +64,7 @@ const setup = (read: number[], engine: FakeEngineOptions = {}) => {
     ...owner,
     series_id: fixtureIds.series,
     series_number: 1,
+    series_place: 1,
     state: 'active',
     title: BOOK_TITLE,
     file_id: file,
@@ -591,7 +592,13 @@ describe('a second book of the series', () => {
     });
     await recap(services, ownerId, 0);
     const first = db.prepare<[], Record<string, string | number | null>>('SELECT * FROM books').get();
-    insertRow(db, 'books', { ...first, id: second, series_number: 2, file_sha256: 'c'.repeat(64) });
+    insertRow(db, 'books', {
+      ...first,
+      id: second,
+      series_number: 2,
+      series_place: 2,
+      file_sha256: 'c'.repeat(64),
+    });
     const like = db.prepare<[], Record<string, string | number | null>>('SELECT * FROM chapters').get();
     const text = 'Then a new year began in Harrow Quay.';
     insertRow(db, 'chapters', { ...like, id: opening, book_id: second, ord: 0, text });

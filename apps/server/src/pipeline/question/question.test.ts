@@ -502,7 +502,7 @@ describe('knowledge from elsewhere', () => {
       db.prepare(`INSERT INTO ${table} (${names}) VALUES (${names.map((name) => `@${name}`)})`).run(next);
     };
     const text = 'Odile sold the boat yard in the second winter.';
-    copy('books', '', { id: second, series_number: 2, file_sha256: 'c'.repeat(64) });
+    copy('books', '', { id: second, series_number: 2, series_place: 2, file_sha256: 'c'.repeat(64) });
     copy('chapters', 'WHERE ord = 1', { id: later, book_id: second, ord: 0, text });
     db.prepare("INSERT INTO reads (owner_id, chapter_id, at) VALUES (?, ?, '2026-01-02')").run(
       ownerId,

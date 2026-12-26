@@ -30,7 +30,8 @@ import { BookRow } from './BookRow';
 import { ChapterCorrection, ChapterSummary } from './ChapterCheck';
 import { changes, corrected, isEpub, seriesChoice } from './draft';
 import { Position } from './Position';
-import { firstChoice, type KnownSeries, SeriesStep } from './SeriesStep';
+import { firstChoice, SeriesStep } from './SeriesStep';
+import { useSeries } from './use-series';
 import { WaitingBook } from './WaitingBook';
 import { type Choices, useChoices, useWaitingBook } from './waiting';
 
@@ -219,7 +220,7 @@ const Draft = ({ initial, onLeave }: { initial: BookDraft; onLeave(): void }) =>
   const { step, corrections, series: choice, ticked: tickedIds } = choices.value ?? NOTHING_CHOSEN;
   const ticked = useMemo(() => new Set(tickedIds), [tickedIds]);
   const choose = (next: Partial<Choices>) => choices.save({ ...(choices.value ?? NOTHING_CHOSEN), ...next });
-  const [series, setSeries] = useState<KnownSeries[] | null>(null);
+  const { series, suggested, isLooking } = useSeries(books, initial.id, initial.suggestedSeries);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const request = useRef(0);
@@ -227,18 +228,6 @@ const Draft = ({ initial, onLeave }: { initial: BookDraft; onLeave(): void }) =>
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: once for each upload, not after it was saved.
   useEffect(() => waiting.save({ id: initial.id, title: initial.title }), [initial.id]);
-
-  useEffect(() => {
-    let current = true;
-    books.series().then(
-      (list) => current && setSeries(list),
-      // Without the list the series from the file, a new one and none can still be chosen.
-      () => current && setSeries([]),
-    );
-    return () => {
-      current = false;
-    };
-  }, [books]);
 
   const chapters = corrected(base.chapters, corrections);
   const story = chapters.filter((chapter) => chapter.included);
@@ -350,13 +339,15 @@ const Draft = ({ initial, onLeave }: { initial: BookDraft; onLeave(): void }) =>
       {step === 'series' &&
         (series ? (
           <SeriesStep
-            suggested={initial.suggestedSeries}
+            bookId={initial.id}
+            suggested={suggested}
+            isLooking={isLooking}
             series={series}
-            value={choice ?? firstChoice(initial.suggestedSeries, series)}
+            value={choice ?? firstChoice(suggested, series)}
             onChange={(next) => choose({ series: next })}
             onContinue={() =>
               choose({
-                series: choice ?? firstChoice(initial.suggestedSeries, series),
+                series: choice ?? firstChoice(suggested, series),
                 step: 'position',
               })
             }

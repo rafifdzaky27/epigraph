@@ -11,7 +11,7 @@ import {
   RelationshipType,
 } from './enums';
 import { ErrorCode } from './errors';
-import { Id, Timestamp } from './ids';
+import { Id, SeriesPlace, Timestamp } from './ids';
 
 /**
  * Rows exactly as a device receives and stores them. The server builds them from visible data only.
@@ -76,8 +76,8 @@ export type BookPicture = z.infer<typeof BookPicture>;
 export const Book = z.object({
   id: Id,
   seriesId: Id.nullable(),
-  /** Position in the series, starting at 1. */
-  seriesNumber: z.int().min(1).nullable(),
+  /** Null for a book without a series. */
+  seriesNumber: SeriesPlace.nullable(),
   title: z.string().min(1),
   author: z.string().nullable(),
   cover: BookPicture.nullable(),

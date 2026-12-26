@@ -7,6 +7,9 @@ export type Id = z.infer<typeof Id>;
 
 export const newId = (): Id => uuidv7();
 
+/** Where a book stands in its series. A novella between two books has a place such as 2.5, a prequel one below 1. */
+export const SeriesPlace = z.number().min(0).max(9999).multipleOf(0.01);
+
 /** ISO 8601 in UTC, for example 2026-01-31T09:30:00.000Z. */
 export const Timestamp = z.iso.datetime();
 export type Timestamp = z.infer<typeof Timestamp>;

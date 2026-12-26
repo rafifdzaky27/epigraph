@@ -2,7 +2,7 @@ import { type Id, normalizeText } from '@epigraph/shared';
 import type { Db } from '../db/index';
 import { visibleIds, visibleRow } from '../db/visible';
 import { nameIn, pointsOf } from './recap-pictures';
-import type { Subject } from './subject';
+import { inTimeOf, type Subject } from './subject';
 
 /** More than these in one picture make every face less like its portrait. */
 export const MAX_PORTRAITS = 4;
@@ -24,7 +24,11 @@ export interface Portrait {
  * those in the recap of its chapter, because a scene often says only "the father" or "a young man". Only what the
  * reader sees already. A drawing of an earlier service is left out, because nobody is meant to look like it.
  */
-export const portraitsIn = (db: Db, ownerId: Id, subject: Subject, painter: string): Portrait[] => {
+export const portraitsIn = (db: Db, ownerId: Id, subject: Subject, painter: string): Portrait[] =>
+  // Somebody can look different later.
+  inTimeOf(db, ownerId, subject, () => collectPortraits(db, ownerId, subject, painter));
+
+const collectPortraits = (db: Db, ownerId: Id, subject: Subject, painter: string): Portrait[] => {
   const isOldDrawing = db
     .prepare<[Id, string], 1>("SELECT 1 FROM images WHERE id = ? AND origin = 'ai' AND drawn_by IS NOT ?")
     .pluck();

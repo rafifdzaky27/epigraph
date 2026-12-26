@@ -16,6 +16,9 @@ export interface EpubOptions {
   version?: 2 | 3;
   /** Adds the encryption file of a DRM scheme, for the "locked" state. */
   drm?: boolean;
+  /** The number in the series, as the file writes it. */
+  place?: string;
+  title?: string;
 }
 
 const escapeXml = (text: string) =>
@@ -62,7 +65,12 @@ interface TocEntry {
 
 const PART_WORDS = ['', 'One', 'Two'];
 
-export const buildTinyNovelEpub = ({ version = 3, drm = false }: EpubOptions = {}): Uint8Array => {
+export const buildTinyNovelEpub = ({
+  version = 3,
+  drm = false,
+  place = '1',
+  title: bookTitle = BOOK_TITLE,
+}: EpubOptions = {}): Uint8Array => {
   const pages: { id: string; href: string; html: string }[] = [];
   const add = (id: string, title: string, body: string) => {
     pages.push({ id, href: `${id}.xhtml`, html: page(title, body) });
@@ -71,7 +79,7 @@ export const buildTinyNovelEpub = ({ version = 3, drm = false }: EpubOptions = {
   const parts = new Map<number, TocEntry>();
 
   add('cover', 'Cover', '<div><img src="images/cover.png" alt="Cover"/></div>');
-  add('title', BOOK_TITLE, `<h1>${BOOK_TITLE}</h1><p>${BOOK_AUTHOR}</p>`);
+  add('title', bookTitle, `<h1>${bookTitle}</h1><p>${BOOK_AUTHOR}</p>`);
   add('copyright', 'Copyright', '<p>Written for automated tests. No rights reserved.</p>');
   toc.push({ label: 'Title Page', href: 'title.xhtml', children: [] });
 
@@ -120,16 +128,16 @@ export const buildTinyNovelEpub = ({ version = 3, drm = false }: EpubOptions = {
     version === 3
       ? `<meta property="belongs-to-collection" id="series">${SERIES_NAME}</meta>
 <meta refines="#series" property="collection-type">series</meta>
-<meta refines="#series" property="group-position">1</meta>
+<meta refines="#series" property="group-position">${place}</meta>
 <meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>`
       : `<meta name="cover" content="img-cover"/>
 <meta name="calibre:series" content="${SERIES_NAME}"/>
-<meta name="calibre:series_index" content="1.0"/>`;
+<meta name="calibre:series_index" content="${place === '1' ? '1.0' : place}"/>`;
   const opf = `<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="${version}.0" unique-identifier="uid">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
 <dc:identifier id="uid">urn:epigraph:tiny-novel:${version}</dc:identifier>
-<dc:title>${BOOK_TITLE}</dc:title>
+<dc:title>${bookTitle}</dc:title>
 <dc:creator>${BOOK_AUTHOR}</dc:creator>
 <dc:language>en</dc:language>
 ${extraMetadata}
@@ -170,7 +178,7 @@ ${pages.map(({ id }) => `<itemref idref="${id}"/>`).join('\n')}
     );
   } else {
     files['OEBPS/toc.ncx'] = strToU8(
-      `<?xml version="1.0" encoding="utf-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head/><docTitle><text>${BOOK_TITLE}</text></docTitle><navMap>${navPoints(toc)}</navMap></ncx>`,
+      `<?xml version="1.0" encoding="utf-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head/><docTitle><text>${bookTitle}</text></docTitle><navMap>${navPoints(toc)}</navMap></ncx>`,
     );
   }
   for (const { href, html } of pages) files[`OEBPS/${href}`] = strToU8(html);

@@ -18,6 +18,12 @@ export const ERRORS = {
   conflict: { status: 409, message: 'This changed on another device. Try again.' },
   nothing_read: { status: 409, message: 'Mark a chapter as read first.' },
   book_exists: { status: 409, message: 'This book is already in your library.' },
+  place_taken: { status: 409, message: 'Another book of this series has this number.' },
+  series_shared: {
+    status: 409,
+    message:
+      'This book shares its cards with other books of its series, so it cannot move. Remove it and add it again.',
+  },
   file_too_large: { status: 413, message: 'The file is too large.' },
   epub_drm: { status: 422, message: 'This file is locked by DRM and cannot be read.' },
   epub_invalid: { status: 422, message: 'This file is damaged or is not an EPUB.' },

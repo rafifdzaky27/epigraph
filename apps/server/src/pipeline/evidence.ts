@@ -53,16 +53,16 @@ interface ScopeRow {
 export const readScope = (db: Db, ownerId: Id, chapterId: Id): ReadScope | null => {
   const all = db
     .prepare<{ ownerId: Id; chapterId: Id }, ScopeRow>(
-      `SELECT c.id, c.ord, b.id AS bookId, b.series_id AS seriesId, b.series_number AS seriesNumber,
+      `SELECT c.id, c.ord, b.id AS bookId, b.series_id AS seriesId, b.series_place AS seriesNumber,
               b.id = here.book_id AS current,
               EXISTS (SELECT 1 FROM reads r WHERE r.owner_id = :ownerId AND r.chapter_id = c.id) AS ticked
-       FROM (SELECT c0.ord, c0.book_id, b0.series_id, b0.series_number
+       FROM (SELECT c0.ord, c0.book_id, b0.series_id, b0.series_place
              FROM chapters c0 JOIN books b0 ON b0.id = c0.book_id
              WHERE c0.id = :chapterId AND c0.owner_id = :ownerId AND b0.deleted_at IS NULL) here
        JOIN books b ON b.owner_id = :ownerId AND b.deleted_at IS NULL
-        AND (b.id = here.book_id OR (b.series_id = here.series_id AND b.series_number < here.series_number))
+        AND (b.id = here.book_id OR (b.series_id = here.series_id AND b.series_place < here.series_place))
        JOIN chapters c ON c.book_id = b.id AND c.included = 1 AND (b.id <> here.book_id OR c.ord <= here.ord)
-       ORDER BY b.id = here.book_id, b.series_number, c.ord`,
+       ORDER BY b.id = here.book_id, b.series_place, c.ord`,
     )
     .all({ ownerId, chapterId });
   const rows = all.filter((row) => row.ticked === 1);

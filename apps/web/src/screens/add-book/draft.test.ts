@@ -35,7 +35,17 @@ it('sends only what differs from the file', () => {
   ).toEqual([{ chapterId: 'c0', kind: 'prologue', number: null }]);
 });
 
-it('does not accept a series without a name or with a number below one', () => {
+it('does not accept a series without a name or with a number that is none', () => {
   expect(seriesChoice({ choice: 'new', seriesId: null, name: ' ', number: '1' })).toBeNull();
-  expect(seriesChoice({ choice: 'existing', seriesId: 's', name: '', number: '0' })).toBeNull();
+  const numbered = (number: string) => seriesChoice({ choice: 'existing', seriesId: 's', name: '', number });
+  for (const typed of ['', ' ', '-1', 'two', '1.234', '2.5.1']) expect(numbered(typed), typed).toBeNull();
+  for (const [typed, number] of [
+    ['2.5', 2.5],
+    ['2,5', 2.5],
+    ['0', 0],
+    [' 3 ', 3],
+    ['0.5', 0.5],
+  ] as const) {
+    expect(numbered(typed)).toMatchObject({ number });
+  }
 });

@@ -41,6 +41,7 @@ import {
   useNamedTexts,
   useThumb,
 } from '../../ui';
+import { useChapterName } from '../chapter-name';
 import { useViewParam } from '../mysteries/MysteryList';
 import { MysteryPage } from '../mysteries/MysteryPage';
 import {
@@ -81,7 +82,7 @@ const ClueRow = ({
   text: RichText;
   onDelete(): void;
 }) => {
-  const chapter = useChapter(clue.chapterId);
+  const chapterName = useChapterName(useChapter(clue.chapterId));
   return (
     <div className={styles.clue}>
       <div className={styles.clueText}>
@@ -98,7 +99,7 @@ const ClueRow = ({
           <IconButton
             icon={TrashIcon}
             size={18}
-            label={`Delete your clue${chapter ? ` from ${chapterLabel(chapter)}` : ''}`}
+            label={`Delete your clue${chapterName ? ` from ${chapterName}` : ''}`}
             onClick={onDelete}
           />
         )}
@@ -262,7 +263,7 @@ const Detail = ({ bookId, view }: { bookId: Id; view: MysteryView }) => {
   const navigate = useNavigate();
   const { query } = useViewParam();
   const chapters = useChapters(bookId);
-  const chapter = useChapter(summaryChapterId(mystery));
+  const chapterName = useChapterName(useChapter(summaryChapterId(mystery)));
   const [deleting, setDeleting] = useState(false);
   const solved = mystery.status === 'solved';
   const proposal = proposedAnswer(mystery);
@@ -283,7 +284,7 @@ const Detail = ({ bookId, view }: { bookId: Id; view: MysteryView }) => {
     if (unseen) dispatch({ type: 'seen.mark', payload: { targetType: 'mystery', targetIds: [mysteryId] } });
   }, [unseen, mysteryId, dispatch]);
 
-  const subtitle = proposal ? 'Needs review' : summaryLine(mystery, chapter ? chapterLabel(chapter) : null);
+  const subtitle = proposal ? 'Needs review' : summaryLine(mystery, chapterName);
 
   return (
     <>

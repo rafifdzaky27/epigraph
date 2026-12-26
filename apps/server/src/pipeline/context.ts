@@ -37,14 +37,20 @@ export const lookUpMention = (refs: KnownRefs, { kind, ref }: AiMention): Id | n
  * although a check held it back. The other ticks are taken away, the normal visibility rules run, and the
  * change is rolled back. Nothing else can run in between, because SQLite calls are synchronous here.
  */
-export const withOnly = <T>(db: Db, ownerId: Id, chapterIds: Id[], work: () => T): T => {
+export const withOnly = <T>(
+  db: Db,
+  ownerId: Id,
+  chapterIds: Id[],
+  work: () => T,
+  { keepsRevealed = false } = {},
+): T => {
   db.exec('SAVEPOINT only');
   try {
     db.prepare(
       `DELETE FROM reads WHERE owner_id = ? AND chapter_id NOT IN (SELECT value FROM json_each(?))
          AND chapter_id IN (SELECT id FROM chapters WHERE included = 1)`,
     ).run(ownerId, JSON.stringify(chapterIds));
-    for (const table of ['recaps', 'images']) {
+    for (const table of keepsRevealed ? [] : ['recaps', 'images']) {
       db.prepare(`UPDATE ${table} SET user_revealed_at = NULL WHERE owner_id = ?`).run(ownerId);
     }
     return work();
@@ -52,6 +58,41 @@ export const withOnly = <T>(db: Db, ownerId: Id, chapterIds: Id[], work: () => T
     db.exec('ROLLBACK TO only');
     db.exec('RELEASE only');
   }
+};
+
+/**
+ * What the reader knew at the end of this book: later books of the series count as not read. A recap of book 1 can
+ * still get pictures while the reader is in book 3, and must not show what somebody looks like by then.
+ */
+export const asOfBook = <T>(db: Db, ownerId: Id, bookId: Id, work: () => T): T => {
+  const known = db
+    .prepare<{ ownerId: Id; bookId: Id }, Id>(
+      `SELECT r.chapter_id FROM reads r JOIN chapters ch ON ch.id = r.chapter_id
+       JOIN books b ON b.id = ch.book_id JOIN books here ON here.id = :bookId
+       WHERE r.owner_id = :ownerId
+         AND (b.id = here.id OR (b.series_id = here.series_id AND b.series_place < here.series_place))`,
+    )
+    .pluck()
+    .all({ ownerId, bookId });
+  return withOnly(db, ownerId, known, work, { keepsRevealed: true });
+};
+
+/**
+ * What the reader knew right after this chapter, for a picture that stands beside its recap or shows somebody whom
+ * they meet there. With more, the picture would stay hidden from a reader who has only come so far.
+ */
+export const asOfChapter = <T>(db: Db, ownerId: Id, chapterId: Id, work: () => T): T => {
+  const known = db
+    .prepare<{ ownerId: Id; chapterId: Id }, Id>(
+      `SELECT r.chapter_id FROM reads r JOIN chapters ch ON ch.id = r.chapter_id
+       JOIN books b ON b.id = ch.book_id
+       JOIN chapters last ON last.id = :chapterId JOIN books here ON here.id = last.book_id
+       WHERE r.owner_id = :ownerId AND ((b.id = here.id AND ch.ord <= last.ord)
+         OR (b.series_id = here.series_id AND b.series_place < here.series_place))`,
+    )
+    .pluck()
+    .all({ ownerId, chapterId });
+  return withOnly(db, ownerId, known, work, { keepsRevealed: true });
 };
 
 /**
@@ -100,8 +141,8 @@ export const describeKnowledge = (
     cardKeys.set(card.id, key);
     if (named([card.name, ...card.aliases])) detailed.add(card.id);
   });
-  // A name wins over an alias of another card.
-  for (const card of context.cards) cards.set(normalizeText(card.name), card.id);
+  // A name wins over an alias of another card, and of two cards with one name the older one, as in `publish`.
+  for (const card of [...context.cards].reverse()) cards.set(normalizeText(card.name), card.id);
   for (const card of context.cards) {
     for (const alias of card.aliases) {
       if (!cards.has(normalizeText(alias))) cards.set(normalizeText(alias), card.id);

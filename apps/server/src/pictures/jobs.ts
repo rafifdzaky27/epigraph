@@ -34,6 +34,14 @@ import {
   rememberUndrawn,
 } from './card-wishes';
 import { checkPictures, USABLE_FIT } from './check';
+import {
+  forgetEarly,
+  lateWishes,
+  openPictureOfCard,
+  openPicturesOfWishes,
+  rememberEarly,
+  wantsEarlyPicture,
+} from './early';
 import { drawCard, drawMoment } from './generate';
 import { judgeFinds } from './judge-again';
 import { createNamedTest } from './named';
@@ -52,7 +60,7 @@ import {
   wantsSearch,
 } from './search-memory';
 import { addToCard, storeImage, storePrepared } from './store';
-import { MAIN_FACTS, type Subject, subjectOf, wishSubject } from './subject';
+import { inTimeOf, MAIN_FACTS, type Subject, subjectOf, wishSubject } from './subject';
 
 const SEARCH_LIMIT = 16;
 const WISH_LIMIT = 6;
@@ -135,9 +143,12 @@ const bookPicture = async (
 const pictureOfCard = (db: Db, ownerId: Id, recap: RecapRow, cardId: Id | null, used: ReadonlySet<Id>) => {
   const all = recapsOf(db, ownerId, recap.bookId);
   const here = all.recaps.find(({ id }) => id === recap.id);
-  const card = cardId && all.cardOf(cardId);
-  const picture = here && card ? all.pick(card, here) : null;
-  return picture && !used.has(picture.imageId) ? picture : null;
+  if (!here || !cardId) return null;
+  return all.inTimeOfRecap(here, () => {
+    const card = all.cardOf(cardId);
+    const picture = card ? all.pick(card, here) : null;
+    return picture && !used.has(picture.imageId) ? picture : null;
+  });
 };
 
 /** False when a recap nearby shows the picture already. */
@@ -355,6 +366,7 @@ const takeFromCard = (db: Db, ownerId: Id, cardId: Id, imageIds: readonly Id[]):
        WHERE id = :cardId AND owner_id = :ownerId`,
     ).run({ rev, gone: JSON.stringify(imageIds), best: best ?? null, cardId, ownerId });
     if (!best) forgetSearch(db, cardId);
+    forgetEarly(db, cardId);
     return spreadPictures(db, ownerId) ?? rev;
   });
 
@@ -470,6 +482,65 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
   events.publish(run.ownerId, { type: 'sync', rev: spreadPictures(db, run.ownerId) ?? rev });
 };
 
+/**
+ * Gives a card a picture that can be seen from the first chapter with this card on, for somebody who begins the
+ * book again: one that it has already, or else a drawing made from what that chapter tells.
+ */
+const givePictureForStart = async (run: JobRun, services: Services, cardId: Id): Promise<void> => {
+  const { db, events } = services;
+  if (!wantsEarlyPicture(db, run.ownerId, cardId)) return;
+  leaveRoomThisWeek(services, { extra: true });
+  const start = await openPictureOfCard(services, run, cardId);
+  if (start && painterOf(services)) {
+    const { subject, card } = start;
+    const drawn = await drawCard(services, run, subject, card);
+    if (drawn) {
+      const image = {
+        bookId: subject.bookId,
+        origin: 'ai' as const,
+        alwaysVisible: false,
+        doubtful: false,
+        chapterId: null,
+        deps: drawn.chapterIds,
+        description: drawn.description,
+        artist: null,
+        sourceName: null,
+        sourceUrl: null,
+        drawnBy: drawn.drawnBy,
+      };
+      const imageId = await storePrepared(services, run.ownerId, image, drawn.picture);
+      // The present picture stays the face of the card. This one shows while that one is hidden.
+      const rev = transact(db, () => {
+        const next = nextRev(db, run.ownerId);
+        addToCard(db, run.ownerId, { cardId, imageId, role: 'gallery' }, next);
+        return next;
+      });
+      events.publish(run.ownerId, { type: 'sync', rev });
+    }
+  }
+  rememberEarly(db, cardId);
+};
+
+const heroOf = (db: Db, ownerId: Id, cardId: Id): Id | null =>
+  visibleRow(db, ownerId, 'card', cardId)?.data.heroImageId ?? null;
+
+/** A job of a card finds its picture, and the next one makes sure that it can be seen from the first chapter on. */
+const runCardJob = async (run: JobRun, services: Services, cardId: Id): Promise<void> => {
+  const { db, jobs } = services;
+  const before = heroOf(db, run.ownerId, cardId);
+  await illustrateCard(run, services, cardId);
+  if (heroOf(db, run.ownerId, cardId) === before) return givePictureForStart(run, services, cardId);
+  if (!run.bookId || !run.chapterId || !wantsEarlyPicture(db, run.ownerId, cardId)) return;
+  jobs.enqueue(run.ownerId, {
+    kind: 'recap_pictures',
+    bookId: run.bookId,
+    chapterId: run.chapterId,
+    targetId: cardId,
+    dedupeKey: `early_picture:${cardId}`,
+  });
+  mainCardsFirst(db);
+};
+
 /** Cards whose picture was tried for a scene. Without this, each scene with them would try again. */
 const triedFaces = new Set<Id>();
 
@@ -483,9 +554,12 @@ const facesFirst = async (run: JobRun, services: Services, subject: Subject): Pr
   for (const cardId of visibleIds(db, run.ownerId, subject.bookId).card ?? []) {
     const card = visibleRow(db, run.ownerId, 'card', cardId)?.data;
     if (card?.kind !== 'character' || triedFaces.has(cardId) || !nameIn(card, subject.name)) continue;
-    if (card.heroImageId && !hasPoorDrawing(db, cardId, painter)) continue;
+    const isMissing = !card.heroImageId || hasPoorDrawing(db, cardId, painter);
+    const isLate = () => !inTimeOf(db, run.ownerId, subject, () => heroOf(db, run.ownerId, cardId));
+    if (!isMissing && !(isLate() && wantsEarlyPicture(db, run.ownerId, cardId))) continue;
     try {
-      await illustrateCard(run, services, cardId);
+      if (isMissing) await illustrateCard(run, services, cardId);
+      if (isLate()) await givePictureForStart(run, services, cardId);
       triedFaces.add(cardId);
     } catch (error) {
       run.signal.throwIfAborted();
@@ -588,10 +662,10 @@ const placePictures = (
       .get(recapId, ownerId);
     if (!json) return null;
     const body = JSON.parse(json) as RecapBody;
-    const again = new Map(placed.map(({ wish, imageId }) => [wish.blockId, imageId]));
+    const again = new Map(placed.map(({ wish, imageId, caption }) => [wish.blockId, { imageId, caption }]));
     const inPlace = new Set(body.blocks.map(({ id }) => id));
     const blocks = body.blocks.flatMap((block) => [
-      block.type === 'picture' ? { ...block, imageId: again.get(block.id) ?? block.imageId } : block,
+      block.type === 'picture' ? { ...block, ...again.get(block.id) } : block,
       ...placed
         .filter(({ wish }) => wish.afterBlockId === block.id && !inPlace.has(wish.blockId))
         .map(
@@ -624,7 +698,7 @@ const placePictures = (
 export const runRecapPicturesJob: JobHandler = async (run, services) => {
   const { db, events, jobs } = services;
   if (run.targetId && visibleRow(db, run.ownerId, 'card', run.targetId)) {
-    return illustrateCard(run, services, run.targetId);
+    return runCardJob(run, services, run.targetId);
   }
   const recap = db
     .prepare<[Id | null, Id], RecapRow>(
@@ -643,6 +717,20 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
   const inPlace = new Set(body?.blocks.map((block) => block.id));
   const wishes = pictureWishes(db, run.ownerId, recap.id);
   let left = body?.doubtfulPictures ?? 0;
+  if (body) {
+    const late = lateWishes(db, recap, body, wishes);
+    const save = db.prepare('UPDATE recaps SET wishes = ? WHERE id = ?');
+    await openPicturesOfWishes(
+      services,
+      run,
+      body,
+      late,
+      (wish) => wishSubject(db, run.ownerId, recap, wish),
+      () => save.run(JSON.stringify(wishes), recap.id),
+    );
+  }
+  /** Pictures that somebody who has only come to this chapter does not see. They explain nothing there. */
+  const late = body ? lateWishes(db, recap, body, wishes, { withTried: true }) : [];
 
   /** False when the recap was hidden meanwhile. */
   const fill = async (
@@ -721,12 +809,27 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
   if (placed.length > 0) save('searching');
 
   let noQuota: JobError | null = null;
-  const explains = () => wishes.filter(({ blockId }) => inPlace.has(blockId)).length + fromWishes();
+  const explains = () =>
+    wishes.filter((wish) => inPlace.has(wish.blockId) && !late.includes(wish)).length + fromWishes();
   const fromWishes = () => placed.filter(({ wish }) => wishes.includes(wish)).length;
   for (const wish of open) {
     if (noQuota || explains() >= ENOUGH || room() <= 0) break;
     if (!wish.drawing || placed.some((item) => item.wish === wish)) continue;
     const { drawing } = wish;
+    try {
+      const result = await fill(wish, () => drawingFor(services, run, recap, wish, drawing));
+      if (!result) return;
+      save('searching');
+    } catch (error) {
+      if (!(error instanceof JobError) || error.code !== 'picture_quota') throw error;
+      noQuota = error;
+    }
+  }
+  // A picture that tells of later chapters is a poor one here, when it is all that the recap has.
+  const toReplace = explains() === 0 ? late.filter(({ drawing }) => drawing).slice(0, 1) : [];
+  for (const wish of toReplace) {
+    const { drawing } = wish;
+    if (noQuota || !drawing) break;
     try {
       const result = await fill(wish, () => drawingFor(services, run, recap, wish, drawing));
       if (!result) return;

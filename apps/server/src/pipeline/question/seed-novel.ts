@@ -35,6 +35,7 @@ export const seedNovel = (
     id: book,
     series_id: series,
     series_number: 1,
+    series_place: 1,
     state: 'active',
     title: 'The Lamp on Gull Rock',
     file_id: file,

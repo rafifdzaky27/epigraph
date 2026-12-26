@@ -84,6 +84,8 @@ export interface JobQueue {
   retry(ownerId: Id, jobId: Id): Job;
   /** Stops waiting and running jobs and forgets failed ones, for example recaps of unticked chapters. */
   cancel(ownerId: Id, dedupeKeys: string[]): void;
+  /** Stops the running jobs of these books and lets them begin again, because something they started with has changed. */
+  restart(ownerId: Id, bookIds: Id[]): void;
   /** Unfinished and failed jobs in the order they will run, at most 100. */
   list(ownerId: Id): Job[];
   /** Starts the worker. Jobs that were running at the last stop are queued again. */

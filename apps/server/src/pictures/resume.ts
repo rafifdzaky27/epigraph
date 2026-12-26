@@ -3,8 +3,16 @@ import type { Id, RecapBody } from '@epigraph/shared';
 import { type Db, nextRev, transact } from '../db/index';
 import { type PictureWish, SEARCH_VERSION } from '../pipeline/wishes';
 import type { Services } from '../services';
-import { cardJobKey, hasPoorDrawing, mainCardsFirst, mayBeDrawnNow, recapPicturesOrd } from './card-wishes';
+import {
+  cardJobKey,
+  cardsWithoutPicture,
+  hasPoorDrawing,
+  mainCardsFirst,
+  mayBeDrawnNow,
+  recapPicturesOrd,
+} from './card-wishes';
 import { withoutRemark } from './check';
+import { lateWishes, wantsEarlyPicture } from './early';
 import { removeMistaken } from './jobs';
 import { oldFinds } from './judge-again';
 import { oldDrawings } from './old-drawings';
@@ -84,21 +92,26 @@ const openForSearch = (db: Db): void => {
   });
 };
 
-/** Opens recaps that show a drawing of an earlier `DRAWING_VERSION`, or fan art of an earlier `JUDGE_VERSION`. */
+/**
+ * Opens recaps that show a drawing of an earlier `DRAWING_VERSION`, fan art of an earlier `JUDGE_VERSION`, or a
+ * picture that needs later chapters.
+ */
 const openForReview = (services: Services): void => {
   const { db } = services;
   const painter = painterOf(services);
   const recaps = db
-    .prepare<[], { id: Id; body: string; wishes: string }>(
-      `SELECT id, body, wishes FROM recaps
+    .prepare<[], { id: Id; chapterId: Id; body: string; wishes: string }>(
+      `SELECT id, chapter_id AS chapterId, body, wishes FROM recaps
        WHERE pictures_state = 'done' AND json_array_length(coalesce(wishes, '[]')) > 0`,
     )
     .all();
   const open = db.prepare("UPDATE recaps SET pictures_state = 'searching' WHERE id = ?");
   transact(db, () => {
-    for (const { id, body, wishes } of recaps) {
+    for (const { id, chapterId, body, wishes } of recaps) {
       const recap = [db, id, JSON.parse(body), JSON.parse(wishes)] as const;
-      if (oldDrawings(...recap, painter).length > 0 || oldFinds(...recap).length > 0) open.run(id);
+      const isLate = () => lateWishes(db, { id, chapterId }, recap[2], recap[3]).length > 0;
+      if (oldDrawings(...recap, painter).length > 0 || oldFinds(...recap).length > 0 || isLate())
+        open.run(id);
     }
   });
 };
@@ -187,23 +200,34 @@ const judgeAgain = ({ db, jobs }: { db: Db; jobs: Services['jobs'] }): void => {
   });
 };
 
-/** Cards that a poorer service drew, or whose drawings earlier rules refused. They come before the recaps, whose drawings show the same people. */
+/**
+ * Cards that a poorer service drew, whose drawings earlier rules refused, or whose picture needs later chapters. They
+ * come before the recaps, whose drawings show the same people.
+ */
 const drawCardsAgain = (services: Services): void => {
   const { db, jobs } = services;
   const painter = painterOf(services);
   const cards = db
     .prepare<[], { id: Id; ownerId: Id; bookId: Id; chapterId: Id }>(
       `SELECT c.id, c.owner_id AS ownerId, ch.book_id AS bookId, ch.id AS chapterId, min(ch.ord) FROM cards c
-       LEFT JOIN images i ON i.id = c.hero_image_id
        JOIN card_facts f ON f.card_id = c.id
        JOIN chapters ch ON ch.id = f.chapter_id
        JOIN reads r ON r.owner_id = c.owner_id AND r.chapter_id = ch.id
-       WHERE c.hero_image_id IS NULL OR i.origin = 'ai'
        GROUP BY c.id`,
     )
     .all();
+  const wasSearched = db.prepare<[Id], 1>('SELECT 1 FROM picture_rounds WHERE card_id = ?').pluck();
   for (const { id, ownerId, bookId, chapterId } of cards) {
-    if (!hasPoorDrawing(db, id, painter) && !(painter && mayBeDrawnNow(db, id))) continue;
+    const needsEarly = (cardId: Id) => wantsEarlyPicture(db, ownerId, cardId);
+    // Words for ideas could not get a picture before, so no recap asked for one.
+    const isNew = () => cardsWithoutPicture(db, ownerId, [id]).length > 0 && !wasSearched.get(id);
+    if (
+      !hasPoorDrawing(db, id, painter) &&
+      !(painter && mayBeDrawnNow(db, id)) &&
+      !isNew() &&
+      !needsEarly(id)
+    )
+      continue;
     const dedupeKey = cardJobKey(id);
     jobs.enqueue(ownerId, { kind: 'recap_pictures', bookId, chapterId, targetId: id, dedupeKey });
   }

@@ -95,6 +95,8 @@ export interface TextFieldProps {
   onChange(value: string): void;
   multiline?: boolean;
   type?: HTMLInputTypeAttribute;
+  /** Which keys a phone shows. */
+  keys?: 'decimal';
   placeholder?: string;
   maxLength?: number;
   /** Takes the focus when a sheet opens. */
@@ -110,6 +112,7 @@ export const TextField = ({
   onChange,
   multiline,
   type = 'text',
+  keys,
   placeholder,
   maxLength,
   focusFirst,
@@ -134,7 +137,7 @@ export const TextField = ({
       {multiline ? (
         <textarea {...shared} onChange={(event) => onChange(event.target.value)} />
       ) : (
-        <input {...shared} type={type} onChange={(event) => onChange(event.target.value)} />
+        <input {...shared} type={type} inputMode={keys} onChange={(event) => onChange(event.target.value)} />
       )}
       {problem && (
         <p id={`${id}-problem`} className="t-small" role="alert">

@@ -1,5 +1,6 @@
 import type { Chapter } from '../entities';
 import type { ChapterKind } from '../enums';
+import { normalizeText } from './quotes';
 
 type Ordered = Pick<Chapter, 'ord'>;
 type Labelled = Pick<Chapter, 'kind' | 'number' | 'ord'>;
@@ -94,11 +95,20 @@ export const chaptersUpTo = <T extends Readable>(chapters: readonly T[], chapter
 export const notRevealedSentence = (asOf: Labelled): string =>
   `This has not been revealed as of ${chapterLabel(asOf)}.`;
 
+/** Two catalogues rarely write a series the same way: "The Harrow Quay Series" and "Harrow Quay". */
+export const isSameSeries = (a: string, b: string): boolean => {
+  const plain = (name: string) =>
+    normalizeText(name)
+      .replace(/^the /, '')
+      .replace(/ (series|saga|trilogy)$/, '');
+  return plain(a) === plain(b);
+};
+
 /** Names a chapter in prompts. `book` is the position in the series and is left out for the current book. */
 export const chapterKey = (ord: number, book?: number): string =>
   book === undefined ? `ch-${ord}` : `book-${book}-ch-${ord}`;
 
 export const parseChapterKey = (key: string): { ord: number; book: number | null } | null => {
-  const match = /^(?:book-(\d+)-)?ch-(\d+)$/.exec(key.trim());
+  const match = /^(?:book-(\d+(?:\.\d+)?)-)?ch-(\d+)$/.exec(key.trim());
   return match ? { ord: Number(match[2]), book: match[1] === undefined ? null : Number(match[1]) } : null;
 };

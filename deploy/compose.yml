@@ -31,6 +31,7 @@ services:
       CODEX_TEXT_MODEL_LIGHT: ${CODEX_TEXT_MODEL_LIGHT:-}
       HOME: /tmp
       SEARXNG_URL: http://searxng:8080
+      WIKIDATA_URL: https://query.wikidata.org/sparql
     volumes:
       - data:/data
       - claude:/claude

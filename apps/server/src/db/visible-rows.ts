@@ -17,6 +17,7 @@ import type {
   SyncRowOf,
   SyncType,
 } from '@epigraph/shared';
+import { normalizeText } from '@epigraph/shared';
 import { calmTitle } from './calm-title';
 import { holdsName } from './holds-name';
 import type { Db } from './index';
@@ -26,6 +27,7 @@ import {
   holdsHiddenNameSql,
   POSITION,
   visibleCardSql,
+  visibleClueSql,
   visibleImageSql,
   visibleMysterySql,
   visibleSql,
@@ -241,7 +243,7 @@ interface RawRows {
     id: Id;
     rev: Rev;
     series_id: Id | null;
-    series_number: number | null;
+    series_place: number | null;
     title: string;
     author: string | null;
     cover_image_id: Id | null;
@@ -435,7 +437,7 @@ const buildBooks = (read: Reader, books: RawRows['book'][]): EntityMap['book'][]
     return {
       id: book.id,
       seriesId: book.series_id,
-      seriesNumber: book.series_number,
+      seriesNumber: book.series_place,
       title: book.title,
       author: book.author,
       cover: pictureOf(book.cover_image_id),
@@ -538,6 +540,9 @@ const buildRecaps = (read: Reader, recaps: RawRows['recap'][]): EntityMap['recap
   }));
 };
 
+/** As `USABLE_FIT` of the picture check. */
+const USABLE = 3;
+
 const buildCards = (read: Reader, cards: RawRows['card'][]): Card[] => {
   const ids = cards.map((card) => card.id);
   const childrenSql = (table: string, entity: DepEntity, visible = visibleSql(entity, 'x.id')) =>
@@ -566,8 +571,14 @@ const buildCards = (read: Reader, cards: RawRows['card'][]): Card[] => {
     origin: 'ai' | 'user';
     created_at: string;
   }>(childrenSql('card_summaries', 'card_summary', visibleSummarySql('x')), ids);
-  const imageRows = read.all<{ card_id: Id; image_id: Id; role: CardImage['role'] }>(
-    `SELECT x.card_id, x.image_id, x.role FROM card_images x JOIN images i ON i.id = x.image_id
+  const imageRows = read.all<{
+    card_id: Id;
+    image_id: Id;
+    role: CardImage['role'];
+    fit: number | null;
+    doubtful: 0 | 1;
+  }>(
+    `SELECT x.card_id, x.image_id, x.role, x.fit, i.doubtful FROM card_images x JOIN images i ON i.id = x.image_id
      WHERE x.card_id IN (SELECT value FROM json_each(:ids)) AND ${visibleImageSql('i')}
      ORDER BY x.created_at, x.image_id`,
     ids,
@@ -629,7 +640,13 @@ const buildCards = (read: Reader, cards: RawRows['card'][]): Card[] => {
             .flatMap((row) => ownNames.find((first) => holdsName(first.name, row.name)) ?? []);
       return held.flatMap((row) => nameDeps(row.id).chapterIds);
     };
-    const hero = [card.user_hero_image_id, card.hero_image_id].find((id) => id !== null && heroes.has(id));
+    /** A picture from a later book hides with its chapters. Then an older one is the face again. */
+    const older = images(card.id)
+      .filter(({ role, fit, doubtful }) => role === 'gallery' && doubtful === 0 && (fit ?? USABLE) >= USABLE)
+      .sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0))[0]?.image_id;
+    const hero =
+      [card.user_hero_image_id, card.hero_image_id].find((id) => id !== null && heroes.has(id)) ??
+      (card.hero_image_id === null ? null : older);
     return {
       id: card.id,
       seriesId: card.series_id,
@@ -692,7 +709,7 @@ const buildMysteries = (read: Reader, mysteries: RawRows['mystery'][]): Mystery[
   }>(
     `SELECT x.* FROM clues x JOIN chapters ch ON ch.id = x.chapter_id JOIN books b ON b.id = ch.book_id
      WHERE x.owner_id = :ownerId AND x.mystery_id IN (SELECT value FROM json_each(:ids))
-       AND x.deleted_at IS NULL AND (x.origin = 'user' OR ${visibleSql('clue', 'x.id')})
+       AND x.deleted_at IS NULL AND ${visibleClueSql('x')}
      ORDER BY ${POSITION}, x.id`,
     ids,
   );
@@ -723,7 +740,13 @@ const buildMysteries = (read: Reader, mysteries: RawRows['mystery'][]): Mystery[
 
   return mysteries.map((mystery) => {
     const ownClues = clues(mystery.id);
-    const ownAnswers = answers(mystery.id);
+    // Two chapters can give the same answer, and each one is stored, so that it stays without the other.
+    const ownAnswers = answers(mystery.id)
+      .sort((a, b) => Number(b.user_state === 'accepted') - Number(a.user_state === 'accepted'))
+      .filter(
+        (answer, index, all) =>
+          all.findIndex(({ text }) => normalizeText(text) === normalizeText(answer.text)) === index,
+      );
     const accepted = ownAnswers.some((answer) => answer.user_state === 'accepted');
     return {
       id: mystery.id,
@@ -740,7 +763,7 @@ const buildMysteries = (read: Reader, mysteries: RawRows['mystery'][]): Mystery[
       clues: ownClues.map((clue) => ({
         id: clue.id,
         chapterId: clue.chapter_id,
-        deps: clue.origin === 'user' ? [] : clueDeps(clue.id).chapterIds,
+        deps: clue.origin === 'ai' ? clueDeps(clue.id).chapterIds : clue.quote ? [clue.chapter_id] : [],
         text: clue.text,
         quote: clue.quote,
         origin: clue.origin,

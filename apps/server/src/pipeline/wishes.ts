@@ -34,6 +34,8 @@ export interface PictureWish extends Pick<AiPictureWish, 'subject' | 'caption' |
   drawnBy?: string;
   /** The `JUDGE_VERSION` by which the fan art was judged. */
   judged?: number;
+  /** The `EARLY_VERSION` by which a picture that needs later chapters was judged once more. */
+  early?: number;
   /** Fan art that was taken away from this moment, and must not come back. */
   refused?: Id[];
 }

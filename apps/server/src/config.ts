@@ -19,6 +19,7 @@ const Env = z
     ACCESS_SYNC_AUDIENCE: optional,
     PUBLIC_URL: z.preprocess(empty, z.url().optional()),
     SEARXNG_URL: z.preprocess(empty, z.url().optional()),
+    WIKIDATA_URL: z.preprocess(empty, z.url().optional()),
     PICTURE_ENGINE: z.preprocess(empty, z.enum(['cloudflare', 'codex']).default('cloudflare')),
     CODEX_HOME: optional,
     CODEX_MODEL: z.preprocess(empty, z.string().default('gpt-6-luna')),
@@ -82,6 +83,8 @@ export interface Config {
     cloudflare: { accountId: string; token: string } | null;
     requestsPerDay: number;
   };
+  /** Where the series of a new book is looked up. */
+  wikidataUrl: string | null;
   version: string;
 }
 
@@ -130,6 +133,7 @@ export const loadConfig = (source: Record<string, string | undefined> = process.
           : null,
       requestsPerDay: env.PICTURE_REQUESTS_PER_DAY,
     },
+    wikidataUrl: env.WIKIDATA_URL ?? null,
     version: env.GIT_SHA,
   };
 };

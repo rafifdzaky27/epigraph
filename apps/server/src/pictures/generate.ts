@@ -136,7 +136,7 @@ const OPENING: Record<Subject['kind'], string> = {
   map: 'A view from high above over a landscape',
 };
 
-const MOMENTS = new Set<Subject['kind']>(['scene', 'place', 'group']);
+const MOMENTS = new Set<Subject['kind']>(['scene', 'place', 'group', 'term']);
 
 /** Written in code, so that the image service gets only checked facts from the book. */
 export const imagePrompt = (
@@ -428,7 +428,8 @@ const drawOne = async (
     const picture = await drawPaid(services, run, subject, told.order, painter, references);
     if (!picture) return null;
     requireTicked(services.db, run.ownerId, needs);
-    const ordered = { order: order.lines.join(' ') };
+    // A card is ordered with all its facts, of which the picture shows one.
+    const ordered = { order: (subject.cardId === null ? order : told.order).lines.join(' ') };
     const [verdict] = await checkGenerated(services, run, subject, [picture], [], needs, ordered);
     if (!verdict) return null;
     if (verdict.verdict !== 'safe' || verdict.fit < USABLE_FIT) {

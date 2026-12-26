@@ -20,7 +20,9 @@ import { linkPositions } from '../kosync/index';
 import { untickChapters } from '../ops/reads';
 import { describePicture, storeImage } from '../pictures/index';
 import type { Services } from '../services';
+import { findSeries } from './find-series';
 import { toPassages } from './passages';
+import { changeSeries, chooseSeries, listSeries, placeBook } from './series';
 import { receiveUpload } from './upload';
 
 interface BookRow {
@@ -29,7 +31,7 @@ interface BookRow {
   title: string;
   author: string | null;
   suggested_series: string | null;
-  suggested_series_number: number | null;
+  suggested_series_place: number | null;
   cover_image_id: Id | null;
 }
 
@@ -53,7 +55,7 @@ const CHAPTER_COLUMNS =
 const findBook = (db: Db, ownerId: Id, bookId: Id): BookRow => {
   const book = db
     .prepare<[Id, Id], BookRow>(
-      `SELECT id, state, title, author, suggested_series, suggested_series_number, cover_image_id
+      `SELECT id, state, title, author, suggested_series, suggested_series_place, cover_image_id
        FROM books WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`,
     )
     .get(bookId, ownerId);
@@ -129,7 +131,7 @@ export const getDraft = (
     suggestedSeries:
       book.suggested_series === null
         ? null
-        : { name: book.suggested_series, number: book.suggested_series_number },
+        : { name: book.suggested_series, number: book.suggested_series_place },
     chapters: rows.map((row) => {
       const showTitle = showAll || isOpen(row);
       const showPart = row.part_ord === null || showAll || openParts.has(row.part_ord);
@@ -184,7 +186,7 @@ const insertDraft = (
   const rev = nextRev(db, ownerId);
   db.prepare(
     `INSERT INTO books (id, owner_id, state, title, author, language, file_id, file_sha256, kosync_document,
-       suggested_series, suggested_series_number, rev, created_at)
+       suggested_series, suggested_series_place, rev, created_at)
      VALUES (?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     book.id,
@@ -305,34 +307,6 @@ export const importBook = async (
   }
 };
 
-/** The id of the chosen series, which is created when its name is new. */
-const chooseSeries = (db: Db, ownerId: Id, choice: ConfirmBook['series'], rev: number): Id | null => {
-  if (choice.kind === 'none') return null;
-  if (choice.kind === 'existing') {
-    const found = db
-      .prepare('SELECT 1 FROM series WHERE id = ? AND owner_id = ? AND deleted_at IS NULL')
-      .get(choice.seriesId, ownerId);
-    if (!found) throw new ApiError('not_found');
-    return choice.seriesId;
-  }
-  const same = db
-    .prepare<[Id, string], Id>(
-      'SELECT id FROM series WHERE owner_id = ? AND name = ? COLLATE NOCASE AND deleted_at IS NULL',
-    )
-    .pluck()
-    .get(ownerId, choice.name);
-  if (same) return same;
-  const id = newId();
-  db.prepare('INSERT INTO series (id, owner_id, name, rev, created_at) VALUES (?, ?, ?, ?, ?)').run(
-    id,
-    ownerId,
-    choice.name,
-    rev,
-    now(),
-  );
-  return id;
-};
-
 /** Applies the corrections, sets the series, activates the book and ticks the chapters. */
 export const confirmBook = (services: Services, ownerId: Id, bookId: Id, input: ConfirmBook): void => {
   const { db, jobs, events } = services;
@@ -359,19 +333,12 @@ export const confirmBook = (services: Services, ownerId: Id, bookId: Id, input: 
     }
 
     const next = nextRev(db, ownerId);
-    const seriesId = chooseSeries(db, ownerId, input.series, next);
+    const { series } = input;
+    const seriesId = chooseSeries(db, ownerId, series, next);
+    placeBook(db, ownerId, bookId, seriesId, series.kind === 'none' ? null : series.number, next);
     db.prepare(
-      `UPDATE books SET state = 'active', title = ?, author = ?, series_id = ?, series_number = ?, rev = ?
-       WHERE id = ? AND owner_id = ?`,
-    ).run(
-      input.title,
-      input.author || null,
-      seriesId,
-      input.series.kind === 'none' ? null : input.series.number,
-      next,
-      bookId,
-      ownerId,
-    );
+      "UPDATE books SET state = 'active', title = ?, author = ?, rev = ? WHERE id = ? AND owner_id = ?",
+    ).run(input.title, input.author || null, next, bookId, ownerId);
     const update = db.prepare(
       'UPDATE chapters SET kind = ?, number = ?, included = ?, rev = ? WHERE id = ? AND owner_id = ?',
     );
@@ -465,17 +432,6 @@ export const removeBook = (services: Services, ownerId: Id, bookId: Id): void =>
   events.publish(ownerId, { type: 'status' });
 };
 
-export const listSeries = (services: Services, ownerId: Id): { id: Id; name: string; nextNumber: number }[] =>
-  services.db
-    .prepare<[Id], { id: Id; name: string; nextNumber: number }>(
-      `SELECT s.id, s.name, coalesce(max(b.series_number), 0) + 1 AS nextNumber
-       FROM series s
-       LEFT JOIN books b ON b.series_id = s.id AND b.state = 'active' AND b.deleted_at IS NULL
-       WHERE s.owner_id = ? AND s.deleted_at IS NULL
-       GROUP BY s.id ORDER BY s.name COLLATE NOCASE`,
-    )
-    .all(ownerId);
-
 export const revealTitle = (
   services: Services,
   ownerId: Id,
@@ -540,6 +496,13 @@ export const bookRoutes = (app: App, services: Services): void => {
     removeBook(services, ownerId, params.id);
     return { ok: true as const };
   });
+  route(app, api.changeSeries, ({ ownerId, params, body }) => {
+    changeSeries(services, ownerId, params.id, body.series);
+    return { ok: true as const };
+  });
+  route(app, api.findSeries, async ({ ownerId, params }) => ({
+    series: await findSeries(services, ownerId, params.id),
+  }));
   route(app, api.listSeries, ({ ownerId }) => ({ series: listSeries(services, ownerId) }));
   route(app, api.revealTitle, ({ ownerId, params }) => revealTitle(services, ownerId, params.id));
 };

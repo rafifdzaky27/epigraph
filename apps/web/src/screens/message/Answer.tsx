@@ -1,4 +1,4 @@
-import { type Block, chapterLabel, type Id, type PictureBlock, type RichText } from '@epigraph/shared';
+import type { Block, Id, PictureBlock, RichText } from '@epigraph/shared';
 import { EyeSlashIcon } from '@phosphor-icons/react/dist/csr/EyeSlash';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -15,6 +15,7 @@ import {
   TextLink,
   useNamedTexts,
 } from '../../ui';
+import { useChapterName } from '../chapter-name';
 import styles from './message.module.css';
 
 const Picture = ({ block, bookId }: { block: PictureBlock; bookId: Id }) => {
@@ -52,8 +53,9 @@ const Picture = ({ block, bookId }: { block: PictureBlock; bookId: Id }) => {
 /** A link to the recap of the chapter. The chapter can belong to an earlier book of the series. */
 const Source = ({ chapterId }: { chapterId: Id }) => {
   const chapter = useRecap(chapterId)?.chapter;
-  return chapter ? (
-    <ChapterSource to={paths.chapterRecap(chapter.bookId, chapter.id)} label={chapterLabel(chapter)} />
+  const label = useChapterName(chapter);
+  return chapter && label ? (
+    <ChapterSource to={paths.chapterRecap(chapter.bookId, chapter.id)} label={label} />
   ) : null;
 };
 

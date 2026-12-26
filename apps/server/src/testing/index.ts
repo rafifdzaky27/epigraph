@@ -13,6 +13,7 @@ import type { Services } from '../services';
 export class RecordingQueue implements JobQueue {
   readonly added: (JobInput & { ownerId: Id })[] = [];
   readonly cancelled: string[] = [];
+  readonly restarted: Id[] = [];
 
   enqueue(ownerId: Id, input: JobInput): Job {
     this.added.push({ ...input, ownerId });
@@ -34,6 +35,9 @@ export class RecordingQueue implements JobQueue {
   }
   cancel(_ownerId: Id, dedupeKeys: string[]) {
     this.cancelled.push(...dedupeKeys);
+  }
+  restart(_ownerId: Id, bookIds: Id[]) {
+    this.restarted.push(...bookIds);
   }
   list(): Job[] {
     return [];

@@ -484,20 +484,20 @@ describe('mysteries', () => {
     solve('open');
     expect(row('mystery', mysteryId)).toMatchObject({ status: 'open', readerAnswer: null });
 
-    const addAnswer = () => {
+    const addAnswer = (text: string) => {
       const id = newId();
       insertRow(db, 'mystery_answers', {
         id,
         owner_id: ownerId,
         mystery_id: mysteryId,
-        text: 'An answer',
+        text,
         sources: JSON.stringify([{ chapterId: chapterId(6), quote: 'A quote' }]),
         created_at: AT,
       });
       setDeps(db, 'mystery_answer', id, [chapterId(6)]);
       return id;
     };
-    const [good, bad] = [addAnswer(), addAnswer()];
+    const [good, bad] = [addAnswer('An answer'), addAnswer('Another answer')];
     expect(send({ type: 'mystery.reject_answer', payload: { mysteryId, answerId: bad } })).toBeNull();
     expect(send({ type: 'mystery.accept_answer', payload: { mysteryId, answerId: good } })).toBeNull();
     expect(send({ type: 'mystery.accept_answer', payload: { mysteryId, answerId: newId() } })).toBe(

@@ -48,7 +48,7 @@ const ShelfEntry = ({
     return (
       <CurrentBook
         book={book}
-        series={series && `${series.name}${book.seriesNumber ? `, book ${book.seriesNumber}` : ''}`}
+        series={series && `${series.name}${book.seriesNumber !== null ? `, book ${book.seriesNumber}` : ''}`}
         position={position}
         to={to}
       />

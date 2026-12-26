@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { BookPicture, Chapter, Image, ImageFiles, Question, Series } from './entities';
 import { ChapterKind, ImageOrigin, type ImageVariant } from './enums';
 import { ErrorCode } from './errors';
-import { Id, Timestamp } from './ids';
+import { Id, SeriesPlace, Timestamp } from './ids';
 import { OpsRequest, OpsResponse } from './ops';
 import { Job, ServerStatus } from './status';
 import { SyncQuery, SyncResponse } from './sync';
@@ -61,6 +61,15 @@ export const DraftChapter = Chapter.pick({
 });
 export type DraftChapter = z.infer<typeof DraftChapter>;
 
+export const SuggestedSeries = z.object({ name: z.string(), number: SeriesPlace.nullable() });
+export type SuggestedSeries = z.infer<typeof SuggestedSeries>;
+
+export const SeriesInLibrary = Series.extend({
+  nextNumber: z.int().min(1),
+  books: z.array(z.object({ id: Id, title: z.string(), number: SeriesPlace })),
+});
+export type SeriesInLibrary = z.infer<typeof SeriesInLibrary>;
+
 /** The answer to an upload. The book stays a draft and off every device until it is confirmed. */
 export const BookDraft = z.object({
   id: Id,
@@ -68,15 +77,15 @@ export const BookDraft = z.object({
   author: z.string().nullable(),
   cover: BookPicture.nullable(),
   /** From the metadata of the file, when it names a series. */
-  suggestedSeries: z.object({ name: z.string(), number: z.int().min(1).nullable() }).nullable(),
+  suggestedSeries: SuggestedSeries.nullable(),
   chapters: z.array(DraftChapter).min(1),
 });
 export type BookDraft = z.infer<typeof BookDraft>;
 
 export const SeriesChoice = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('none') }),
-  z.object({ kind: z.literal('existing'), seriesId: Id, number: z.int().min(1) }),
-  z.object({ kind: z.literal('new'), name: z.string().trim().min(1).max(200), number: z.int().min(1) }),
+  z.object({ kind: z.literal('existing'), seriesId: Id, number: SeriesPlace }),
+  z.object({ kind: z.literal('new'), name: z.string().trim().min(1).max(200), number: SeriesPlace }),
 ]);
 export type SeriesChoice = z.infer<typeof SeriesChoice>;
 
@@ -205,8 +214,26 @@ export const api = {
   listSeries: define({
     method: 'GET',
     path: '/api/series',
-    /** `nextNumber` is the suggested position for one more book. */
-    response: z.object({ series: z.array(Series.extend({ nextNumber: z.int().min(1) })) }),
+    /** `nextNumber` is the suggested position for one more book. `books` are those of the library, in order. */
+    response: z.object({ series: z.array(SeriesInLibrary) }),
+  }),
+  /**
+   * Puts a book into another series, or at another place in its own one. Fails with place_taken, and with
+   * series_shared when other books stand on the same cards.
+   */
+  changeSeries: define({
+    method: 'POST',
+    path: '/api/books/:id/series',
+    params: ById,
+    body: z.object({ series: SeriesChoice }),
+    response: Ok,
+  }),
+  /** Asks free book catalogues for the series of a draft or a book. Null when none of them knows it. */
+  findSeries: define({
+    method: 'GET',
+    path: '/api/books/:id/series-suggestion',
+    params: ById,
+    response: z.object({ series: SuggestedSeries.nullable() }),
   }),
   /** Shows the title of one chapter, also in a draft, and remembers the choice. */
   revealTitle: define({

@@ -233,6 +233,32 @@ describe('what stands now', () => {
     expect(labels).not.toContain('friend of');
     expect(labels).not.toContain('asks to learn from');
   });
+
+  it('follows the books of a series before the chapters, in both ways', () => {
+    const rows = rowsAt(9);
+    const [book] = [...rows.book.values()];
+    const chapter = rows.chapter.get(fixtureIds.chapter(1));
+    if (!book || !chapter) throw new Error('no fixture book');
+    const [second, opening] = [newId(), newId()];
+    rows.book.set(second, { ...book, id: second, seriesNumber: 1.5 });
+    rows.chapter.set(opening, { ...chapter, id: opening, bookId: second, ord: 0 });
+    const put = (type: Relationship['type'], label: string, chapterId: string) => {
+      const id = newId();
+      rows.relationship.set(id, { ...first, id, type, label, chapterId });
+      return id;
+    };
+    rows.relationship.clear();
+    put('ally', 'friend of', fixtureIds.chapter(9));
+    const enemy = put('enemy', 'betrayed', opening);
+    put('sibling', 'perhaps the sister of', fixtureIds.chapter(9));
+    const spouse = put('spouse', 'wife of', opening);
+    const labels = () => currentTies(rows).map(({ label }) => label);
+    expect(labels().sort()).toEqual(['betrayed', 'wife of']);
+    // Without the later book the ties are as book 1 told them.
+    rows.relationship.delete(enemy);
+    rows.relationship.delete(spouse);
+    expect(labels().sort()).toEqual(['friend of', 'perhaps the sister of']);
+  });
 });
 
 it('tells where a leading character was left who is not in the latest chapters', () => {

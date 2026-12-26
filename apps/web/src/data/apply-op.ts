@@ -200,7 +200,14 @@ export const applyOp = (rows: DeviceRows, op: Op): DeviceRows => {
       patch('mystery', mysteryId, (mystery: Mystery) => ({
         clues: sortClues(next, [
           ...mystery.clues,
-          { id: clueId, ...clue, deps: [], origin: 'user', addedAt: op.at },
+          {
+            id: clueId,
+            ...clue,
+            // A quote is text of the book, so it hides with its chapter.
+            deps: clue.quote ? [clue.chapterId] : [],
+            origin: 'user',
+            addedAt: op.at,
+          },
         ]),
         updatedAt: op.at,
       }));

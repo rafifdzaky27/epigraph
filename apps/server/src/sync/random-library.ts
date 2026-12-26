@@ -149,6 +149,7 @@ export const storeLibrary = (db: Db, ownerId: Id, owner: number, shape: LibraryS
         ...own,
         series_id: book < 2 ? seriesId : null,
         series_number: book < 2 ? book + 1 : null,
+        series_place: book < 2 ? book + 1 : null,
         state: 'active',
         title: `book ${mark}`,
         file_id: file(),

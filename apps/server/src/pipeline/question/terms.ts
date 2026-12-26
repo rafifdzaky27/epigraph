@@ -27,14 +27,16 @@ export const findTerms = async (
   previous: Question | undefined,
   signal: AbortSignal,
 ): Promise<AiSearch | null> => {
-  const names = [...new Set(knowledge.cards.flatMap((card) => [card.name, ...card.aliases]))];
+  // In a series there are more names than fit. Whoever is told most about is asked about most.
+  const cards = [...knowledge.cards].sort((a, b) => b.facts.length - a.facts.length);
+  const names = [...new Set(cards.flatMap((card) => [card.name, ...card.aliases]))];
   const result = await engine.run({
     task: 'search',
     subject: question,
     system: SYSTEM,
     prompt: [
       `<sample>\n${plain(knowledge.asOf.text.slice(0, SAMPLE_LENGTH))}\n</sample>`,
-      `<names>\n${names.slice(-MAX_NAMES).map(plain).join('\n')}\n</names>`,
+      `<names>\n${names.slice(0, MAX_NAMES).map(plain).join('\n')}\n</names>`,
       ...(previous ? [`<previous_question>\n${plain(previous.text)}\n</previous_question>`] : []),
       `<question>\n${plain(question)}\n</question>`,
     ].join('\n\n'),

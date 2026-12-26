@@ -52,6 +52,14 @@ export const visibleCardSql = (card: string): string => `(
   )
 )`;
 
+/** Words of the reader always show. A quote that goes with them is text of the book. */
+export const visibleClueSql = (clue: string): string => `(
+  CASE WHEN ${clue}.origin = 'ai' THEN ${visibleSql('clue', `${clue}.id`)}
+  ELSE ${clue}.quote IS NULL OR EXISTS (
+    SELECT 1 FROM reads r WHERE r.owner_id = :ownerId AND r.chapter_id = ${clue}.chapter_id
+  ) END
+)`;
+
 /** A summary of the reader needs no chapter when the card had none before. */
 export const visibleSummarySql = (summary: string): string => `(
   ${visibleSql('card_summary', `${summary}.id`)}
@@ -67,4 +75,4 @@ export const activeBookSql = (book: string): string =>
   `(${book}.owner_id = :ownerId AND ${book}.state = 'active' AND ${book}.deleted_at IS NULL)`;
 
 /** Place of a chapter in the whole series. Needs the aliases `b` for its book and `ch` for the chapter. */
-export const POSITION = '(coalesce(b.series_number, 0) * 1000000 + ch.ord)';
+export const POSITION = '(coalesce(b.series_place, 0) * 1000000 + ch.ord)';

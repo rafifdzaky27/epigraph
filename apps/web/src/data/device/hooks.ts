@@ -194,6 +194,11 @@ const bookImport: BookImport = {
     await device.sync();
   },
   series: async () => (await device.request(api.listSeries)).series,
+  findSeries: async (id) => (await device.request(api.findSeries, { params: { id } })).series,
+  changeSeries: async (id, series) => {
+    await device.request(api.changeSeries, { params: { id }, body: { series } });
+    await device.sync();
+  },
 };
 const retryJob = async (id: Id) => {
   await device.request(api.retryJob, { params: { id } });

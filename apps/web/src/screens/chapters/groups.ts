@@ -17,6 +17,9 @@ export interface Group<T> {
 export const groupChapters = <T extends Grouped>(chapters: readonly T[]): Group<T>[] => {
   const groups = new Map<string, Group<T>>();
   let lastPart = 0;
+  let lastNumber = 0;
+  /** A file with several novels counts its parts from one again. */
+  let novel = 1;
   for (const chapter of inReadingOrder(chapters)) {
     const type =
       chapter.kind === 'interlude'
@@ -24,9 +27,16 @@ export const groupChapters = <T extends Grouped>(chapters: readonly T[]): Group<
         : chapter.part !== null && chapter.kind === 'chapter'
           ? 'part'
           : 'single';
-    if (type === 'part') lastPart = chapter.part ?? lastPart;
+    if (type === 'part') {
+      const part = chapter.part ?? lastPart;
+      const number = chapter.number ?? lastNumber + 1;
+      if (part < lastPart || (part === lastPart && number <= lastNumber)) novel += 1;
+      lastPart = part;
+      lastNumber = number;
+    }
+    const place = novel === 1 ? `${lastPart}` : `${novel}-${lastPart}`;
     const key =
-      type === 'part' ? `part-${lastPart}` : type === 'interludes' ? `interludes-${lastPart}` : chapter.id;
+      type === 'part' ? `part-${place}` : type === 'interludes' ? `interludes-${place}` : chapter.id;
     const group = groups.get(key);
     if (group) group.chapters.push(chapter);
     else groups.set(key, { key, type, part: type === 'part' ? chapter.part : null, chapters: [chapter] });

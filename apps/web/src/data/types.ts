@@ -19,9 +19,12 @@ import type {
   Recap,
   Relationship,
   Series,
+  SeriesChoice,
+  SeriesInLibrary,
   ServerStatus,
   Session,
   Settings,
+  SuggestedSeries,
   SyncType,
   Timestamp,
 } from '@epigraph/shared';
@@ -181,7 +184,10 @@ export interface BookImport {
   /** Takes a book of the library away, on every device. */
   remove(bookId: Id): Promise<void>;
   confirm(bookId: Id, input: ConfirmBook): Promise<void>;
-  series(): Promise<(Series & { nextNumber: number })[]>;
+  series(): Promise<SeriesInLibrary[]>;
+  /** Asks free catalogues on the internet. Null when none of them knows. */
+  findSeries(bookId: Id): Promise<SuggestedSeries | null>;
+  changeSeries(bookId: Id, series: SeriesChoice): Promise<void>;
 }
 
 /**

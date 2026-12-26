@@ -179,7 +179,9 @@ export const fixtureHooks: DataHooks = {
       discard: unavailable,
       remove: unavailable,
       confirm: unavailable,
-      series: async () => [{ id: fixtureIds.series, name: 'Harrow Quay', nextNumber: 2 }],
+      series: async () => [{ id: fixtureIds.series, name: 'Harrow Quay', nextNumber: 2, books: [] }],
+      findSeries: async () => null,
+      changeSeries: unavailable,
     };
   },
   useRevealTitle: () => async (_chapterId: Id) => undefined,

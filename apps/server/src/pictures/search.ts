@@ -233,7 +233,7 @@ export const findFanArt = async (
     services,
     ownerId,
     subject,
-    loaded.map(({ hit, picture }) => ({ data: picture.screen, title: hit.title })),
+    loaded.map(({ hit, picture }) => ({ data: picture.screen, title: hit.title, page: hit.page })),
     signal && { signal },
   );
   return loaded.flatMap(({ hit, picture }, index): FoundPicture[] => {

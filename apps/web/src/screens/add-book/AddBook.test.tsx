@@ -1,4 +1,10 @@
-import { ApiError, type BookDraft, type DraftChapter } from '@epigraph/shared';
+import {
+  ApiError,
+  type BookDraft,
+  type DraftChapter,
+  type SeriesInLibrary,
+  type SuggestedSeries,
+} from '@epigraph/shared';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -13,7 +19,9 @@ const books = vi.hoisted(() => ({
   discard: vi.fn(),
   remove: vi.fn(),
   confirm: vi.fn(),
-  series: vi.fn(async () => []),
+  series: vi.fn(async (): Promise<SeriesInLibrary[]> => []),
+  findSeries: vi.fn(async (): Promise<SuggestedSeries | null> => null),
+  changeSeries: vi.fn(),
 }));
 vi.mock('../../data', async (original) => ({
   ...(await original<typeof import('../../data')>()),

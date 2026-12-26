@@ -13,7 +13,9 @@ import {
 import { holdsName } from '../db/holds-name';
 import type { Db } from '../db/index';
 import { type PromptContext, promptContext, readChapterTexts, visibleRow } from '../db/visible';
+import { POSITION } from '../db/visible-sql';
 import { JobError } from '../jobs/index';
+import { asOfBook, asOfChapter } from '../pipeline/context';
 import { areTicked } from '../pipeline/evidence';
 import { createNameSources, namesOfCards } from '../pipeline/names';
 import { type PictureWish, pictureWishes } from '../pipeline/wishes';
@@ -36,7 +38,23 @@ export interface Subject {
   chapterIds: Id[];
   /** Chapters behind `name` and `query`. Every picture that these words find or describe needs them. */
   nameDeps: Id[];
+  /** Chapters of later books that say how a card looks. Every picture that was judged with them needs them. */
+  lookDeps?: Id[];
+  /** The last chapter that counts as read. Without it the reader knows all that is ticked. */
+  until?: Id;
 }
+
+/** Runs `work` on what the reader knew at the time that a subject belongs to. */
+export const inTimeOf = <T>(
+  db: Db,
+  ownerId: Id,
+  { until, cardId, bookId }: Pick<Subject, 'until' | 'cardId' | 'bookId'>,
+  work: () => T,
+): T => {
+  if (until) return asOfChapter(db, ownerId, until, work);
+  // A card shows somebody as they are now. The world of a book is shown as it was then.
+  return cardId === null ? asOfBook(db, ownerId, bookId, work) : work();
+};
 
 /** Every chapter behind the words of a subject. */
 export const chaptersOf = (subject: Subject): Id[] => [...subject.chapterIds, ...subject.nameDeps];
@@ -70,20 +88,20 @@ export const readChaptersOf = (db: Db, ownerId: Id, bookId: Id): ReadChapter[] =
       { id: Id; ord: number; kind: ChapterKind; number: number | null; other: number | null }
     >(
       `SELECT ch.id, ch.ord, ch.kind, ch.number,
-         CASE WHEN b.id = here.id THEN NULL ELSE coalesce(b.series_number, 0) END AS other
+         CASE WHEN b.id = here.id THEN NULL ELSE coalesce(b.series_place, 0) END AS other
        FROM books here
        JOIN books b ON b.owner_id = :ownerId AND b.state = 'active' AND b.deleted_at IS NULL
          AND (b.id = here.id OR b.series_id = here.series_id)
        JOIN chapters ch ON ch.book_id = b.id AND ch.included = 1
        JOIN reads r ON r.owner_id = :ownerId AND r.chapter_id = ch.id
        WHERE here.id = :bookId AND here.owner_id = :ownerId
-       ORDER BY coalesce(b.series_number, 0), ch.ord`,
+       ORDER BY coalesce(b.series_place, 0), ch.ord`,
     )
     .all({ ownerId, bookId })
     .map((row) => ({
       id: row.id,
       key: chapterKey(row.ord, row.other ?? undefined),
-      label: chapterLabel(row),
+      label: row.other === null ? chapterLabel(row) : `Book ${row.other}, ${chapterLabel(row)}`,
     }));
 
 interface BookNames {
@@ -115,6 +133,23 @@ const groupIn = (db: Db, ownerId: Id, bookId: Id, card: Card): string | null => 
   return counted && counted.times > 1 ? counted.name : null;
 };
 
+/**
+ * Chapters of later books than the one in which the reader met the card, with facts about how it looks. Whoever judges
+ * a picture knows these facts and may not say which of them it used, so the picture always needs them.
+ */
+const laterLooks = (db: Db, card: Card): Id[] => {
+  const facts = db
+    .prepare<[string], { bookId: Id; visual: 0 | 1; chapterId: Id }>(
+      `SELECT ch.book_id AS bookId, f.visual, ch.id AS chapterId FROM card_facts f
+       JOIN chapters ch ON ch.id = f.chapter_id JOIN books b ON b.id = ch.book_id
+       WHERE f.id IN (SELECT value FROM json_each(?)) ORDER BY ${POSITION}`,
+    )
+    .all(JSON.stringify(card.facts.map(({ id }) => id)));
+  return facts.flatMap(({ bookId, visual, chapterId }) =>
+    visual === 1 && bookId !== facts[0]?.bookId ? [chapterId] : [],
+  );
+};
+
 const cardSubject = (db: Db, ownerId: Id, card: Card): Subject => {
   const bookId = db
     .prepare<[Id], Id>('SELECT book_id FROM chapters WHERE id = ?')
@@ -144,6 +179,7 @@ const cardSubject = (db: Db, ownerId: Id, card: Card): Subject => {
     ].filter((other) => other !== query),
     chapterIds: [...new Set(card.facts.map((fact) => fact.chapterId))],
     nameDeps: card.textDeps.name,
+    lookDeps: laterLooks(db, card),
   };
 };
 
@@ -152,7 +188,19 @@ export const wishSubject = (
   db: Db,
   ownerId: Id,
   recap: { id: Id; bookId: Id; chapterId: Id },
-  wish: Pick<PictureWish, 'subject' | 'caption' | 'search' | 'otherSearches' | 'cardId' | 'deps'>,
+  wish: Wish,
+): Subject => ({
+  ...asOfChapter(db, ownerId, recap.chapterId, () => subjectOfWish(db, ownerId, recap, wish)),
+  until: recap.chapterId,
+});
+
+type Wish = Pick<PictureWish, 'subject' | 'caption' | 'search' | 'otherSearches' | 'cardId' | 'deps'>;
+
+const subjectOfWish = (
+  db: Db,
+  ownerId: Id,
+  recap: { id: Id; bookId: Id; chapterId: Id },
+  wish: Wish,
 ): Subject => {
   const visible = visibleRow(db, ownerId, 'recap', recap.id)?.data;
   if (!visible) throw new JobError('ai_cancelled', { reason: 'cancelled' });
@@ -253,7 +301,9 @@ export const knownFacts = (
   subject: Subject,
   /** Adds how whole peoples and ranks look and dress, which no fact about a single person repeats. */
   { withCustoms = false } = {},
-): Known => {
+): Known => inTimeOf(db, ownerId, subject, () => collectFacts(db, ownerId, subject, withCustoms));
+
+const collectFacts = (db: Db, ownerId: Id, subject: Subject, withCustoms: boolean): Known => {
   const context: PromptContext = promptContext(db, ownerId, subject.bookId);
   const read = readChaptersOf(db, ownerId, subject.bookId);
   const place = new Map(read.map(({ id }, index) => [id, index]));

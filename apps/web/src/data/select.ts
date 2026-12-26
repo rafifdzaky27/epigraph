@@ -175,6 +175,9 @@ export const withoutOverruled = (relationships: readonly Relationship[]): Relati
 };
 
 const CHANGING: Partial<Record<Relationship['type'], string>> = {
+  parent: 'family',
+  sibling: 'family',
+  spouse: 'family',
   ally: 'stand',
   enemy: 'stand',
   other: 'other',
@@ -186,12 +189,18 @@ const CHANGING: Partial<Record<Relationship['type'], string>> = {
 /** How things stand now: a tie that a later chapter changed is shown only as it is after that chapter. */
 export const currentTies = (rows: DeviceRows): Relationship[] => {
   const ties = withoutOverruled([...rows.relationship.values()]);
-  const ordOf = ({ chapterId }: Relationship) => rows.chapter.get(chapterId)?.ord ?? -1;
+  /** Reading order over all books of a series. Within one book the server settles who is family. */
+  const ordOf = ({ chapterId, type }: Relationship) => {
+    const chapter = rows.chapter.get(chapterId);
+    if (!chapter) return -1;
+    const book = (rows.book.get(chapter.bookId)?.seriesNumber ?? 0) * 1_000_000;
+    return CHANGING[type] === 'family' ? book : book + chapter.ord;
+  };
   const keyOf = ({ type, fromCardId, toCardId }: Relationship) => {
     const group = CHANGING[type];
     if (!group) return null;
     const pair = [fromCardId, toCardId];
-    return [group, ...(group === 'stand' ? pair.sort() : pair)].join('|');
+    return [group, ...(group === 'stand' || group === 'family' ? pair.sort() : pair)].join('|');
   };
   const latest = new Map<string, number>();
   for (const tie of ties) {

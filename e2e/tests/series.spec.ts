@@ -1,0 +1,72 @@
+import { buildTinyNovelEpub } from '@epigraph/shared/fixtures/tiny-novel';
+import type { Page } from '@playwright/test';
+import { expect, goTo, test } from './app';
+import { addNovel, TITLE, tickToChapter4, uploadNovel } from './novel';
+import { problemsOf } from './problems';
+
+const SECOND = 'The Drowned Bell';
+const NOVELLA = 'A Letter Between Tides';
+
+const shot = async (page: Page, project: string, name: string) => {
+  await page.evaluate(() => Promise.all(document.getAnimations().map((item) => item.finished)));
+  expect(await problemsOf(page), name).toEqual([]);
+  if (process.env.E2E_SHOTS)
+    await page.screenshot({ path: `${process.env.E2E_SHOTS}/${project}-series-${name}.png` });
+};
+const fileOf = (title: string, place: string) => Buffer.from(buildTinyNovelEpub({ title, place }));
+const number = (page: Page) => page.getByLabel('Book number');
+
+test('a series grows out of order, with a novella between two books', async ({ page }, info) => {
+  const project = info.project.name;
+  await addNovel(page);
+
+  // The third book first: its file says 3, and the series of the first book is chosen already.
+  await uploadNovel(page, fileOf(SECOND, '3'));
+  await expect(page.getByRole('group', { name: 'Is this book part of a series?' })).toBeVisible();
+  await expect(number(page)).toHaveValue('3');
+  await shot(page, project, 'step');
+
+  // A number that is taken, and one that is none.
+  await number(page).fill('1');
+  await expect(page.getByText(`${TITLE} is already number 1.`)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled();
+  await shot(page, project, 'taken');
+  await number(page).fill('two');
+  await expect(page.getByText('Enter a number, such as 2 or 2.5.')).toBeVisible();
+  await number(page).fill('3');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await tickToChapter4(page, SECOND);
+  await expect(page.getByText('Book 3', { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Read the Chapter 4 recap' })).toBeVisible();
+  await shot(page, project, 'home');
+  await goTo(page, 'Cards');
+  await expect(page.getByRole('link', { name: /Tessa Venn/ }).first()).toBeVisible();
+  await shot(page, project, 'cards');
+
+  // The novella goes between them, with a comma as the reader may type it.
+  await uploadNovel(page, fileOf(NOVELLA, '2.5'));
+  await expect(number(page)).toHaveValue('2.5');
+  await number(page).fill('2,5');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await tickToChapter4(page, NOVELLA);
+  await expect(page.getByText('Book 2.5', { exact: false }).first()).toBeVisible();
+
+  // The reader puts it elsewhere, sees who has the place, and takes a free one.
+  await page.getByRole('button', { name: 'Change series' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Series' });
+  await expect(sheet.getByLabel('Book number')).toHaveValue('2.5');
+  await sheet.getByLabel('Book number').fill('3');
+  await expect(sheet.getByText(`${SECOND} is already number 3.`)).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await shot(page, project, 'change');
+  await sheet.getByLabel('Book number').fill('0.5');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByText('Book 0.5', { exact: false }).first()).toBeVisible();
+
+  await page.goto('/');
+  for (const title of [TITLE, SECOND, NOVELLA]) {
+    await expect(page.getByRole('link', { name: new RegExp(title) }).first()).toBeVisible();
+  }
+  await shot(page, project, 'library');
+});

@@ -50,7 +50,7 @@ interface ChapterRow {
   ord: number;
   kind: ChapterKind;
   number: number | null;
-  series_number: number | null;
+  series_place: number | null;
   current: 0 | 1;
   read: 0 | 1;
 }
@@ -58,15 +58,15 @@ interface ChapterRow {
 const chapterRows = (db: Db, ownerId: Id, bookId: Id): ChapterRow[] =>
   db
     .prepare<{ ownerId: Id; bookId: Id }, ChapterRow>(
-      `SELECT c.id, c.ord, c.kind, c.number, b.series_number, b.id = asked.id AS current,
+      `SELECT c.id, c.ord, c.kind, c.number, b.series_place, b.id = asked.id AS current,
          EXISTS (SELECT 1 FROM reads r WHERE r.owner_id = :ownerId AND r.chapter_id = c.id) AS read
        FROM books asked
        JOIN books b ON b.id = asked.id
-         OR (b.series_id = asked.series_id AND b.series_number < asked.series_number)
+         OR (b.series_id = asked.series_id AND b.series_place < asked.series_place)
        JOIN chapters c ON c.book_id = b.id
        WHERE asked.id = :bookId AND asked.owner_id = :ownerId AND b.owner_id = :ownerId
          AND b.state = 'active' AND b.deleted_at IS NULL AND c.included = 1
-       ORDER BY current, b.series_number, c.ord`,
+       ORDER BY current, b.series_place, c.ord`,
     )
     .all({ ownerId, bookId });
 
@@ -92,8 +92,8 @@ export const loadKnowledge = (db: Db, ownerId: Id, bookId: Id): Knowledge | null
   const chapters = read.map(
     (row): ScopeChapter => ({
       id: row.id,
-      key: row.current ? chapterKey(row.ord) : chapterKey(row.ord, row.series_number ?? 1),
-      label: row.current ? chapterLabel(row) : `Book ${row.series_number}, ${chapterLabel(row)}`,
+      key: row.current ? chapterKey(row.ord) : chapterKey(row.ord, row.series_place ?? 1),
+      label: row.current ? chapterLabel(row) : `Book ${row.series_place}, ${chapterLabel(row)}`,
       text: texts.get(row.id) ?? '',
     }),
   );

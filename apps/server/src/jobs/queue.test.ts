@@ -167,6 +167,88 @@ describe('job queue', () => {
     expect(s.queue.list(s.ownerId)).toEqual([]);
   });
 
+  describe('with several books in a series', () => {
+    const inSeries = (s: Setup, places: (number | null)[]) => {
+      const seriesId = newId();
+      s.db
+        .prepare('INSERT INTO series (id, owner_id, name, rev, created_at) VALUES (?, ?, ?, 1, ?)')
+        .run(seriesId, s.ownerId, 'Harrow Quay', now());
+      return places.map((place) => {
+        const book = s.addBook();
+        s.db
+          .prepare('UPDATE books SET series_id = ?, series_place = ?, series_number = ? WHERE id = ?')
+          .run(place === null ? null : seriesId, place, place === null ? null : 1, book.bookId);
+        return book;
+      }) as [ReturnType<Setup['addBook']>, ReturnType<Setup['addBook']>, ReturnType<Setup['addBook']>];
+    };
+    const booksOf = (s: Setup) => s.open.map(({ run }) => run.bookId);
+
+    it('writes book 1 to the end before book 2, whatever was asked first', async () => {
+      const s = setup();
+      const [two, one, novella] = inSeries(s, [2, 1, 1.5]);
+      for (const [book, ord] of [
+        [two, 0],
+        [novella, 0],
+        [one, 4],
+      ] as const) {
+        s.queue.enqueue(s.ownerId, s.recap(ord, book));
+      }
+      s.queue.start(s.all(s.manual));
+      for (let ended = 0; ended < 3; ended++) {
+        await pass();
+        s.open[ended]?.done();
+      }
+      expect(booksOf(s)).toEqual([one.bookId, novella.bookId, two.bookId]);
+    });
+
+    it('waits while a recap of book 1 is tried again, but not in another series', async () => {
+      const s = setup();
+      const [one, two, alone] = inSeries(s, [1, 2, null]);
+      s.queue.enqueue(s.ownerId, s.recap(4, one));
+      s.queue.enqueue(s.ownerId, s.recap(0, two));
+      s.queue.start(s.all(s.manual));
+      await pass();
+      s.open[0]?.fail(new JobError('ai_timed_out', { reason: 'timed_out' }));
+      await pass();
+      s.queue.enqueue(s.ownerId, s.recap(0, alone));
+      await pass();
+      expect(booksOf(s)).toEqual([one.bookId, alone.bookId]);
+    });
+
+    it('does not wait for the look back at book 1', async () => {
+      const s = setup();
+      const [one, two] = inSeries(s, [1, 2, 3]);
+      s.queue.enqueue(s.ownerId, {
+        kind: 'recap',
+        bookId: one.bookId,
+        ord: 99,
+        dedupeKey: 'review',
+      });
+      s.queue.enqueue(s.ownerId, s.recap(0, two));
+      s.queue.start(s.all(s.manual));
+      await pass();
+      expect(booksOf(s)).toEqual([two.bookId]);
+    });
+
+    it('begins a recap again when its book moves, without counting a try', async () => {
+      const s = setup();
+      const [one, two] = inSeries(s, [1, 2, 3]);
+      s.queue.enqueue(s.ownerId, s.recap(0, one));
+      s.queue.start(s.all(s.manual));
+      await pass();
+      s.queue.restart(s.ownerId, [two.bookId]);
+      await pass();
+      expect(s.open).toHaveLength(1);
+      s.queue.restart(s.ownerId, [one.bookId]);
+      await pass();
+      expect(s.open).toHaveLength(2);
+      expect(s.open[1]?.run).toMatchObject({ chapterId: one.chapters[0], attempt: 1 });
+      s.open[1]?.done();
+      await pass();
+      expect(s.queue.list(s.ownerId)).toEqual([]);
+    });
+  });
+
   describe('with another AI for drawings', () => {
     const nearlyUsed = (used: number, resetsAt: string, name: 'session' | 'week' = 'week'): EngineStatus => ({
       state: 'ok',
@@ -183,7 +265,7 @@ describe('job queue', () => {
     it('goes on drawing when the AI for texts has little left, but not judging fan art', async () => {
       const s = start();
       const reset = later(3 * 24 * 60 * MINUTE);
-      s.engine.now = nearlyUsed(0.96, reset);
+      s.engine.now = nearlyUsed(1, reset);
       s.queue.start({ ...s.all(s.calling), recap_pictures: s.drawing });
       s.queue.enqueue(s.ownerId, s.askQuestion());
       await pass();
@@ -197,7 +279,7 @@ describe('job queue', () => {
     it('puts off a job at the call that a held service refuses', async () => {
       const s = start();
       const reset = later(3 * 24 * 60 * MINUTE);
-      s.engine.now = nearlyUsed(0.96, reset);
+      s.engine.now = nearlyUsed(1, reset);
       s.queue.start(s.all(s.calling));
       s.queue.enqueue(s.ownerId, s.askQuestion());
       await pass();
@@ -443,7 +525,7 @@ describe('job queue', () => {
     expect(ran).toEqual(['recap', 'recap']);
     expect(s.queue.list(s.ownerId)).toMatchObject([{ kind: 'recap_pictures', state: 'queued' }]);
 
-    s.engine.now = week(0.96);
+    s.engine.now = week(1);
     s.queue.enqueue(s.ownerId, s.askQuestion());
     await pass();
     s.queue.enqueue(s.ownerId, s.recap(2));

@@ -19,7 +19,7 @@ export const useWorkWaits = (): string | null => {
 const clueLine = ({ clues }: Mystery, chapters: readonly Chapter[]): string => {
   if (clues.length === 0) return 'No clues yet';
   const count = clues.length === 1 ? '1 clue' : `${clues.length} clues`;
-  // The last clue may stand in another book of the series, which has its own chapter numbers.
+  // The last clue may stand in another book of the series. The list has no room to say which.
   const last = chapters.find((chapter) => chapter.id === clues.at(-1)?.chapterId);
   return last ? `${count}, last in ${chapterLabel(last)}` : count;
 };

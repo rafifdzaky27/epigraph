@@ -2,6 +2,7 @@ import { type Card, type Id, type PictureBlock, type RecapBody, sureNames } from
 import { holdsName } from '../db/holds-name';
 import { type Db, nextRev, transact } from '../db/index';
 import { visibleRow } from '../db/visible';
+import { asOfBook, asOfChapter } from '../pipeline/context';
 import type { PictureWish } from '../pipeline/wishes';
 import { USABLE_FIT } from './check';
 import { distance } from './prepare';
@@ -27,6 +28,7 @@ export const pointsOf = (body: RecapBody): string =>
 
 interface Recap {
   id: Id;
+  chapterId: Id;
   /** Its place among the recaps of the book. */
   place: number;
   body: RecapBody;
@@ -43,17 +45,18 @@ export const recapsOf = (db: Db, ownerId: Id, bookId: Id) => {
     'SELECT block_id AS blockId, removed, image_id AS imageId FROM recap_edits WHERE recap_id = ?',
   );
   const recaps = db
-    .prepare<[Id, Id], { id: Id; body: string; wishes: string }>(
-      `SELECT x.id, x.body, x.wishes FROM recaps x
+    .prepare<[Id, Id], { id: Id; chapterId: Id; body: string; wishes: string }>(
+      `SELECT x.id, x.chapter_id AS chapterId, x.body, x.wishes FROM recaps x
        JOIN chapters ch ON ch.id = x.chapter_id WHERE x.owner_id = ? AND x.book_id = ? ORDER BY ch.ord`,
     )
     .all(ownerId, bookId)
-    .map(({ id, body, wishes }, place): Recap => {
+    .map(({ id, chapterId, body, wishes }, place): Recap => {
       const found = (JSON.parse(wishes ?? '[]') as PictureWish[]).flatMap((wish): [Id, Id][] =>
         wish.found ? [[wish.blockId, wish.found]] : [],
       );
       return {
         id,
+        chapterId,
         place,
         body: JSON.parse(body) as RecapBody,
         edits: new Map(
@@ -143,7 +146,19 @@ export const recapsOf = (db: Db, ownerId: Id, bookId: Id) => {
       .map(({ imageId, places }) => ({ imageId, times: places.length }))
       .sort((a, b) => a.times - b.times)[0] ?? null;
 
-  return { recaps, cardOf, picturesOf, shownBy, placesOf, isFar, isPortrait, pick };
+  /** Runs `work` with the cards and pictures that the reader knew in the chapter of this recap, or in its book. */
+  const inTimeOfRecap = <T>({ chapterId }: Recap, work: () => T, { ofBook = false } = {}): T => {
+    cards.clear();
+    good.clear();
+    try {
+      return ofBook ? asOfBook(db, ownerId, bookId, work) : asOfChapter(db, ownerId, chapterId, work);
+    } finally {
+      cards.clear();
+      good.clear();
+    }
+  };
+
+  return { recaps, inTimeOfRecap, cardOf, picturesOf, shownBy, placesOf, isFar, isPortrait, pick };
 };
 
 type Recaps = ReturnType<typeof recapsOf>;
@@ -195,7 +210,18 @@ export const spreadPictures = (db: Db, ownerId: Id): number | null =>
       .all(ownerId);
     const changed = books.flatMap((bookId) => {
       const all = recapsOf(db, ownerId, bookId);
-      for (const recap of all.recaps) correct(db, ownerId, all, recap);
+      for (const recap of all.recaps) {
+        const shown = recap.body.blocks.flatMap((block) =>
+          block.type === 'picture' && block.cardId ? [{ id: block.imageId, cardId: block.cardId }] : [],
+        );
+        if (shown.length === 0) continue;
+        const isKnown = ({ id, cardId }: { id: Id; cardId: Id }) =>
+          visibleRow(db, ownerId, 'image', id) !== null && all.cardOf(cardId) !== null;
+        const ofBook = !all.inTimeOfRecap(recap, () => shown.every(isKnown));
+        // Another picture of a card may show it as a later chapter does. One that does so already may be exchanged
+        // for any other of this book.
+        all.inTimeOfRecap(recap, () => correct(db, ownerId, all, recap), { ofBook });
+      }
       return all.recaps.filter((recap) => recap.changed);
     });
     if (changed.length === 0) return null;

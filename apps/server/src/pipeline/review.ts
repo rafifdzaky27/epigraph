@@ -345,8 +345,10 @@ const store = (
     setDeps(db, 'relationship', id, names ? depsFor([label], [chapterId]) : all);
   }
 
-  // An early guess of a narrator ("perhaps his sister") gives way to what a later chapter says.
+  // An early guess of a narrator ("perhaps his sister") gives way to what a later chapter says. A tie from an earlier
+  // book stays stored: devices show the later one, and it comes back when the reader starts that book again.
   const placeOf = new Map(all.map((id, i) => [id, i]));
+  const ownBook = new Set([...scope.chapters].flatMap(([key, id]) => (/^ch-/.test(key) ? [id] : [])));
   const family = context.relationships.filter((tie) => CLOSE_FAMILY.has(tie.type));
   const isSamePair = (a: (typeof family)[number], b: (typeof family)[number]) =>
     [a.fromCardId, a.toCardId].sort().join() === [b.fromCardId, b.toCardId].sort().join();
@@ -357,7 +359,7 @@ const store = (
         isSamePair(tie, other) &&
         (placeOf.get(other.chapterId) ?? 0) > (placeOf.get(tie.chapterId) ?? 0),
     );
-    if (!isOutdated) continue;
+    if (!isOutdated || !ownBook.has(tie.chapterId)) continue;
     db.prepare('UPDATE relationships SET deleted_at = ?, rev = ? WHERE id = ?').run(at, rev, tie.id);
   }
 

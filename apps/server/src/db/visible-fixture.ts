@@ -63,6 +63,7 @@ export const storeTinyNovel = (db: Db, ownerId: Id, read: Iterable<number> = all
         ...owner,
         series_id: book.seriesId,
         series_number: book.seriesNumber,
+        series_place: book.seriesNumber,
         state: 'active',
         title: book.title,
         author: book.author,

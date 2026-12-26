@@ -1,4 +1,11 @@
-import type { ChapterKind, ConfirmBook, DraftChapter, Id, SeriesChoice } from '@epigraph/shared';
+import {
+  type ChapterKind,
+  type ConfirmBook,
+  type DraftChapter,
+  type Id,
+  type SeriesChoice,
+  SeriesPlace,
+} from '@epigraph/shared';
 
 export interface Correction {
   kind: ChapterKind;
@@ -52,11 +59,17 @@ export interface SeriesInput {
   number: string;
 }
 
+/** The number as typed, also "2,5" and a prequel at 0. Null when it is none. */
+export const placeOf = (typed: string): number | null => {
+  const text = typed.trim().replace(',', '.');
+  return text === '' ? null : (SeriesPlace.safeParse(Number(text)).data ?? null);
+};
+
 /** Null while something is still missing. */
 export const seriesChoice = ({ choice, seriesId, name, number }: SeriesInput): SeriesChoice | null => {
   if (choice === 'none') return { kind: 'none' };
-  const value = Number(number);
-  if (!Number.isInteger(value) || value < 1) return null;
+  const value = placeOf(number);
+  if (value === null) return null;
   if (choice === 'existing') return seriesId ? { kind: 'existing', seriesId, number: value } : null;
   return name.trim() ? { kind: 'new', name: name.trim(), number: value } : null;
 };

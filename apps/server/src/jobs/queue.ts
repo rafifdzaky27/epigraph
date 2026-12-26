@@ -42,6 +42,8 @@ interface Running {
   row: JobRow;
   controller: AbortController;
   settled: Promise<void>;
+  /** Stopped to begin again. */
+  isRestarted: boolean;
 }
 
 /** One slot takes only questions, so that they never wait behind recaps. The other one takes everything. */
@@ -178,7 +180,10 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
     };
   };
 
-  /** The next job for a slot. A recap waits for all unfinished recaps of earlier chapters in its book. */
+  /**
+   * The next job for a slot. A recap waits for all unfinished recaps of earlier chapters in its book, and for new ones
+   * of earlier books in the series, because it builds on them. It does not wait until old ones are written again.
+   */
   const next = (kinds: readonly JobKind[]): JobRow | undefined => {
     const isFree = (service: Service, kind: JobKind): boolean => {
       const isUsed = () =>
@@ -198,6 +203,12 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
            AND NOT (kind = 'recap' AND EXISTS (
              SELECT 1 FROM jobs AS earlier
              WHERE earlier.kind = 'recap' AND earlier.book_id = job.book_id AND earlier.ord < job.ord
+               AND earlier.state IN ('queued', 'running')
+             UNION ALL
+             SELECT 1 FROM books here
+             JOIN books before ON before.series_id = here.series_id AND before.series_place < here.series_place
+             JOIN jobs AS earlier ON earlier.book_id = before.id
+             WHERE here.id = job.book_id AND earlier.kind = 'recap' AND earlier.chapter_id IS NOT NULL
                AND earlier.state IN ('queued', 'running')))
          ORDER BY priority, ord, id LIMIT 1`,
       )
@@ -290,6 +301,7 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
     error: unknown,
     detail: string | null,
     waitUntil: Timestamp | null,
+    isRestarted: boolean,
   ): ServerEvent | null => {
     if (byId(job.id)?.state !== 'running') {
       // Cancelled while it ran. When the chapter is ticked again, a new job may already show its own progress.
@@ -297,7 +309,7 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
     }
     if (error === undefined) return close(job, 'done', null, null);
     // Neither a stop nor a limit is the fault of the job, so they do not count as a try.
-    if (stopping) return queueAgain(job, job.attempts - 1, null, null);
+    if (stopping || isRestarted) return queueAgain(job, job.attempts - 1, null, null);
     const reason = reasonOf(error);
     if (error instanceof JobError && isPauseReason(reason)) {
       const [service, other] = servicesOf(job.kind);
@@ -340,6 +352,7 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
     } catch (thrown) {
       error = thrown ?? new Error('empty');
     }
+    const isRestarted = slots[index]?.isRestarted ?? false;
     slots[index] = null;
     if (!db.open) return;
     const detail = error === undefined ? null : (notes.failure ?? describeError(error));
@@ -347,7 +360,7 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
       const code = error instanceof JobError || error instanceof ApiError ? error.code : 'internal';
       console.error(`Job ${job.id} (${job.kind}, try ${job.attempts}): ${code}. ${detail}`);
     }
-    const event = transact(db, () => settle(job, error, detail, notes.waitUntil));
+    const event = transact(db, () => settle(job, error, detail, notes.waitUntil, isRestarted));
     publish(job.owner_id, event);
     publishLimits();
     wake();
@@ -359,7 +372,7 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
       "UPDATE jobs SET state = 'running', attempts = ?, started_at = ?, run_after = NULL, error = NULL WHERE id = ?",
     ).run(row.attempts, now(), row.id);
     const controller = new AbortController();
-    const running: Running = { row, controller, settled: Promise.resolve() };
+    const running: Running = { row, controller, settled: Promise.resolve(), isRestarted: false };
     slots[index] = running;
     running.settled = execute(index, row, handler, controller.signal).catch((error) => {
       console.error(`Job ${row.id} could not be closed: ${describeError(error)}`);
@@ -520,6 +533,14 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
         for (const row of rows) showOnTarget(db, row, 'cancelled', null);
       });
       wake();
+    },
+
+    restart(ownerId, bookIds) {
+      for (const running of slots) {
+        if (running?.row.owner_id !== ownerId || !bookIds.includes(running.row.book_id ?? '')) continue;
+        running.isRestarted = true;
+        running.controller.abort();
+      }
     },
 
     list(ownerId) {

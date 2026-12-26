@@ -39,6 +39,27 @@ const ONE_PERSON = `This picture is the portrait on the card of one person. Desc
 /** Somebody who holds the thing becomes the main figure, and then the picture is refused. */
 const ONE_THING = `This picture stands on the card of one thing. Describe only that thing, large and clear in the middle, what it is made of, and in a few words what it lies or stands on. Leave out every person, also hands, and everything else that the facts tell of. When the facts tell of several things of this kind, choose the one whose look they describe best.`;
 
+const ONE_PLACE = `This picture stands on the card of one place. Show the place itself as somebody sees it who stands before it or on a hill near it: its land, its buildings, its sky. Never a map, a chart, a drawing on paper or a table with things on it, also when the facts tell of those. When the facts tell of several times, show the one they describe best. People are small and far away or not there.`;
+
+const ONE_GROUP = `This picture stands on the card of a group of people. Show three to six of them together, doing in peace what the facts tell of the group. Give no sign, banner or symbol that the facts do not describe.`;
+
+/** A belief or a rank has no look. The reader still wants something to remember it by. */
+const ONE_IDEA = `This picture stands on the card of a word that the novel uses: a belief, a rank, a custom, a duty, an event or a power. Choose from the facts the one scene, person or thing by which a reader remembers what the word means, and describe only that. One clear idea fills the picture.
+- A rank or a kind of person: somebody of that rank among others, whose clothes and place show it.
+- A belief, a duty or a custom: one or two people who live by it, at the moment in which it can be seen.
+- A god, or a being of whom people only tell: an old painted wall or a carved stone figure in a temple, as people of that world would imagine it, or somebody who prays. Never the being itself as if it stood there.
+- An event long ago or one that is feared: an old wall painting of it, or the sky and the land at that hour.
+- A power: the moment in which it works, with only the signs that the facts tell of.
+Show nobody whom the facts name as one person of the story when the word is about many. Nothing in the picture carries letters.`;
+
+const FOR_CARD: Partial<Record<Subject['kind'], string>> = {
+  character: ONE_PERSON,
+  object: ONE_THING,
+  place: ONE_PLACE,
+  group: ONE_GROUP,
+  term: ONE_IDEA,
+};
+
 export interface Brief {
   text: string;
   /** Every chapter behind the facts in it. */
@@ -83,8 +104,7 @@ export const writeBrief = async (
             `A picture from an earlier text was refused: <refusal>${inElement(refusal)}</refusal>\nWrite the text so that this cannot happen again: leave the thing out or say plainly how it really is. Do not mention the refusal.`,
           ]
         : []),
-      ...(subject.cardId !== null && subject.kind === 'character' ? [ONE_PERSON] : []),
-      ...(subject.cardId !== null && subject.kind === 'object' ? [ONE_THING] : []),
+      ...(subject.cardId === null ? [] : [FOR_CARD[subject.kind] ?? []].flat()),
     ].join('\n\n'),
     schema: AiDrawingBrief,
     tier: 'main',

@@ -176,7 +176,8 @@ const setUp = (
               doubt: null,
               verdict: 'safe',
               description: 'A girl on a rock',
-              chapters: ['ch-1'],
+              // Whoever has read only the prologue cannot name Chapter 1.
+              chapters: [prompt.includes('<chapter key="ch-1"') ? 'ch-1' : 'ch-0'],
               names: [],
               closeToReference: false,
               ...change,
@@ -797,10 +798,10 @@ describe('pictures of a recap', () => {
     const recapId = read()?.id as Id;
     const others = [2, 3].map((n) => ({ ...wish, blockId: newId(), search: `more ${n}` }));
     db.prepare('UPDATE recaps SET wishes = ? WHERE id = ?').run(JSON.stringify([wish, ...others]), recapId);
-    // It cites Chapter 5, which is unticked while the first picture loads.
-    setDeps(db, 'recap', recapId, [fixtureIds.chapter(1), fixtureIds.chapter(5)]);
+    // It cites the prologue, which is unticked while the first picture loads.
+    setDeps(db, 'recap', recapId, [fixtureIds.chapter(1), fixtureIds.chapter(0)]);
     web.pages.set('/art-0.png', (response) => {
-      test.untick(5);
+      test.untick(0);
       response.writeHead(200, { 'content-type': 'image/png' }).end(art(0));
     });
     await work();
@@ -814,7 +815,7 @@ describe('pictures of a recap', () => {
       {
         opId: newId(),
         type: 'read.tick',
-        payload: { bookId: fixtureIds.book, chapterIds: [fixtureIds.chapter(5)] },
+        payload: { bookId: fixtureIds.book, chapterIds: [fixtureIds.chapter(0)] },
         at: now(),
       },
     ]);
@@ -1493,7 +1494,9 @@ describe('pictures of a recap', () => {
     isNew = true;
     services.jobs.added.length = 0;
     await resumePictureWork(services);
-    expect(services.jobs.added.filter((job) => job.targetId === odile)).toHaveLength(1);
+    // Two steps ask for the same job, which the queue takes once.
+    const keys = services.jobs.added.flatMap((job) => (job.targetId === odile ? [job.dedupeKey] : []));
+    expect(new Set(keys).size).toBe(1);
     expect(cardNow()?.images).toHaveLength(1);
     expect(cardNow()?.heroImageId).not.toBe(before);
     isNew = false;

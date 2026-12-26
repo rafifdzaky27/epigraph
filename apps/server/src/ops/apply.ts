@@ -5,6 +5,7 @@ import {
   BACKDROP_MAX_LENGTH,
   type Id,
   newId,
+  normalizeText,
   type Op,
   type OpPayload,
   type OpType,
@@ -181,7 +182,7 @@ const bookOfMystery = ({ db, ownerId }: Context, mysteryId: Id): Id => {
        WHERE m.id = ? AND m.owner_id = ? AND b.state = 'active' AND b.deleted_at IS NULL
        ORDER BY EXISTS (
          SELECT 1 FROM reads r JOIN chapters ch ON ch.id = r.chapter_id WHERE ch.book_id = b.id
-       ) DESC, b.series_number DESC LIMIT 1`,
+       ) DESC, b.series_place DESC LIMIT 1`,
     )
     .pluck()
     .get(mysteryId, ownerId);
@@ -248,6 +249,13 @@ const setAnswerState = (
     .prepare('UPDATE mystery_answers SET user_state = ? WHERE id = ? AND mystery_id = ? AND owner_id = ?')
     .run(state, answerId, mysteryId, context.ownerId);
   if (changes === 0) throw new ApiError('not_found');
+  // Another chapter may have given the same answer. The reader sees only one of them.
+  const texts = context.db
+    .prepare<[Id], { id: Id; text: string }>('SELECT id, text FROM mystery_answers WHERE mystery_id = ?')
+    .all(mysteryId);
+  const own = normalizeText(texts.find(({ id }) => id === answerId)?.text ?? '');
+  const save = context.db.prepare('UPDATE mystery_answers SET user_state = ? WHERE id = ?');
+  for (const { id, text } of texts) if (normalizeText(text) === own) save.run(state, id);
 };
 
 const editPicture = (

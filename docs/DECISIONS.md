@@ -71,7 +71,7 @@ These win over the design specification and the research notes when they disagre
 | Pictures in a recap | Every recap looks for up to three. First what the AI asked for, then illustrations that the book has in the chapter, then cards that the recap names, the ones shown least often first |
 | The same picture again | Only after at least six other recaps, and never while the card has one that no recap shows. At each start and whenever the pictures of a card change, the stored ones are spread again without AI, so that recaps get a main character of their chapter. What the reader changed stays |
 | Caption of a picture | The name of the card as the recap writes it. Only a picture that was searched for the words of the recap keeps those words |
-| First picture of a card | Every card except a term gets one: safe fan art, or else one drawn from the facts of the card. Each is a job of the kind `recap_pictures` whose target is the card |
+| First picture of a card | Every card gets one: safe fan art, or else one drawn from the facts of the card. Each is a job of the kind `recap_pictures` whose target is the card |
 | Fan art before drawing | A card is searched with three sets of words, one after the other. It is drawn only when none of them finds safe fan art. A refused search waits and never leads to a drawing |
 | Order | Characters first, and those with the most facts before the others. For a card with 10 facts or more up to 48 results of each search are looked at, for others 16 |
 | One face for one card | A picture that is the face of a card already, or looks almost like it, is not the first picture of another. A group picture would stand for everyone in it |
@@ -91,6 +91,9 @@ These win over the design specification and the research notes when they disagre
 - Pictures of chapter and part titles inside an EPUB are ornaments. They are recognised by their repeated design and taken out.
 - Links to fan wikis are not shown under pictures, because those pages tell the whole story. The name of the source stays.
 - The first mention of every known card in a text is a link, also when the AI did not mark it.
+- A card or recap shows a picture from its own first chapter on. A picture that was found while the reader was further is judged once more (`pictures/early.ts`), by an AI that gets only what was known in that chapter. When it tells nothing new there, it needs only those chapters. Otherwise a card gets one more drawing, made from what that chapter tells, and shows it as long as the other one is hidden. `EARLY_VERSION` asks once more.
+- New pictures of a recap are ordered and judged with the knowledge of its chapter, not of the whole book (`asOfChapter`).
+- Every kind of card gets a picture, words for ideas too. A belief or a rank has no look, so the order chooses one scene, person or thing by which a reader remembers it, and the check asks whether that is clear and contradicts nothing. The rules for spoilers stay the same.
 
 ## Review of the whole book
 
@@ -140,6 +143,15 @@ These win over the design specification and the research notes when they disagre
 - For a character with fewer than ten facts only results that name the character reach the AI. A name that is also an ordinary word counts only beside the title, the series or the author.
 - The AI looks at a picture only once for the same card. What it only doubted is looked at again when the card has more facts. A card is searched again at four and ten facts or with a new name, at most three times, also when it shows a drawing.
 - Every place that shows waiting work says so and names the time. Work goes on by itself at the reset, and the notice disappears without news from the server.
+
+## Books of a series
+
+- The place of a book in its series is a decimal number of the reader's choice, such as 0.5 or 2.5 (`books.series_place`). Two books of a series cannot have the same one. An omnibus keeps its range of numbers for display.
+- A recap or a card of a book knows this book up to its chapter and the ticked chapters of the books with a lower number. The order in which the books were added or read does not matter.
+- A picture of a book is made with what was known in that book. Reading book 2 never draws the pictures of book 1 again.
+- Moving a book, or adding an earlier one, writes no recap again. What was hidden or shown changes at once, because it follows from the chapters it depends on.
+- The series comes from the file. Without it the server asks Wikidata by title and author, then the own search engine once. Both only suggest, and the reader confirms. Without `WIKIDATA_URL` and `SEARXNG_URL` nothing is asked.
+- Outside a book, a chapter is named with its book: "Book 2.5, Chapter 3".
 
 ## Removing a book
 

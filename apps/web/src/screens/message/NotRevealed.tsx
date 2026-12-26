@@ -2,6 +2,7 @@ import {
   type AnswerBody,
   type Chapter,
   chapterLabel,
+  type Id,
   newId,
   notRevealedSentence,
   type Question,
@@ -12,11 +13,21 @@ import { useNavigate } from 'react-router';
 import { useMystery, useOps, useRecap } from '../../data';
 import { paths } from '../../routes';
 import { Button, ClueQuote, ReadingLine, RowList } from '../../ui';
+import { useChapterName } from '../chapter-name';
 import styles from './message.module.css';
 
 const SHOWN_CLUES = 3;
 
 type Answered = Extract<AnswerBody, { kind: 'not_revealed' }>;
+
+/** Nothing while the device reads the chapter, or when it is not there. */
+const Quoted = ({ chapterId, quote }: { chapterId: Id; quote: string }) => {
+  const chapter = useRecap(chapterId)?.chapter;
+  const label = useChapterName(chapter);
+  return chapter && label ? (
+    <ClueQuote quote={quote} to={paths.chapterRecap(chapter.bookId, chapterId)} label={label} />
+  ) : null;
+};
 
 export interface NotRevealedProps {
   question: Question;
@@ -31,14 +42,15 @@ export const NotRevealed = ({ question, answer, chapters }: NotRevealedProps) =>
   const mystery = useMystery(question.mysteryId ?? '')?.mystery;
 
   const chapterOf = new Map(chapters.map((chapter) => [chapter.id, chapter]));
-  // A clue from an earlier book of the series has no place on the line of this one.
+  // A clue from an earlier book of the series has no place on the line of this one, only in the list below it.
   const clues = answer.clues
     .flatMap((clue) => {
       const chapter = chapterOf.get(clue.chapterId);
       return chapter ? [{ ...clue, chapter }] : [];
     })
     .sort((a, b) => a.chapter.ord - b.chapter.ord);
-  const shown = clues.slice(0, SHOWN_CLUES);
+  const elsewhere = answer.clues.filter(({ chapterId }) => !chapterOf.has(chapterId));
+  const shown = [...elsewhere, ...clues].slice(0, SHOWN_CLUES);
   const total = Math.max(answer.clues.length, mystery?.clues.length ?? 0);
   const last = chapters.findLastIndex((chapter) => chapter.read);
 
@@ -55,23 +67,20 @@ export const NotRevealed = ({ question, answer, chapters }: NotRevealedProps) =>
         {shown.length > 0 && (
           <>
             <h3 className="t-heading">Clues so far</h3>
-            <ReadingLine
-              read={last + 1}
-              total={chapters.length}
-              clues={clues.map(({ chapter }) => ({
-                position: chapters.indexOf(chapter) + 1,
-                label: String(chapter.number ?? chapterLabel(chapter).charAt(0)),
-              }))}
-              label={`Clues in ${[...new Set(clues.map(({ chapter }) => chapterLabel(chapter)))].join(', ')}`}
-            />
+            {clues.length > 0 && (
+              <ReadingLine
+                read={last + 1}
+                total={chapters.length}
+                clues={clues.map(({ chapter }) => ({
+                  position: chapters.indexOf(chapter) + 1,
+                  label: String(chapter.number ?? chapterLabel(chapter).charAt(0)),
+                }))}
+                label={`Clues in ${[...new Set(clues.map(({ chapter }) => chapterLabel(chapter)))].join(', ')}`}
+              />
+            )}
             <RowList>
               {shown.map((clue) => (
-                <ClueQuote
-                  key={`${clue.chapterId}-${clue.quote}`}
-                  quote={clue.quote}
-                  to={paths.chapterRecap(clue.chapter.bookId, clue.chapterId)}
-                  label={chapterLabel(clue.chapter)}
-                />
+                <Quoted key={`${clue.chapterId}-${clue.quote}`} {...clue} />
               ))}
             </RowList>
           </>

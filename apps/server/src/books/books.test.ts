@@ -87,6 +87,38 @@ const setUp = () => {
 const TITLES = [...chapters.map((chapter) => chapter.title), ...Object.values(PART_TITLES)];
 const leaked = (body: unknown) => TITLES.filter((title) => JSON.stringify(body).includes(title));
 
+describe('a novella between two books', () => {
+  it.each([2, 3] as const)('keeps its fraction from an EPUB %d file to the library', async (version) => {
+    const { draft, confirm, count, db, upload } = setUp();
+    for (const [place, number] of [
+      ['2.5', 2.5],
+      ['0', 0],
+      ['.5', 0.5],
+      ['1-3', null],
+      ['-1', null],
+    ] as const) {
+      const response = await upload(buildTinyNovelEpub({ version, place }));
+      const book = BookDraft.parse(await response.json());
+      expect(book.suggestedSeries, place).toEqual({ name: 'Harrow Quay', number });
+      if (number === 2.5) {
+        expect((await confirm(book, { series: { kind: 'new', name: 'Harrow Quay', number } })).status).toBe(
+          200,
+        );
+        expect(db.prepare('SELECT series_place FROM books WHERE id = ?').pluck().get(book.id)).toBe(2.5);
+      }
+    }
+    expect(count('series')).toBe(1);
+    // The place is taken now, and the draft stays for another try.
+    const again = await draft();
+    const taken = await confirm(again, { series: { kind: 'new', name: 'harrow quay', number: 2.5 } });
+    expect(taken.status).toBe(409);
+    expect((await confirm(again, { series: { kind: 'new', name: 'harrow quay', number: 3 } })).status).toBe(
+      200,
+    );
+    expect(count('series')).toBe(1);
+  });
+});
+
 describe('upload', () => {
   it('answers a draft without any chapter title and with the cover', async () => {
     const { upload, count, services } = setUp();

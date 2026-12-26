@@ -8,6 +8,7 @@ import { paths } from '../../routes';
 import { Button, ConfirmSheet, forgetBook, StatusMessage } from '../../ui';
 import { problemText } from '../settings/problem';
 import styles from './book-home.module.css';
+import { ChangeSeries } from './ChangeSeries';
 
 /** At the very end of Home, because it is needed rarely and takes a lot away. */
 export const RemoveBook = ({ book }: { book: Book }) => {
@@ -29,6 +30,7 @@ export const RemoveBook = ({ book }: { book: Book }) => {
   };
   return (
     <div className={styles.remove}>
+      <ChangeSeries book={book} />
       {problem && <StatusMessage icon={WarningCircleIcon}>{problem}</StatusMessage>}
       <Button
         variant="outline"
@@ -41,7 +43,7 @@ export const RemoveBook = ({ book }: { book: Book }) => {
       <ConfirmSheet
         open={state === 'asking'}
         title={`Remove ${book.title}?`}
-        text="Its ticks, recaps, cards, mysteries, notes and questions disappear on all your devices. If you add the file again, it starts from the beginning."
+        text={`Its ticks, recaps, cards, mysteries, notes and questions disappear on all your devices. If you add the file again, it starts from the beginning.${book.seriesId ? ' What this book told about people who come back in the series goes too.' : ''}`}
         safeLabel="Keep book"
         revealLabel="Remove"
         onSafe={() => setState('idle')}

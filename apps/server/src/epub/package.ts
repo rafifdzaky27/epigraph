@@ -1,4 +1,4 @@
-import { ApiError } from '@epigraph/shared';
+import { ApiError, SeriesPlace } from '@epigraph/shared';
 import type { Element } from 'domhandler';
 import type { Archive } from './archive';
 import {
@@ -79,10 +79,8 @@ const findOpf = async (archive: Archive): Promise<string> => {
   return path;
 };
 
-const wholeNumber = (value: string | undefined): number | null => {
-  const number = Number(value?.trim());
-  return value && Number.isInteger(number) && number >= 1 && number < 10_000 ? number : null;
-};
+const placeOf = (value: string | undefined): number | null =>
+  value?.trim() ? (SeriesPlace.safeParse(Number(value)).data ?? null) : null;
 
 const seriesOf = (metas: Element[]): Package['series'] => {
   const calibre = (name: string) => {
@@ -98,11 +96,11 @@ const seriesOf = (metas: Element[]): Package['series'] => {
     };
     const name = textOf(meta).slice(0, 200);
     if (name && (value('collection-type') ?? 'series') === 'series') {
-      return { name, number: wholeNumber(value('group-position')) };
+      return { name, number: placeOf(value('group-position')) };
     }
   }
   const name = collapseSpace(calibre('calibre:series') ?? '').slice(0, 200);
-  return name ? { name, number: wholeNumber(calibre('calibre:series_index')) } : null;
+  return name ? { name, number: placeOf(calibre('calibre:series_index')) } : null;
 };
 
 const navEntries = (list: Element, base: string, budget: { left: number }): TocEntry[] =>

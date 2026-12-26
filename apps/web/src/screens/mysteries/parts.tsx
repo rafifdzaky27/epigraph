@@ -1,9 +1,10 @@
-import { type Card, type Chapter, chapterLabel, type Id, type Mystery } from '@epigraph/shared';
+import type { Card, Chapter, Id, Mystery } from '@epigraph/shared';
 import type { Icon } from '@phosphor-icons/react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useRecap } from '../../data';
 import { paths } from '../../routes';
 import { Button, ChapterSource, DiscardButton, type Draft, RowPortrait, TextField, useDraft } from '../../ui';
+import { useChapterName } from '../chapter-name';
 import styles from './mysteries.module.css';
 
 /** A chapter of this book or of another book of the series. `undefined` while the device answers. */
@@ -15,8 +16,8 @@ export const useChapter = (chapterId: Id | null | undefined): Chapter | null | u
 /** Where a statement comes from. An unticked chapter has nothing to open, so it is only named. */
 export const ChapterRef = ({ chapterId }: { chapterId: Id }) => {
   const chapter = useChapter(chapterId);
-  if (!chapter) return null;
-  const label = chapterLabel(chapter);
+  const label = useChapterName(chapter);
+  if (!chapter || !label) return null;
   return chapter.read ? (
     <ChapterSource to={paths.chapterRecap(chapter.bookId, chapter.id)} label={label} />
   ) : (

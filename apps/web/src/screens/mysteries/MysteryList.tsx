@@ -1,4 +1,4 @@
-import { type Card, chapterLabel, type Id, type Mystery } from '@epigraph/shared';
+import type { Card, Id, Mystery } from '@epigraph/shared';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -16,6 +16,7 @@ import {
   SearchField,
   Tabs,
 } from '../../ui';
+import { useChapterName } from '../chapter-name';
 import styles from './mysteries.module.css';
 import { ChapterRef, MysteryPicture, MysterySummary, useChapter } from './parts';
 import { acceptedAnswer, hasNewClue, proposedAnswer, summaryChapterId, summaryLine } from './summary';
@@ -65,8 +66,7 @@ export const addAddress = (bookId: Id, view: MysteryViewName) =>
   `${paths.mysteries(bookId)}?new=1${view === 'open' ? '' : `&view=${view}`}`;
 
 const useSummary = (mystery: Mystery) => {
-  const chapter = useChapter(summaryChapterId(mystery));
-  return summaryLine(mystery, chapter ? chapterLabel(chapter) : null);
+  return summaryLine(mystery, useChapterName(useChapter(summaryChapterId(mystery))));
 };
 
 /** After many chapters at once nearly every mystery is new. Then a mark on each would say nothing. */

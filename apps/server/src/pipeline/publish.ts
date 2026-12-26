@@ -24,6 +24,7 @@ import {
 } from '@epigraph/shared';
 import { type Db, nextRev, transact } from '../db/index';
 import { setDeps, touchChapterDependents } from '../db/visible';
+import { POSITION } from '../db/visible-sql';
 import { JobError } from '../jobs/index';
 import { recapPicturesOrd } from '../pictures/card-wishes';
 import type { Services } from '../services';
@@ -296,10 +297,11 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
     // One from a later chapter does not count. It is hidden again when only that chapter is unticked.
     const known = db
       .prepare<[Id, Id, Id, string, string], string>(
-        `SELECT r.label FROM relationships r JOIN chapters c ON c.id = r.chapter_id
+        `SELECT r.label FROM relationships r JOIN chapters ch ON ch.id = r.chapter_id
+         JOIN books b ON b.id = ch.book_id
          WHERE r.owner_id = ? AND r.from_card_id = ? AND r.to_card_id = ? AND r.type = ?
            AND r.deleted_at IS NULL AND r.chapter_id IN (SELECT value FROM json_each(?))
-         ORDER BY c.ord DESC, r.created_at DESC LIMIT 1`,
+         ORDER BY ${POSITION} DESC, r.created_at DESC LIMIT 1`,
       )
       .pluck()
       .get(ownerId, from, to, tie.type, inScope);
@@ -397,11 +399,17 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
     const text = proposal.answer.trim();
     const sources = sourcesOf(proposal.quotes);
     if (!mysteryId || text === '' || sources.length === 0) continue;
+    // Also when the reader rejected it. The same answer is not offered twice. One that only a later chapter gave does
+    // not count, because it is hidden without that chapter.
     const given = db
-      .prepare<[Id, Id], string>('SELECT text FROM mystery_answers WHERE mystery_id = ? AND owner_id = ?')
+      .prepare<[Id, Id, string], string>(
+        `SELECT x.text FROM mystery_answers x WHERE x.mystery_id = ? AND x.owner_id = ?
+           AND (x.user_state = 'rejected' OR NOT EXISTS (
+             SELECT 1 FROM deps d WHERE d.entity = 'mystery_answer' AND d.entity_id = x.id
+               AND d.chapter_id NOT IN (SELECT value FROM json_each(?))))`,
+      )
       .pluck()
-      .all(mysteryId, ownerId);
-    // Also when the reader rejected it. The same answer is not offered twice.
+      .all(mysteryId, ownerId, inScope);
     if (given.some((answer) => normalizeText(answer) === normalizeText(text))) continue;
     const id = newId();
     db.prepare(
