@@ -23,7 +23,7 @@ The same request for every model: one long chapter with everything known so far,
 | | Cloudflare Workers AI, `flux-2-klein-4b` | Codex with a paid ChatGPT plan |
 | --- | --- | --- |
 | Cost | Free quota | Part of the plan's allowance |
-| Allowance | The app stops at 20 requests (80 pictures) in 24 hours | Less than 0.5% of the 5-hour window per picture on ChatGPT Business, when GPT-6 Luna passes on the order. 0.5 to 1% with the default model |
+| Allowance | The app stops at 20 requests (80 pictures) in 24 hours | About 0.8% of the 5-hour window per picture on ChatGPT Business, when GPT-6 Luna passes on the order (about 19 pictures took 15%). 0.5 to 1% with the default model |
 | Time per picture | Not measured in this test | 38 to 46 s with GPT-6 Luna and two portraits, also three at a time. 50 to 140 s with the default model |
 | Three scenes, same text | Clothes and lamps of a later age, stiff poses, one extra person | Better in all three |
 | Known people | Not tried with portraits in scenes | Faces stay recognisable when the pictures of their cards are sent along |
