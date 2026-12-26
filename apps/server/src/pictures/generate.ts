@@ -155,11 +155,13 @@ export const imagePrompt = (
     ...(options.references > 0
       ? [
           options.arePortraits
-            ? 'The reference images only show how people look, in the order of their numbers in this text. Keep each face, hair, skin tone and build clearly recognisable, but give everybody a new pose, the clothes of this text and the same painterly style. Everybody has ordinary human ears, eyes and hands unless this text says otherwise, also when a reference shows them differently.'
+            ? 'The reference images only show how people look, in the order of their numbers in this text. Keep each face, hair, skin tone and build clearly recognisable, but give everybody a new pose, the clothes of this text and the same painterly style. When a reference is a cartoon, a comic or an anime drawing, paint that person as a real human being with natural proportions and a natural face. Everybody has ordinary human ears, eyes and hands unless this text says otherwise, also when a reference shows them differently.'
             : 'The reference images show the right shape and proportions of the subject. Keep those, but make a new composition and do not copy a reference.',
         ]
       : []),
-    ...(subject.kind === 'character' || MOMENTS.has(subject.kind) ? ['Everybody is dressed.'] : []),
+    ...(subject.kind === 'character' || MOMENTS.has(subject.kind)
+      ? ['Everybody is fully dressed in thick, opaque clothes.']
+      : []),
     'Painterly book illustration, detailed, natural light. No text, no watermark, no signature.',
   ].join(' ');
 
