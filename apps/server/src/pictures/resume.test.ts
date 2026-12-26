@@ -50,6 +50,17 @@ it('goes on with recaps that still look for pictures, only in read chapters', as
   const queued = services.jobs.added.map((job) => job.chapterId);
   expect(queued.length).toBeGreaterThan(0);
   expect(queued.every((id) => id && read.includes(id))).toBe(true);
+  // The newest chapter first, and one that waits at the end already moves up.
+  const places = services.jobs.added.map((job) => job.ord ?? 0);
+  expect(places).toEqual([...places].sort((a, b) => a - b));
+  expect(places[0]).toBeLessThan(-1000);
+  const [job] = services.jobs.added;
+  db.prepare(
+    `INSERT INTO jobs (id, owner_id, kind, priority, ord, state, dedupe_key, created_at)
+     VALUES ('waiting', ?, 'recap_pictures', 1, 0, 'queued', ?, '2026-01-01T00:00:00.000Z')`,
+  ).run(ownerId, job?.dedupeKey);
+  await resumePictureWork(services);
+  expect(db.prepare("SELECT ord FROM jobs WHERE id = 'waiting'").pluck().get()).toBe(places[0]);
 });
 
 it('puts characters first, and those with the most facts before the others', async () => {

@@ -3,7 +3,7 @@ import type { Id, RecapBody } from '@epigraph/shared';
 import { type Db, nextRev, transact } from '../db/index';
 import { type PictureWish, SEARCH_VERSION } from '../pipeline/wishes';
 import type { Services } from '../services';
-import { cardJobKey, mainCardsFirst } from './card-wishes';
+import { cardJobKey, mainCardsFirst, recapPicturesOrd } from './card-wishes';
 import { removeMistaken } from './jobs';
 import { removeOrnaments } from './ornaments';
 import { paletteOfCopy } from './prepare';
@@ -80,24 +80,31 @@ const openForSearch = (db: Db): void => {
   });
 };
 
+/** Queues the recaps that still look for pictures. The newest comes first, also when its job waits already. */
 const searchAgain = ({ db, jobs }: { db: Db; jobs: Services['jobs'] }): void => {
   const waiting = db
-    .prepare<[], { id: Id; ownerId: Id; bookId: Id; chapterId: Id }>(
-      `SELECT x.id, x.owner_id AS ownerId, x.book_id AS bookId, x.chapter_id AS chapterId FROM recaps x
+    .prepare<[], { id: Id; ownerId: Id; bookId: Id; chapterId: Id; chapterOrd: number }>(
+      `SELECT x.id, x.owner_id AS ownerId, x.book_id AS bookId, x.chapter_id AS chapterId, ch.ord AS chapterOrd
+       FROM recaps x
        JOIN reads r ON r.owner_id = x.owner_id AND r.chapter_id = x.chapter_id
        JOIN chapters ch ON ch.id = x.chapter_id
        WHERE x.pictures_state = 'searching' ORDER BY ch.ord DESC`,
     )
     .all();
+  const putInOrder = db.prepare("UPDATE jobs SET ord = ? WHERE dedupe_key = ? AND state = 'queued'");
   transact(db, () => {
-    for (const { id, ownerId, bookId, chapterId } of waiting) {
+    for (const { id, ownerId, bookId, chapterId, chapterOrd } of waiting) {
+      const ord = recapPicturesOrd(chapterOrd);
+      const dedupeKey = `recap_pictures:${id}`;
       jobs.enqueue(ownerId, {
         kind: 'recap_pictures',
         bookId,
         chapterId,
         targetId: id,
-        dedupeKey: `recap_pictures:${id}`,
+        ord,
+        dedupeKey,
       });
+      putInOrder.run(ord, dedupeKey);
     }
   });
 };
