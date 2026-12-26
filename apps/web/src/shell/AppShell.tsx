@@ -8,7 +8,7 @@ import {
   BottomNav,
   Button,
   cx,
-  LogoMark,
+  Logo,
   rememberBook,
   SideNav,
   useLayout,
@@ -47,8 +47,7 @@ export const AppShell = () => {
       {!phone && (
         <>
           <header className={styles.name}>
-            <LogoMark />
-            Epigraph
+            <Logo />
           </header>
           {nav && <SideNav {...nav} />}
         </>
