@@ -1138,6 +1138,20 @@ describe('pictures of a recap', () => {
     expect(orders).toHaveLength(drawn);
   });
 
+  it('orders the picture of a thing without the people around it', async () => {
+    const orderFor = async (kind: string) => {
+      const test = setUp({ brief: BRIEF });
+      withPainter(test);
+      const { card } = withPerson(test);
+      const id = card()?.id as Id;
+      test.db.prepare('UPDATE cards SET kind = ? WHERE id = ?').run(kind, id);
+      await test.run(runRecapPicturesJob, { kind: 'recap_pictures', targetId: id });
+      return test.services.engine.calls.find(({ task }) => task === 'drawing_brief')?.prompt;
+    };
+    expect(await orderFor('object')).toContain('Leave out every person');
+    expect(await orderFor('character')).not.toContain('Leave out every person,');
+  });
+
   it('tries a card once more whose drawings earlier rules refused', async () => {
     const test = setUp({ brief: BRIEF, requestsPerDay: 40, check: () => ({ fit: 2 }) });
     const { card } = withPerson(test);

@@ -36,6 +36,9 @@ const WITH_PORTRAITS = `The program can also get portraits of people who may be 
 /** The program draws best what is told in detail, and a pet or a friend beside somebody takes that away. */
 const ONE_PERSON = `This picture is the portrait on the card of one person. Describe only that person, their clothes and in a few words the place behind them. Leave out every other person, every animal and every thing that they do not wear or hold, also when the facts tell of them. Their clothes and the place fit their rank and their work: a lord or a rich man does not look like a farmer. Show them alive and at rest, and nothing that happens to them later.`;
 
+/** Somebody who holds the thing becomes the main figure, and then the picture is refused. */
+const ONE_THING = `This picture stands on the card of one thing. Describe only that thing, large and clear in the middle, what it is made of, and in a few words what it lies or stands on. Leave out every person, also hands, and everything else that the facts tell of. When the facts tell of several things of this kind, choose the one whose look they describe best.`;
+
 export interface Brief {
   text: string;
   /** Every chapter behind the facts in it. */
@@ -81,6 +84,7 @@ export const writeBrief = async (
           ]
         : []),
       ...(subject.cardId !== null && subject.kind === 'character' ? [ONE_PERSON] : []),
+      ...(subject.cardId !== null && subject.kind === 'object' ? [ONE_THING] : []),
     ].join('\n\n'),
     schema: AiDrawingBrief,
     tier: 'main',
