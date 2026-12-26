@@ -825,7 +825,7 @@ erDiagram
 
 `deps.entity_id` points to a recap, card name, card fact, card summary, relationship, mystery, clue, mystery answer, question or picture. It has no foreign key, because the table depends on `entity`.
 
-### 11.2 Recaps, cards, mysteries and questions
+### 11.2 Recaps and cards
 
 ```mermaid
 erDiagram
@@ -837,14 +837,6 @@ erDiagram
     chapters ||--o{ card_facts : "proves"
     cards ||--o{ relationships : "from"
     cards ||--o{ relationships : "to"
-    mysteries ||--o{ clues : "has"
-    mysteries ||--o{ mystery_answers : "may be solved by"
-    mysteries ||--o{ mystery_cards : "is about"
-    cards ||--o{ mystery_cards : "is part of"
-    chapters ||--o{ clues : "gives"
-    books ||--o{ questions : "is asked about"
-    mysteries |o--o{ questions : "saved from"
-    books ||--o{ notes : "holds"
 
     recaps {
         text id PK
@@ -897,6 +889,21 @@ erDiagram
         text label
         text chapter_id FK
     }
+```
+
+### 11.3 Mysteries, questions and notes
+
+```mermaid
+erDiagram
+    mysteries ||--o{ clues : "has"
+    mysteries ||--o{ mystery_answers : "may be solved by"
+    mysteries ||--o{ mystery_cards : "is about"
+    cards ||--o{ mystery_cards : "is part of"
+    chapters ||--o{ clues : "gives"
+    books ||--o{ questions : "is asked about"
+    mysteries |o--o{ questions : "saved from"
+    books ||--o{ notes : "holds"
+
     mysteries {
         text id PK
         text question
@@ -938,7 +945,7 @@ erDiagram
     }
 ```
 
-### 11.3 Pictures
+### 11.4 Pictures
 
 ```mermaid
 erDiagram
@@ -1010,7 +1017,7 @@ erDiagram
     }
 ```
 
-### 11.4 Running the server
+### 11.5 Running the server
 
 ```mermaid
 erDiagram
