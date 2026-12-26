@@ -60,6 +60,25 @@ test('every screen of a book opens with real data and is accessible', async ({ p
   expect(problems).toEqual({});
 });
 
+test('the installed app fills the window and reacts to touch', async ({ page }) => {
+  // Chromium cannot pretend to be an installed app, so the rules for one apply to this tab.
+  await page.route('**/*.css', async (route) => {
+    const response = await route.fetch();
+    const styles = await response.text();
+    await route.fulfill({
+      response,
+      body: styles.replace(/display-mode:\s*standalone/g, 'display-mode:browser'),
+    });
+  });
+  await page.goto('/');
+  const add = page.getByRole('link', { name: 'Add book' });
+  await expect(add).toBeVisible();
+  const heights = await page.evaluate(() => [document.body.offsetHeight, window.innerHeight]);
+  expect(heights[0]).toBe(heights[1]);
+  await add.click();
+  await expect(page).toHaveURL(/\/add$/);
+});
+
 /** The document id of KOReader: an MD5 of 1 KB pieces at growing distances. */
 const documentOf = (file: Buffer): string => {
   const hash = createHash('md5');
