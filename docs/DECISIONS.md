@@ -107,6 +107,8 @@ These win over the design specification and the research notes when they disagre
 - The app looks at its own drawings for mistakes (an extra head or arm, things of another age, another action) and draws up to three times. Without a good one the recap has no drawing.
 - `SEARCH_VERSION` in `pipeline/wishes.ts`: with a higher number, recaps with fewer than two pictures search once more at the next start, and lose their old drawings.
 - `DRAWING_VERSION` in `pipeline/wishes.ts`: with a higher number, the drawings of recaps are made again. The old one stays until a new one comes out right.
+- `JUDGE_VERSION` in `pipeline/wishes.ts`: with a higher number, the fan art of recaps is judged once more (`pictures/judge-again.ts`). It goes only when it is poor twice, because one opinion of the AI is not reliable, and it does not come back to that moment.
+- Two copies of one painting are recognised by their colours, also with a frame or cut (`pictures/same.ts`). The `phash` cannot do that: such copies were 12 apart, and two different portraits 7.
 - A caption goes with its picture. When a picture is exchanged, its own description becomes the caption.
 - Older recaps are written again by themselves, the latest chapter first and two at a time. The old version stays until the new one is ready. Marks, notes and ticks are not touched.
 

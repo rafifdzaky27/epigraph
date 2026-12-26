@@ -5,6 +5,7 @@ import type { Db } from '../db/index';
 import { setDeps, visibleRow } from '../db/visible';
 import { insertRow, storeTinyNovel } from '../db/visible-fixture';
 import { temporaryFolder } from '../epub/test-epub';
+import { JUDGE_VERSION } from '../pipeline/wishes';
 import { createTestServices } from '../testing/index';
 import { nextRequestAt, pictureQuota } from './quota';
 import { resumePictureWork } from './resume';
@@ -39,6 +40,39 @@ it('gives colours to pictures without them, and to the book that shows one', asy
   const book = visibleRow(db, ownerId, 'book', fixtureIds.book);
   expect(book?.data).toMatchObject({ palette: { accent: expect.stringMatching(/^#[0-9a-f]{6}$/) } });
   expect(book?.rev).toBeGreaterThan(before);
+});
+
+it('takes the remark of a checker off a caption, and nothing else', async () => {
+  const { services, db, ownerId } = createTestServices({ dataDir: temp.folder });
+  storeTinyNovel(db, ownerId, allOrds(4));
+  const captions = [
+    [
+      'Three people sit on a wet roof, which fits Tessa, Pim and Odile on the roof.',
+      'Three people sit on a wet roof.',
+    ],
+    ['A bearded man in a green coat, matching Orrin the smith.', 'A bearded man in a green coat.'],
+    ['A girl, matching Tessa, sits by a window.', 'A girl, matching Tessa, sits by a window.'],
+    ['Pim lights a lamp, and Odile watches.', 'Pim lights a lamp, and Odile watches.'],
+  ];
+  const { id, body } = db.prepare('SELECT id, body FROM recaps LIMIT 1').get() as { id: Id; body: string };
+  const blocks = captions.map(([caption]) => ({
+    type: 'picture',
+    id: newId(),
+    imageId: newId(),
+    caption,
+    cardId: null,
+  }));
+  db.prepare('UPDATE recaps SET body = ? WHERE id = ?').run(
+    JSON.stringify({ ...JSON.parse(body), blocks }),
+    id,
+  );
+  await resumePictureWork(services);
+  const after = JSON.parse(
+    db.prepare('SELECT body FROM recaps WHERE id = ?').pluck().get(id) as string,
+  ) as RecapBody;
+  expect(after.blocks.map((block) => block.type === 'picture' && block.caption)).toEqual(
+    captions.map(([, clean]) => clean),
+  );
 });
 
 it('goes on with recaps that still look for pictures, only in read chapters', async () => {
@@ -261,7 +295,13 @@ describe('pictures of cards in recaps', () => {
       renew(
         db,
         id,
-        blocks.map((item) => ({ blockId: item.id, cardId: null, searched: true, found: item.imageId })),
+        blocks.map((item) => ({
+          blockId: item.id,
+          cardId: null,
+          searched: true,
+          found: item.imageId,
+          judged: JUDGE_VERSION,
+        })),
       );
     };
     fill(poor, [block(drawing), block(painting)]);

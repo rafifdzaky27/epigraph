@@ -7,6 +7,9 @@ export const SEARCH_VERSION = 2;
 /** A higher number has the drawings of recaps made again, because the drawings have become better. */
 export const DRAWING_VERSION = 2;
 
+/** A higher number has the fan art of recaps judged once more, because the rules have become stricter. */
+export const JUDGE_VERSION = 1;
+
 /**
  * A picture that a recap would like to have. Stored with the recap until `recap_pictures` finds one. Then a
  * picture block with `blockId` goes directly after the block `afterBlockId`.
@@ -27,6 +30,10 @@ export interface PictureWish extends Pick<AiPictureWish, 'subject' | 'caption' |
   found?: Id;
   /** The `DRAWING_VERSION` of the picture, when the app drew it. */
   drawn?: number;
+  /** The `JUDGE_VERSION` by which the fan art was judged. */
+  judged?: number;
+  /** Fan art that was taken away from this moment, and must not come back. */
+  refused?: Id[];
 }
 
 /** The wishes of one recap, in reading order. For the server only: never send them to a device. */

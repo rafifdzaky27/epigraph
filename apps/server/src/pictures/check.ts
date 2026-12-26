@@ -36,7 +36,7 @@ VERDICTS, one for every picture
 - safe: it shows the subject and doubt is null.`;
 
 const FIELDS = `FIELDS
-- description: one plain sentence on what can be seen, with only names and facts from the chapters. Do not mention anything you had to leave out. Null when nothing is recognisable.
+- description: one plain sentence on what can be seen, with only names and facts from the chapters. It stands below the picture as its caption, so say directly who and what it is, and never that something fits, matches or resembles the facts. Do not mention anything you had to leave out. Null when nothing is recognisable.
 - chapters: keys of the chapters whose facts support what the picture shows.
 - names: every person, place, creature and thing in the picture that you can name with a name from the chapters. Empty when there is none.
 - closeToReference: true when the picture has nearly the same composition as a picture in <reference>. False without references.`;
@@ -78,10 +78,16 @@ FIT, how much the picture helps to imagine what the sentence says
 - 5: this very moment, place or thing, clearly visible and finished.
 - 4: the same with a weakness, or the right people in the right place doing something close to it.
 - 3: the right place, city, creature, armour or thing, or the same kind of action, so that the reader can imagine where they are or what they face.
-- 2: the right people, but at another time or doing something else, because that would mislead the reader; only a portrait or somebody posing; a pencil sketch, a photo of a sheet of paper, a figurine, a map without the place, a model sheet, a joke or doll-like version.
+- 2: the right people, but at another time or doing something else, because that would mislead the reader; only a portrait or somebody posing; a pencil sketch, a photo of a sheet of paper, of somebody in costume or of a thing that a fan made, a figurine, a map without the place, a model sheet, a joke or doll-like version.
 - 1: useless for this.
 
 ${FIELDS}`;
+
+const REMARK =
+  /,\s+(?:which\s+)?(?:fit(?:s|ting)|match(?:es|ing)|resembl(?:es|ing))\s[^,]*(?:,[^,]* and [^,]*)?$/iu;
+
+/** A caption without the remark of a checker at its end, such as "..., which fits the roof in the rain". */
+export const withoutRemark = (caption: string): string => caption.replace(REMARK, '.');
 
 /** For pictures that the app drew itself. Nobody else has looked at them. */
 const DRAWN = `The pictures were drawn by a program that makes mistakes. Before FIT, count the heads, arms, legs and hands of every person and animal, and what each of them holds. Compare clothes, furniture, buildings and tools with the world of the chapters.
@@ -204,7 +210,7 @@ export const checkPictures = async (
               ? 'safe'
               : 'doubtful',
         fit: fitOf(subject, item),
-        description: strange ? null : item?.description?.trim().slice(0, 500) || null,
+        description: strange ? null : withoutRemark(item?.description?.trim() ?? '').slice(0, 500) || null,
         chapterIds: [...new Set([...needed, ...known.depsOfNames(shown, needed)])],
         closeToReference: references.length > 0 && item?.closeToReference === true,
       });

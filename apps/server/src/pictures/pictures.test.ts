@@ -963,6 +963,30 @@ describe('pictures of a recap', () => {
     expect(recap.read()?.picturesState).toBe('done');
   });
 
+  it('judges old fan art again, and takes away only what is poor twice', async () => {
+    offer(1);
+    let fits: number[] = [];
+    const test = setUp({ check: () => ({ fit: fits.shift() ?? 5 }) });
+    const recap = withWish(test, null);
+    await recap.work();
+    const pictures = () => recap.read()?.body?.blocks.flatMap((b) => (b.type === 'picture' ? b.imageId : []));
+    const first = pictures();
+    expect(first).toHaveLength(1);
+    const again = async (next: number[]) => {
+      test.db.prepare("UPDATE recaps SET wishes = json_remove(wishes, '$[0].judged')").run();
+      fits = next;
+      await resumePictureWork(test.services);
+      expect(recap.read()?.picturesState).toBe('searching');
+      await recap.work();
+      expect(recap.read()?.picturesState).toBe('done');
+    };
+    await again([2, 3]);
+    expect(pictures()).toEqual(first);
+    // The search finds it again and likes it, but it does not come back.
+    await again([2, 2]);
+    expect(pictures()).toEqual([]);
+  });
+
   it('draws again when the drawing has a mistake, and shows none after three', async () => {
     let fits = [2, 5];
     const test = setUp({ check: () => ({ fit: fits.shift() ?? 2 }) });

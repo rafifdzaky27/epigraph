@@ -4,7 +4,9 @@ import { type Db, nextRev, transact } from '../db/index';
 import { type PictureWish, SEARCH_VERSION } from '../pipeline/wishes';
 import type { Services } from '../services';
 import { cardJobKey, mainCardsFirst, recapPicturesOrd } from './card-wishes';
+import { withoutRemark } from './check';
 import { removeMistaken } from './jobs';
+import { oldFinds } from './judge-again';
 import { oldDrawings } from './old-drawings';
 import { removeOrnaments } from './ornaments';
 import { paletteOfCopy } from './prepare';
@@ -81,8 +83,8 @@ const openForSearch = (db: Db): void => {
   });
 };
 
-/** Opens recaps that show a drawing of an earlier `DRAWING_VERSION`. */
-const openForDrawing = (db: Db): void => {
+/** Opens recaps that show a drawing of an earlier `DRAWING_VERSION`, or fan art of an earlier `JUDGE_VERSION`. */
+const openForReview = (db: Db): void => {
   const recaps = db
     .prepare<[], { id: Id; body: string; wishes: string }>(
       `SELECT id, body, wishes FROM recaps
@@ -92,7 +94,28 @@ const openForDrawing = (db: Db): void => {
   const open = db.prepare("UPDATE recaps SET pictures_state = 'searching' WHERE id = ?");
   transact(db, () => {
     for (const { id, body, wishes } of recaps) {
-      if (oldDrawings(db, id, JSON.parse(body), JSON.parse(wishes)).length > 0) open.run(id);
+      const recap = [db, id, JSON.parse(body), JSON.parse(wishes)] as const;
+      if (oldDrawings(...recap).length > 0 || oldFinds(...recap).length > 0) open.run(id);
+    }
+  });
+};
+
+/** Captions of earlier versions can end with a remark of the checker. */
+const tidyCaptions = (db: Db): void => {
+  const recaps = db
+    .prepare<[], { id: Id; ownerId: Id; json: string }>(
+      'SELECT id, owner_id AS ownerId, body AS json FROM recaps WHERE body IS NOT NULL',
+    )
+    .all();
+  const save = db.prepare('UPDATE recaps SET body = ?, rev = ? WHERE id = ?');
+  transact(db, () => {
+    for (const { id, ownerId, json } of recaps) {
+      const body = JSON.parse(json) as RecapBody;
+      const blocks = body.blocks.map((block) =>
+        block.type === 'picture' ? { ...block, caption: withoutRemark(block.caption) } : block,
+      );
+      const tidy = JSON.stringify({ ...body, blocks });
+      if (tidy !== JSON.stringify(body)) save.run(tidy, nextRev(db, ownerId), id);
     }
   });
 };
@@ -170,9 +193,10 @@ const spreadAgain = (db: Db): void => {
 /** Picture work that an update or an earlier stop left open. Call it once at the start, before the queue. */
 export const resumePictureWork = async (services: Services): Promise<void> => {
   removeOrnaments(services.db);
+  tidyCaptions(services.db);
   await fillPalettes(services);
   openForSearch(services.db);
-  openForDrawing(services.db);
+  openForReview(services.db);
   searchAgain(services);
   releaseWaiting(services.db);
   judgeAgain(services);

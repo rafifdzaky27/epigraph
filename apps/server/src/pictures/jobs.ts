@@ -18,16 +18,24 @@ import { parseEpub } from '../epub/index';
 import { JobError, type JobHandler, type JobRun, leaveRoomThisWeek } from '../jobs/index';
 import { areTicked } from '../pipeline/evidence';
 import { planOutdated } from '../pipeline/outdated';
-import { DRAWING_VERSION, type PictureWish, pictureWishes, SEARCH_VERSION } from '../pipeline/wishes';
+import {
+  DRAWING_VERSION,
+  JUDGE_VERSION,
+  type PictureWish,
+  pictureWishes,
+  SEARCH_VERSION,
+} from '../pipeline/wishes';
 import type { Services } from '../services';
 import { cardJobKey, cardsWithoutPicture, mainCardsFirst } from './card-wishes';
 import { checkPictures, USABLE_FIT } from './check';
 import { drawCard, drawMoment } from './generate';
+import { judgeFinds } from './judge-again';
 import { createNamedTest } from './named';
 import { oldDrawings } from './old-drawings';
 import { removeOrnaments } from './ornaments';
 import { ENOUGH, recapsOf, spreadPictures } from './recap-pictures';
 import { beginRequest, finishRequest, isRepeated } from './requests';
+import { isAmong, paintingOf, paintingsNear } from './same';
 import { type FoundPicture, findFanArt, storeFanArt } from './search';
 import {
   forgetSearch,
@@ -237,9 +245,13 @@ const fanArtFor = async (
     usable.push(...found.filter((item) => item.verdict === 'safe' && item.fit >= USABLE_FIT));
     if (usable.some((item) => item.fit >= GOOD_FIT)) break;
   }
+  const near = usable.length > 0 ? await paintingsNear(services, run.ownerId, recap, wish.blockId) : [];
   for (const item of usable.sort((a, b) => b.fit - a.fit).slice(0, KEEP_FOR_CARD)) {
+    const painting = await paintingOf(item.picture.thumb);
+    if (await isAmong(painting, near)) continue;
     const imageId = await storeFanArt(services, run.ownerId, recap.bookId, item);
-    if (used.has(imageId) || !isFreeFor(db, run.ownerId, recap, imageId)) continue;
+    if (used.has(imageId) || wish.refused?.includes(imageId)) continue;
+    if (!isFreeFor(db, run.ownerId, recap, imageId)) continue;
     // The words of the wish are true only for a picture of this very moment.
     const caption = item.fit === 5 ? wish.caption : (item.description ?? wish.caption);
     return { imageId, left: 0, isSearched: true, caption };
@@ -564,8 +576,10 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
     .get(run.targetId, run.ownerId);
   // It rests on other chapters too. The next tick of one of them starts the job again.
   const visibleRecap = () => (recap ? visibleRow(db, run.ownerId, 'recap', recap.id)?.data : undefined);
-  const body = visibleRecap()?.body;
+  const before = visibleRecap()?.body;
   if (!recap || !visibleRecap()) return;
+  if (before) await judgeFinds(services, run, recap, before);
+  const body = visibleRecap()?.body;
   const placed: Placed[] = [];
   const inPlace = new Set(body?.blocks.map((block) => block.id));
   const wishes = pictureWishes(db, run.ownerId, recap.id);
@@ -583,7 +597,10 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
       const found = await find(new Set(placed.map(({ imageId }) => imageId)));
       if (found.imageId) {
         placed.push({ wish, imageId: found.imageId, caption: found.caption ?? wish.caption });
-        if (found.isSearched) wish.found = found.imageId;
+        if (found.isSearched) {
+          wish.found = found.imageId;
+          wish.judged = JUDGE_VERSION;
+        }
       }
       return { left: found.left, ended: true };
     } catch (error) {
