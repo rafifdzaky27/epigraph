@@ -126,7 +126,9 @@ it('counts a picture that may be a spoiler instead of showing it', async () => {
 it('says that pictures are still being searched', () => {
   prepare({}, { picturesState: 'searching' });
   open(8);
-  expect(screen.getByText('Finding pictures. You can already read the recap.')).toBeInTheDocument();
+  expect(
+    screen.getByText('More pictures are on the way. You can already read the recap.'),
+  ).toBeInTheDocument();
   expect(screen.getByText('What happens')).toBeInTheDocument();
   expect(recapAt(8).picturesState).toBe('searching');
 });

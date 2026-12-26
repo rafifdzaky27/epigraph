@@ -21,7 +21,7 @@ import {
   useThumb,
 } from '../../ui';
 import styles from './chapter-recap.module.css';
-import { Picture, PictureLine, useRecapPictures } from './RecapPictures';
+import { HiddenPictures, Picture, PicturesToCome, useRecapPictures } from './RecapPictures';
 import { MysteryRows } from './shared';
 
 const FIRST_SCENES = 3;
@@ -61,6 +61,7 @@ const MainPoints = ({ bookId, recap, body }: { bookId: Id; recap: Recap; body: R
     block.type === 'diagram' || pictures.some((item) => item.block.id === block.id && !item.image.blurOnly);
   return (
     <Section title={body.version ? 'What happens' : 'Main points'} gap={15} space={22}>
+      <PicturesToCome recap={recap} />
       {points.map((point, index) => {
         // Only pictures, and none of them can be shown: a dot without anything beside it says nothing.
         if (!point.text && removed?.pointId !== point.id && !point.visuals.some(isShown)) return null;
@@ -128,7 +129,7 @@ const MainPoints = ({ bookId, recap, body }: { bookId: Id; recap: Recap; body: R
           <RecapPoint key={point.id}>{content}</RecapPoint>
         );
       })}
-      <PictureLine recap={recap} hidden={pictures.filter(({ image }) => image.blurOnly)} />
+      <HiddenPictures hidden={pictures.filter(({ image }) => image.blurOnly)} />
     </Section>
   );
 };

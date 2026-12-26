@@ -94,8 +94,14 @@ export const Picture = ({ picture: { block, image }, bookId, recapId, onRemove }
 
 const count = (n: number) => (n === 1 ? '1 picture' : `${n} pictures`);
 
-/** Says that pictures are still being searched, or that some are hidden. */
-export const PictureLine = ({ recap, hidden }: { recap: Recap; hidden: readonly RecapPicture[] }) => {
+/** Stands above the parts, so that a chapter without pictures yet does not look finished. */
+export const PicturesToCome = ({ recap }: { recap: Recap }) =>
+  recap.picturesState === 'searching' ? (
+    <QuietLine icon={ImageIcon}>More pictures are on the way. You can already read the recap.</QuietLine>
+  ) : null;
+
+/** Says that some pictures are hidden. */
+export const HiddenPictures = ({ hidden }: { hidden: readonly RecapPicture[] }) => {
   const [reviewing, setReviewing] = useState(false);
   const [asking, setAsking] = useState<Id | null>(null);
   const { dispatch } = useOps();
@@ -103,9 +109,6 @@ export const PictureLine = ({ recap, hidden }: { recap: Recap; hidden: readonly 
   const total = hidden.length;
   return (
     <>
-      {recap.picturesState === 'searching' && (
-        <QuietLine icon={ImageIcon}>Finding pictures. You can already read the recap.</QuietLine>
-      )}
       {total > 0 && (
         <QuietLine icon={EyeSlashIcon} action={{ label: 'Review', onClick: () => setReviewing(true) }}>
           {count(total)} hidden. {total === 1 ? 'It' : 'They'} may contain spoilers.
