@@ -15,7 +15,7 @@ import { aiJobError, JobError, type JobHandler, type JobRun } from '../jobs/inde
 import type { Services } from '../services';
 import { checkPictures, type Verdict } from './check';
 import { distance, type Prepared, preparePicture, smallJpeg } from './prepare';
-import { countRequest, forgetRequest, pictureQuota, useUpQuota } from './quota';
+import { countRequest, forgetRequest, isRefused, pictureQuota, useUpQuota } from './quota';
 import {
   beginRequest,
   finishRequest,
@@ -239,7 +239,7 @@ const generateAll = async (
   for (let left = count; left > 0; left -= 2) {
     await Promise.all(Array.from({ length: Math.min(left, 2) }, make));
   }
-  if (quotaReached) useUpQuota(services, run.ownerId);
+  if (quotaReached) useUpQuota(services);
   if (pictures.length === 0) {
     throw quotaReached
       ? new JobError('picture_quota')
@@ -286,8 +286,10 @@ const drawOne = async (
 ): Promise<Drawn | null> => {
   const { db, config } = services;
   if (!config.pictures.cloudflare || lines.length === 0) return null;
-  const { used, limit, resetsAt } = pictureQuota(services, run.ownerId);
-  const noQuota = () => new JobError('picture_quota', { waitUntil: resetsAt });
+  const { used, limit } = pictureQuota(services, run.ownerId);
+  const noQuota = () =>
+    new JobError('picture_quota', { waitUntil: pictureQuota(services, run.ownerId).resetsAt });
+  if (isRefused(db)) throw noQuota();
   const paid = paidDrawings.get(run.ownerId) ?? 0;
   if (paid === 0 && used >= limit * (1 - KEPT_FOR_READER)) throw noQuota();
   const token = `${run.id}:${subject.cardId ?? subject.name}`;

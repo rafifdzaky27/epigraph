@@ -859,6 +859,30 @@ describe('pictures of a recap', () => {
     expect(web.forms).toHaveLength(1);
   });
 
+  it('asks the image service again after an hour, not on the next day', async () => {
+    const working = web.image;
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T00:04:00.000Z') });
+    try {
+      web.image = { status: 429, body: { success: false, errors: [{ code: 4006, message: 'used up' }] } };
+      const test = setUp();
+      const recap = withWish(test, null);
+      widen(test, recap);
+      const failure = await recap.work().catch((error: unknown) => error);
+      expect(failure).toMatchObject({ code: 'picture_quota', waitUntil: '2026-03-01T01:04:00.000Z' });
+      const asked = web.forms.length;
+      await recap.work().catch(() => undefined);
+      expect(web.forms).toHaveLength(asked);
+
+      web.image = working;
+      vi.setSystemTime(new Date('2026-03-01T01:04:01.000Z'));
+      await recap.work();
+      expect(recap.read()?.body?.blocks[1]).toMatchObject({ type: 'picture' });
+      expect(pictureQuota(test.services, test.ownerId).used).toBeLessThan(20);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('draws a moment that nobody has painted, once and without names', async () => {
     const test = setUp();
     const recap = withWish(test, null);

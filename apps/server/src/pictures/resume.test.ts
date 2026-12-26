@@ -6,6 +6,7 @@ import { setDeps, visibleRow } from '../db/visible';
 import { insertRow, storeTinyNovel } from '../db/visible-fixture';
 import { temporaryFolder } from '../epub/test-epub';
 import { createTestServices } from '../testing/index';
+import { pictureQuota } from './quota';
 import { resumePictureWork } from './resume';
 import { storeImage } from './store';
 
@@ -88,6 +89,15 @@ it('lets cards that waited for the quota start over', async () => {
   await resumePictureWork(services);
   const waiting = db.prepare('SELECT id FROM jobs WHERE run_after IS NOT NULL').pluck().all();
   expect(waiting).toEqual(['blocked']);
+});
+
+it('gives back a day that an earlier version wrote off', async () => {
+  const { services, db, ownerId } = createTestServices({ dataDir: temp.folder });
+  services.config.pictures.requestsPerDay = 20;
+  const day = new Date().toISOString().slice(0, 10);
+  db.prepare('INSERT INTO picture_usage (owner_id, day, requests) VALUES (?, ?, 20)').run(ownerId, day);
+  await resumePictureWork(services);
+  expect(pictureQuota(services, ownerId).used).toBe(0);
 });
 
 describe('pictures of cards in recaps', () => {

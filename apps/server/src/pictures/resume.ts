@@ -6,6 +6,7 @@ import { cardJobKey, mainCardsFirst } from './card-wishes';
 import { removeMistaken } from './jobs';
 import { removeOrnaments } from './ornaments';
 import { paletteOfCopy } from './prepare';
+import { restoreQuota } from './quota';
 import { spreadPictures } from './recap-pictures';
 
 /** Gives every picture without colours new ones, and passes them on to the books that show it. */
@@ -103,6 +104,7 @@ export const resumePictureWork = async (services: Services): Promise<void> => {
   removeOrnaments(services.db);
   await fillPalettes(services);
   searchAgain(services);
+  restoreQuota(services);
   releaseWaiting(services.db);
   judgeAgain(services);
   spreadAgain(services.db);
