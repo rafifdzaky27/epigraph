@@ -746,19 +746,19 @@ stateDiagram-v2
 
 ## 11. Data model
 
-SQLite with 43 tables of the app, besides those of the full text search. The diagrams show the keys and the most important columns. All rows of the reader have `owner_id`, which is left out below. Ids are UUIDv7. `apps/server/migrations/0001_init.sql` explains each column.
+SQLite with 40 tables, besides `migrations` and those of the full text search. The diagrams show the keys and the most important columns. All rows of the reader have `owner_id`, which is left out below unless it is part of the key. Ids are UUIDv7. `apps/server/migrations/0001_init.sql` explains each column.
 
 ### 11.1 Reading and visibility
 
 ```mermaid
 erDiagram
-    users ||--|| settings : has
-    users ||--o{ series : owns
-    users ||--o{ books : owns
-    series |o--o{ books : contains
+    users ||--|| settings : "has"
+    users ||--o{ series : "owns"
+    users ||--o{ books : "owns"
+    series |o--o{ books : "contains"
     books ||--|{ chapters : "is split into"
     chapters ||--o{ passages : "is searched by"
-    users ||--o{ reads : ticks
+    users ||--o{ reads : "ticks"
     chapters ||--o{ reads : "is ticked in"
     chapters ||--o{ deps : "is needed by"
     books |o--o{ kosync_progress : "position in"
@@ -834,17 +834,17 @@ erDiagram
     cards ||--|{ card_names : "is called"
     cards ||--o{ card_facts : "is known by"
     cards ||--o{ card_summaries : "is described by"
-    chapters ||--o{ card_facts : proves
-    cards ||--o{ relationships : from
-    cards ||--o{ relationships : to
-    mysteries ||--o{ clues : has
+    chapters ||--o{ card_facts : "proves"
+    cards ||--o{ relationships : "from"
+    cards ||--o{ relationships : "to"
+    mysteries ||--o{ clues : "has"
     mysteries ||--o{ mystery_answers : "may be solved by"
     mysteries ||--o{ mystery_cards : "is about"
     cards ||--o{ mystery_cards : "is part of"
     chapters ||--o{ clues : "gives"
     books ||--o{ questions : "is asked about"
     mysteries |o--o{ questions : "saved from"
-    books ||--o{ notes : holds
+    books ||--o{ notes : "holds"
 
     recaps {
         text id PK
@@ -944,10 +944,10 @@ erDiagram
 erDiagram
     files ||--o{ images : "stored as"
     images ||--o{ card_images : "shown on"
-    cards ||--o{ card_images : shows
+    cards ||--o{ card_images : "shows"
     images ||--o{ image_references : "drawn from"
     books ||--o{ picture_requests : "asked for"
-    picture_requests ||--o{ picture_candidates : found
+    picture_requests ||--o{ picture_candidates : "found"
     picture_requests ||--o{ picture_references : "based on"
     images |o--o{ picture_candidates : "chosen as"
     cards ||--o{ picture_verdicts : "was compared with"
@@ -1015,10 +1015,10 @@ erDiagram
 ```mermaid
 erDiagram
     users ||--o{ jobs : "waits for"
-    users ||--o{ ai_calls : uses
-    users ||--o{ ops : sends
+    users ||--o{ ai_calls : "uses"
+    users ||--o{ ops : "sends"
     users ||--o{ last_changes : "changed last"
-    jobs |o--o{ ai_calls : makes
+    jobs |o--o{ ai_calls : "makes"
 
     jobs {
         text id PK
@@ -1061,7 +1061,7 @@ erDiagram
     }
 ```
 
-Small tables that are not drawn: `picture_searches`, `picture_uses`, `picture_refusal`, `picture_usage` (search memory and daily quota) and `migrations`.
+Small tables that are not drawn: `picture_searches`, `picture_uses`, `picture_refusal`, `picture_usage` (search memory and daily quota).
 
 ## 12. AI services
 
