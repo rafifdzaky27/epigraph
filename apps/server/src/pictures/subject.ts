@@ -223,6 +223,7 @@ export const subjectOf = (db: Db, ownerId: Id, target: PictureTarget): Subject =
 /** Characters for the subject itself, and for everybody else. The whole book would cost ten times as much. */
 const ROOM_FOR_SUBJECT = 8_000;
 const ROOM_FOR_OTHERS = 3_000;
+const ROOM_FOR_CUSTOMS = 3_000;
 
 export interface Known {
   /** Facts that matter for the subject as `<chapter>` elements, and the names of everything the reader has met. */
@@ -246,7 +247,13 @@ export const inAttribute = (text: string): string =>
  * What the reader knows, for a check against it: the facts of the subject, of the cards that those name, and how
  * the main characters look, so that one is not taken for another. Of all others only the names.
  */
-export const knownFacts = (db: Db, ownerId: Id, subject: Subject): Known => {
+export const knownFacts = (
+  db: Db,
+  ownerId: Id,
+  subject: Subject,
+  /** Adds how whole peoples and ranks look and dress, which no fact about a single person repeats. */
+  { withCustoms = false } = {},
+): Known => {
   const context: PromptContext = promptContext(db, ownerId, subject.bookId);
   const read = readChaptersOf(db, ownerId, subject.bookId);
   const place = new Map(read.map(({ id }, index) => [id, index]));
@@ -297,6 +304,26 @@ export const knownFacts = (db: Db, ownerId: Id, subject: Subject): Known => {
   for (const card of related) {
     const isMain = card.kind === 'character' && card.facts.length >= MAIN_FACTS;
     addFacts(card, isMain ? [] : looksFirst(card.facts).slice(0, 3));
+  }
+
+  if (withCustoms) {
+    room = ROOM_FOR_CUSTOMS;
+    for (const card of others) {
+      if ((card.kind !== 'group' && card.kind !== 'term') || related.includes(card)) continue;
+      addFacts(
+        card,
+        card.facts.filter((fact) => looks.has(fact.id)),
+      );
+    }
+    // A related card gave its first three facts above.
+    for (const card of related) {
+      if (card.kind !== 'group' && card.kind !== 'term') continue;
+      const rest = looksFirst(card.facts).slice(3);
+      addFacts(
+        card,
+        rest.filter((fact) => looks.has(fact.id)),
+      );
+    }
   }
 
   // A name tells no story, but without it a picture of a known friend looks like a spoiler.

@@ -45,7 +45,7 @@ import { removeOrnaments } from './ornaments';
 import type { DrawingRequest, Painter } from './painter';
 import { resumePictureWork } from './resume';
 import { storeImage } from './store';
-import { subjectOf } from './subject';
+import { knownFacts, type Subject, subjectOf } from './subject';
 
 // The fake web runs on this machine. Every other private address stays refused.
 vi.mock('./address', async (original) => {
@@ -932,6 +932,31 @@ describe('pictures of a recap', () => {
     const unknown = await promptWith('An old wooden room. The girl waits for Quorvane.');
     expect(unknown).not.toContain('Quorvane');
     expect(unknown).toContain('A girl reads a thick book at a desk.');
+  });
+
+  it('tells the drawing program what a whole people wears, which no fact about a person repeats', () => {
+    const { db, ownerId } = setUp();
+    const custom = 'Women of the coast wear a grey veil.';
+    const chapterId = fixtureIds.chapter(3);
+    const [cardId, nameId, factId] = [newId(), newId(), newId()];
+    const row = <T extends object>(table: string) => db.prepare(`SELECT * FROM ${table} LIMIT 1`).get() as T;
+    const of = { card_id: cardId };
+    insertRow(db, 'cards', { ...row('cards'), id: cardId, kind: 'group', hero_image_id: null });
+    insertRow(db, 'card_names', { ...row('card_names'), ...of, id: nameId, name: 'Coastfolk', role: 'name' });
+    const fact = { ...row('card_facts'), ...of, id: factId, chapter_id: chapterId, text: custom, visual: 1 };
+    insertRow(db, 'card_facts', fact);
+    setDeps(db, 'card_name', nameId, [chapterId]);
+    setDeps(db, 'card_fact', factId, [chapterId]);
+    const [bookId, chapterIds] = [fixtureIds.book, [fixtureIds.chapter(2)]];
+    const scene: Subject = {
+      ...{ bookId, chapterIds, cardId: null, kind: 'scene', name: 'A room' },
+      ...{ query: 'room', nameDeps: chapterIds },
+    };
+    const told = (withCustoms: boolean) => knownFacts(db, ownerId, scene, { withCustoms }).text;
+    expect(told(true)).toContain(custom);
+    expect(told(false)).not.toContain(custom);
+    db.prepare('DELETE FROM reads WHERE chapter_id = ?').run(chapterId);
+    expect(told(true)).not.toContain(custom);
   });
 
   it('puts a new drawing in the place of an old one, and keeps the old one when none comes out right', async () => {

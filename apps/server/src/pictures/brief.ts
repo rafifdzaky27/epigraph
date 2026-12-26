@@ -23,6 +23,7 @@ You get facts from the chapters that the reader has read, inside <chapter>, and 
 - Keep what happens, who is there, how many they are, and the place. What the first text says about somebody stays: man or woman, age, clothes and colours. The facts only add to it, and only when they are surely about the same person.
 - Add no person, no event, no weapon, no power and no light that comes from a body. Leave out blood, cuts and wounds, also when the facts tell of them. A bandage may stay.
 - Say for every person in the front how old they are, their hair, skin and build, and what they wear. Take each look from the facts when they have it, also when the first text leaves it out or says less. Write "a young woman" or the like, and never a name, a title or a word that only this novel uses.
+- Some facts tell how a whole people, rank or order looks: what they wear, shave, carry, or always keep covered. They count for each of them in the picture. Say it for that person as something to see, with the side of the body and the cloth that does it, also when the first text and the portrait leave it out.
 - Decide from the facts how old the world is and what people can make there. Then name the cut and cloth of the clothes, the furniture, the walls and what gives light, so that all of it fits. In a world without machines that means things made by hand: a laced or belted tunic, a long wool coat, a wooden bed, a clay jug. Never write only "well-dressed", "plain clothes", "a uniform" or "a hospital": the program would draw those of today.
 - Begin with one short sentence on the place and its age, such as "A stone hall in an old world without machines". When the facts show machines or our own time, say that instead.
 - At most 130 words in short plain sentences. Say what is there and not what is missing.
@@ -51,7 +52,7 @@ export const writeBrief = async (
   const { db, engine } = services;
   const plain = lines.map((line) => (/[.!?]$/.test(line) ? line : `${line}.`)).join(' ');
   const withoutBrief: Brief = { text: plain, deps: [], portraits: [] };
-  const known = knownFacts(db, run.ownerId, subject);
+  const known = knownFacts(db, run.ownerId, subject, { withCustoms: true });
   const ofPortraits = portraits.flatMap(({ deps }) => deps);
   requireTicked(db, run.ownerId, [...chaptersOf(subject), ...known.chapterIds, ...ofPortraits]);
   const result = await engine.run({
