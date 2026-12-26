@@ -24,6 +24,7 @@ Without settings the server signs in one local user and uses a fake AI engine. `
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the contract every module is built against
 - [docs/DECISIONS.md](docs/DECISIONS.md): what wins when documents disagree
 - [docs/MODULES.md](docs/MODULES.md): where each part lives
+- [docs/AI-COMPARISON.md](docs/AI-COMPARISON.md): what the AI services cost, how good they are, and the planned packages
 - [deploy/README.md](deploy/README.md): installing, updating, backup and restore
 
 ## Never in this repository
