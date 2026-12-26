@@ -135,7 +135,7 @@ export type ServerStatus = z.infer<typeof ServerStatus>;
 type LimitWindow = AiStatus['windows'][number];
 
 /** Recaps and what follows them wait from these shares of a limit, so that questions keep some room. */
-const SHARE_FOR_BACKGROUND: Partial<Record<LimitWindow['name'], number>> = { session: 0.8, week: 0.95 };
+const SHARE_FOR_BACKGROUND: Partial<Record<LimitWindow['name'], number>> = { session: 0.8, week: 1 };
 /** Work on what is there already stops earlier in the week, so that new chapters keep some room too. */
 const WEEK_FOR_IMPROVEMENTS = 0.88;
 

@@ -183,7 +183,7 @@ describe('job queue', () => {
     it('goes on drawing when the AI for texts has little left, but not judging fan art', async () => {
       const s = start();
       const reset = later(3 * 24 * 60 * MINUTE);
-      s.engine.now = nearlyUsed(0.96, reset);
+      s.engine.now = nearlyUsed(1, reset);
       s.queue.start({ ...s.all(s.calling), recap_pictures: s.drawing });
       s.queue.enqueue(s.ownerId, s.askQuestion());
       await pass();
@@ -197,7 +197,7 @@ describe('job queue', () => {
     it('puts off a job at the call that a held service refuses', async () => {
       const s = start();
       const reset = later(3 * 24 * 60 * MINUTE);
-      s.engine.now = nearlyUsed(0.96, reset);
+      s.engine.now = nearlyUsed(1, reset);
       s.queue.start(s.all(s.calling));
       s.queue.enqueue(s.ownerId, s.askQuestion());
       await pass();
@@ -443,7 +443,7 @@ describe('job queue', () => {
     expect(ran).toEqual(['recap', 'recap']);
     expect(s.queue.list(s.ownerId)).toMatchObject([{ kind: 'recap_pictures', state: 'queued' }]);
 
-    s.engine.now = week(0.96);
+    s.engine.now = week(1);
     s.queue.enqueue(s.ownerId, s.askQuestion());
     await pass();
     s.queue.enqueue(s.ownerId, s.recap(2));
