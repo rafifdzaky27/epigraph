@@ -89,13 +89,13 @@ it('says how many pictures are left next to the button', async () => {
   withQuota(5);
   open();
   expect(await screen.findByRole('button', { name: 'Generate image' })).toBeEnabled();
-  expect(screen.getByText(/60 of 80 generated pictures left today\. Resets at/)).toBeInTheDocument();
+  expect(screen.getByText(/60 of 80 generated pictures left\. All are back at/)).toBeInTheDocument();
 });
 
-it('offers no new pictures when the daily limit is used up, and says why', async () => {
+it('offers no new pictures when the limit is used up, and says why', async () => {
   withQuota(20);
   open();
   expect(await screen.findByRole('button', { name: 'Generate image' })).toBeDisabled();
-  expect(screen.getByText(/No generated pictures left today/)).toBeInTheDocument();
+  expect(screen.getByText(/No generated pictures left\. You get 80 more by/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Paste image link' })).toBeEnabled();
 });

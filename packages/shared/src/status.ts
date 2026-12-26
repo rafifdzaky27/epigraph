@@ -83,10 +83,13 @@ export const OwnUsage = z.object({
 export type OwnUsage = z.infer<typeof OwnUsage>;
 
 export const PictureQuota = z.object({
-  /** Requests, not pictures. One request makes four pictures. */
+  /** Requests of the last 24 hours, not pictures. One request makes four pictures. */
   used: z.int().min(0),
   limit: z.int().min(0),
+  /** When all of them can be used again: 24 hours after the last one. */
   resetsAt: Timestamp,
+  /** Set while the image service refuses, whatever `used` says. Then it is asked again. */
+  refusedUntil: Timestamp.nullable().optional(),
 });
 export type PictureQuota = z.infer<typeof PictureQuota>;
 
@@ -120,6 +123,15 @@ const SHARE_FOR_BACKGROUND: Partial<Record<LimitWindow['name'], number>> = { ses
 /** Work on what is there already stops earlier in the week, so that new chapters keep some room too. */
 const WEEK_FOR_IMPROVEMENTS = 0.88;
 
+/** What is left of the week is lost at its reset, so waiting work may use it from this time before it on. */
+const LAST_STRETCH_MS = 36 * 60 * 60 * 1000;
+
+/** True when a limit resets so soon that work which would wait for it runs now. */
+export const endsSoon = (resetsAt: Timestamp): boolean => {
+  const left = Date.parse(resetsAt) - Date.now();
+  return left > 0 && left <= LAST_STRETCH_MS;
+};
+
 const isRunning = ({ resetsAt }: LimitWindow): boolean =>
   resetsAt !== null && Date.parse(resetsAt) > Date.now();
 
@@ -138,5 +150,8 @@ export const recapsWaitUntil = ({ windows }: Pick<AiStatus, 'windows'>): Timesta
 /** When old recaps are written again and cards get pictures, or null when that may happen now. */
 export const improvementsWaitUntil = ({ windows }: Pick<AiStatus, 'windows'>): Timestamp | null =>
   windows.find(
-    (window) => window.name === 'week' && isRunning(window) && window.used >= WEEK_FOR_IMPROVEMENTS,
+    (window) =>
+      window.name === 'week' &&
+      isRunning(window) &&
+      (holdsRecaps(window) || (window.used >= WEEK_FOR_IMPROVEMENTS && !endsSoon(window.resetsAt ?? ''))),
   )?.resetsAt ?? null;

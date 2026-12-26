@@ -6,7 +6,7 @@ import { setDeps, visibleRow } from '../db/visible';
 import { insertRow, storeTinyNovel } from '../db/visible-fixture';
 import { temporaryFolder } from '../epub/test-epub';
 import { createTestServices } from '../testing/index';
-import { pictureQuota } from './quota';
+import { nextRequestAt, pictureQuota } from './quota';
 import { resumePictureWork } from './resume';
 import { storeImage } from './store';
 
@@ -91,13 +91,18 @@ it('lets cards that waited for the quota start over', async () => {
   expect(waiting).toEqual(['blocked']);
 });
 
-it('gives back a day that an earlier version wrote off', async () => {
+it('counts the requests of the last 24 hours, whatever the date is', () => {
   const { services, db, ownerId } = createTestServices({ dataDir: temp.folder });
-  services.config.pictures.requestsPerDay = 20;
-  const day = new Date().toISOString().slice(0, 10);
-  db.prepare('INSERT INTO picture_usage (owner_id, day, requests) VALUES (?, ?, 20)').run(ownerId, day);
-  await resumePictureWork(services);
-  expect(pictureQuota(services, ownerId).used).toBe(0);
+  const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const add = db.prepare('INSERT INTO picture_uses (owner_id, at) VALUES (?, ?)');
+  for (const hours of [30, 23, 5]) add.run(ownerId, ago(hours));
+  const quota = pictureQuota(services, ownerId);
+  expect(quota).toMatchObject({ used: 2, refusedUntil: null });
+  const hoursLeft = (time: string) => Math.round((Date.parse(time) - Date.now()) / 3_600_000);
+  expect(hoursLeft(quota.resetsAt)).toBe(19);
+  // The older one makes room first.
+  expect(hoursLeft(nextRequestAt(services, ownerId, 2))).toBe(1);
+  expect(hoursLeft(nextRequestAt(services, ownerId, 1))).toBe(19);
 });
 
 describe('pictures of cards in recaps', () => {

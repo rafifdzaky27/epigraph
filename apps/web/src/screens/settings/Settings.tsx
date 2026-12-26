@@ -1,6 +1,7 @@
 import {
   type AiStatus,
   ERRORS,
+  endsSoon,
   holdsRecaps,
   type Job,
   type JobKind,
@@ -11,7 +12,7 @@ import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
 import { PlugsIcon } from '@phosphor-icons/react/dist/csr/Plugs';
 import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
 import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useConnection, useJobs, useOps, useSession, useSettings, useStatus } from '../../data';
 import {
   Button,
@@ -82,31 +83,43 @@ const Usage = ({ ai }: { ai: AiStatus }) => {
       />
     );
   }
-  return ai.windows.map((window, index) => (
-    <Setting
-      key={window.name}
-      name={WINDOW_NAMES[window.name]}
-      detail={
-        (index === 0 && limit) ||
-        (window.resetsAt
-          ? `${holdsRecaps(window) ? 'Recaps wait, so that Ask still works. ' : ''}Resets at ${formatMoment(window.resetsAt)}`
-          : 'Reset time not known')
-      }
-      trailing={`${Math.round(window.used * 100)}%`}
-    />
-  ));
+  return (
+    <>
+      {ai.windows.map((window, index) => (
+        <Setting
+          key={window.name}
+          name={WINDOW_NAMES[window.name]}
+          detail={
+            (index === 0 && limit) ||
+            (window.resetsAt
+              ? `${holdsRecaps(window) ? 'Recaps wait, so that Ask still works. ' : ''}Resets at ${formatMoment(window.resetsAt)}`
+              : window.used === 0
+                ? 'Nothing used yet'
+                : 'Reset time not known')
+          }
+          trailing={`${Math.round(window.used * 100)}%`}
+        />
+      ))}
+      {ai.checkedAt && (
+        <p className="t-small">
+          Everything that uses this Claude account counts. Read from Claude at {formatMoment(ai.checkedAt)}.
+        </p>
+      )}
+    </>
+  );
+};
+
+const ownText = (own: OwnUsage): string => {
+  if (own.used < own.limit) {
+    return `Estimate for this week. Pictures of minor cards and older recaps wait from ${Math.round(own.limit * 100)}%.`;
+  }
+  return endsSoon(own.resetsAt)
+    ? 'Estimate for this week. The week ends soon, so waiting work runs now.'
+    : `Pictures of minor cards and older recaps wait until ${formatMoment(own.resetsAt)}. New recaps and Ask go on.`;
 };
 
 const OwnPart = ({ own }: { own: OwnUsage }) => (
-  <Setting
-    name="Used by Epigraph"
-    detail={
-      own.used >= own.limit
-        ? `Pictures of minor cards and older recaps wait until ${formatMoment(own.resetsAt)}. New recaps and Ask go on.`
-        : `Estimate for this week. Pictures of minor cards and older recaps wait from ${Math.round(own.limit * 100)}%.`
-    }
-    trailing={`About ${Math.round(own.used * 100)}%`}
-  />
+  <Setting name="Used by Epigraph" detail={ownText(own)} trailing={`About ${Math.round(own.used * 100)}%`} />
 );
 
 const Claude = ({ ai, own }: { ai: AiStatus; own: OwnUsage | undefined }) => {
@@ -249,12 +262,17 @@ const Readest = ({ kosync }: { kosync: ServerStatus['kosync'] }) => {
 
 const Images = ({ pictures }: { pictures: ServerStatus['pictures'] | undefined }) => {
   const quota = pictures && picturesLeft(pictures);
+  const used = quota && `${quota.used} of ${quota.limit} used in 24 hours.`;
   return (
     <>
       {quota && (
         <Setting
           name="Generated pictures"
-          detail={`${quota.used} of ${quota.limit} used today. Resets at ${quota.resets}`}
+          detail={
+            quota.refused
+              ? `${used} The free image service takes no more right now. Next try at ${quota.refused}`
+              : `${used}${quota.resets ? ` All are back at ${quota.resets}` : ''}`
+          }
           trailing={`${quota.left} left`}
         />
       )}
@@ -342,6 +360,9 @@ const ThisDevice = () => {
 
 export const Settings = () => {
   const status = useStatus();
+  const { retry } = useConnection();
+  // The limits also change while nobody uses Epigraph.
+  useEffect(() => retry(), [retry]);
   return (
     <Page title="Settings">
       <ScreenTitle>Settings</ScreenTitle>

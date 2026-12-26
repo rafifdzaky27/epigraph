@@ -59,4 +59,9 @@ export interface AiEngine {
   run<T>(request: AiRequest<T>): Promise<AiResult<T>>;
   /** What the engine last learned about its limits and login. Does not call the AI. */
   status(): EngineStatus;
+  /**
+   * Asks how much of the limits is used, without using any of it. Other programs share the limits, so what the
+   * last call said gets old. Answers false when nothing was learned. Missing when the engine cannot ask.
+   */
+  checkLimits?(): Promise<boolean>;
 }

@@ -1,10 +1,10 @@
-import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
+import { type ChildProcessWithoutNullStreams, execFile, spawn } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type AiFailureReason, aiJsonSchema, type Timestamp } from '@epigraph/shared';
-import { CliEvents, type CliOutcome } from './claude-cli-events';
+import { CliEvents, type CliOutcome, readUsage } from './claude-cli-events';
 import type { AiEngine, AiRequest, AiResult, EngineStatus, ImageInput } from './engine';
 
 export interface ClaudeCliOptions {
@@ -26,6 +26,7 @@ const MAX_LINE_LENGTH = 8_000_000;
 /** How long to wait for late events after the result line, and for the process to end by itself. */
 const AFTER_RESULT_MS = 2_000;
 const EXIT_MS = 35_000;
+const CHECK_TIMEOUT_MS = 20_000;
 
 /** Runs `claude -p` with every tool off and its own login folder. One process per request. */
 export class ClaudeCliEngine implements AiEngine {
@@ -73,6 +74,41 @@ export class ClaudeCliEngine implements AiEngine {
     return { ...this.last, ...(over ? { state: 'ok', resetsAt: null } : {}), loginChangedAt };
   }
 
+  checkLimits(): Promise<boolean> {
+    const args = [
+      ['-p', '/usage', '--output-format', 'json', '--tools', '', '--strict-mcp-config'],
+      ['--setting-sources', '', '--no-session-persistence', '--permission-prompts', 'none'],
+    ].flat();
+    // The times in the answer are local ones.
+    const options = { cwd: tmpdir(), env: { ...this.environment(), TZ: 'UTC' }, timeout: CHECK_TIMEOUT_MS };
+    return new Promise((resolve) => {
+      const child = execFile(this.options.bin, args, options, (error, output) => {
+        const windows = error ? null : readUsage(output);
+        if (windows) this.last = { ...this.last, windows };
+        resolve(windows !== null);
+      });
+      child.stdin?.on('error', () => undefined);
+      child.stdin?.end();
+    });
+  }
+
+  /** Nothing is inherited: ANTHROPIC_API_KEY would silently replace the login and cost money. */
+  private environment(): Record<string, string> {
+    const { configDir } = this.options;
+    return {
+      PATH: '/usr/local/bin:/usr/bin:/bin',
+      LANG: 'C.UTF-8',
+      HOME: configDir,
+      CLAUDE_CONFIG_DIR: configDir,
+      CLAUDE_CODE_MAX_RETRIES: '3',
+      CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+      CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
+      CLAUDE_CODE_DISABLE_ARTIFACT: '1',
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+      DISABLE_UPDATES: '1',
+    };
+  }
+
   /** Changes when the login file is written. The file is never opened. */
   private loginVersion(): number | null {
     return (
@@ -107,7 +143,7 @@ export class ClaudeCliEngine implements AiEngine {
     }
     if (Buffer.byteLength(input) > MAX_INPUT_BYTES) return failure('bad_request', 'the prompt is too long');
 
-    const { configDir, models, bin } = this.options;
+    const { models, bin } = this.options;
     const folder = await mkdtemp(join(tmpdir(), 'epigraph-claude-'));
     const child = spawn(
       bin,
@@ -124,19 +160,7 @@ export class ClaudeCliEngine implements AiEngine {
         cwd: folder,
         // Its own process group, so that programs it started end together with it.
         detached: true,
-        // Nothing is inherited: ANTHROPIC_API_KEY would silently replace the login and cost money.
-        env: {
-          PATH: '/usr/local/bin:/usr/bin:/bin',
-          LANG: 'C.UTF-8',
-          HOME: configDir,
-          CLAUDE_CONFIG_DIR: configDir,
-          CLAUDE_CODE_MAX_RETRIES: '3',
-          CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
-          CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
-          CLAUDE_CODE_DISABLE_ARTIFACT: '1',
-          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-          DISABLE_UPDATES: '1',
-        },
+        env: this.environment(),
       },
     );
     // A process that is slow to end after its answer must not outlive the server.

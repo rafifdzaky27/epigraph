@@ -221,13 +221,16 @@ const Picker = ({ bookId, target, isOutdated }: PickerProps) => {
   );
   const limitMessage = left && (
     <StatusMessage icon={ClockIcon}>
-      No generated pictures left today. You get {left.limit} more at {left.resets}. Fan art and image links
-      still work.
+      {left.refused
+        ? `The free image service takes no more pictures right now. Epigraph asks again at ${left.refused}.`
+        : `No generated pictures left. You get ${left.limit} more by ${left.resets}.`}{' '}
+      Fan art and image links still work.
     </StatusMessage>
   );
   const quotaLine = canGenerate && left && !usedUp && (
     <p className="t-small">
-      {left.left} of {left.limit} generated pictures left today. Resets at {left.resets}.
+      {left.left} of {left.limit} generated pictures left.
+      {left.resets && ` All are back at ${left.resets}.`}
     </p>
   );
   const backToPictures = (

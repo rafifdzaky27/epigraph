@@ -15,7 +15,7 @@ import { applyOps } from '../ops/index';
 import type { Services } from '../services';
 import { download } from './download';
 import { type Prepared, preparePicture } from './prepare';
-import { pictureQuota } from './quota';
+import { nextRequestAt, pictureQuota } from './quota';
 import {
   addToCard,
   columnList,
@@ -238,8 +238,9 @@ export const startGeneration = (
   if (last && isOpen(last)) return toRequest(services, ownerId, last);
   if (!config.pictures.cloudflare) throw new ApiError('generation_unavailable');
   const quota = pictureQuota(services, ownerId);
-  if (quota.used >= quota.limit) {
-    throw new ApiError('picture_quota', undefined, { resetsAt: quota.resetsAt });
+  if (quota.refusedUntil || quota.used >= quota.limit) {
+    const resetsAt = nextRequestAt(services, ownerId, quota.limit);
+    throw new ApiError('picture_quota', undefined, { resetsAt });
   }
   return create(services, ownerId, { target, bookId, kind: 'generate', anotherAngleOf });
 };

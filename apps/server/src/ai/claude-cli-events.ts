@@ -56,6 +56,50 @@ const fromSeconds = (value: number | null | undefined): Timestamp | null => {
   return Math.abs(time - Date.now()) > MAX_WINDOW_MS ? null : new Date(time).toISOString();
 };
 
+const UsageAnswer = z.object({ result: z.string() });
+const USAGE_LINE =
+  /^Current (session|week \(all models\)): (\d+(?:\.\d+)?)% used(?:.*\bresets (?:([A-Z][a-z]{2}) (\d{1,2}),? (?:at )?)?(\d{1,2})(?::(\d{2}))?(am|pm) \(UTC\))?/gm;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Reads the answer of `claude -p /usage`, which costs nothing. It is written for people and names no year, so
+ * anything unexpected gives null and the last known limits stay.
+ */
+export const readUsage = (output: string, at = Date.now()): Windows | null => {
+  let text: string;
+  try {
+    text = UsageAnswer.parse(JSON.parse(output)).result;
+  } catch {
+    return null;
+  }
+  const windows = [...text.matchAll(USAGE_LINE)].map(([, name, used, month, day, hour, minute, half]) => {
+    let resetsAt: Timestamp | null = null;
+    if (hour) {
+      const today = new Date(at);
+      const hours = (Number(hour) % 12) + (half === 'pm' ? 12 : 0);
+      const date = (year: number) =>
+        Date.UTC(
+          year,
+          month ? MONTHS.indexOf(month) : today.getUTCMonth(),
+          day ? Number(day) : today.getUTCDate(),
+          hours,
+          Number(minute ?? 0),
+        );
+      let time = date(today.getUTCFullYear());
+      if (month && time < at - DAY_MS) time = date(today.getUTCFullYear() + 1);
+      if (!month && time < at) time += DAY_MS;
+      if (Math.abs(time - at) < MAX_WINDOW_MS) resetsAt = new Date(time).toISOString();
+    }
+    return {
+      name: name === 'session' ? ('session' as const) : ('week' as const),
+      used: Number(used) / 100,
+      resetsAt,
+    };
+  });
+  return windows.length > 0 ? windows : null;
+};
+
 const fromText = (value: string | null | undefined): Timestamp | null => {
   const time = Date.parse(value ?? '');
   return Number.isNaN(time) ? null : new Date(time).toISOString();

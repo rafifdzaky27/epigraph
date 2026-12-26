@@ -15,7 +15,15 @@ import { aiJobError, JobError, type JobHandler, type JobRun } from '../jobs/inde
 import type { Services } from '../services';
 import { checkPictures, type Verdict } from './check';
 import { distance, type Prepared, preparePicture, smallJpeg } from './prepare';
-import { countRequest, forgetRequest, isRefused, pictureQuota, useUpQuota } from './quota';
+import {
+  countRequest,
+  forgetRequest,
+  nextRequestAt,
+  noteRefusal,
+  pictureQuota,
+  refusedUntil,
+  uncountRequest,
+} from './quota';
 import {
   beginRequest,
   finishRequest,
@@ -239,7 +247,7 @@ const generateAll = async (
   for (let left = count; left > 0; left -= 2) {
     await Promise.all(Array.from({ length: Math.min(left, 2) }, make));
   }
-  if (quotaReached) useUpQuota(services);
+  if (quotaReached) noteRefusal(services);
   if (pictures.length === 0) {
     throw quotaReached
       ? new JobError('picture_quota')
@@ -287,11 +295,12 @@ const drawOne = async (
   const { db, config } = services;
   if (!config.pictures.cloudflare || lines.length === 0) return null;
   const { used, limit } = pictureQuota(services, run.ownerId);
+  const share = Math.floor(limit * (1 - KEPT_FOR_READER));
   const noQuota = () =>
-    new JobError('picture_quota', { waitUntil: pictureQuota(services, run.ownerId).resetsAt });
-  if (isRefused(db)) throw noQuota();
+    new JobError('picture_quota', { waitUntil: nextRequestAt(services, run.ownerId, share) });
+  if (refusedUntil(db)) throw noQuota();
   const paid = paidDrawings.get(run.ownerId) ?? 0;
-  if (paid === 0 && used >= limit * (1 - KEPT_FOR_READER)) throw noQuota();
+  if (paid === 0 && used >= share) throw noQuota();
   const token = `${run.id}:${subject.cardId ?? subject.name}`;
   if (paid === 0 && !countRequest(services, run.ownerId, token)) throw noQuota();
   paidDrawings.set(run.ownerId, (paid || GENERATED_PER_REQUEST) - 1);
@@ -305,7 +314,11 @@ const drawOne = async (
     const chapterIds = [...new Set([...needs, ...verdict.chapterIds])];
     return { picture, chapterIds, description: verdict.description };
   } catch (error) {
-    if (error instanceof JobError && error.code === 'picture_quota') throw noQuota();
+    if (error instanceof JobError && error.code === 'picture_quota') {
+      if (paid === 0) uncountRequest(services, run.ownerId);
+      paidDrawings.delete(run.ownerId);
+      throw noQuota();
+    }
     if (error instanceof JobError && error.code === 'generation_unavailable') return null;
     throw error;
   } finally {
@@ -347,6 +360,7 @@ export const runGenerateJob: JobHandler = async (run, services) => {
   const { db } = services;
   const request = beginRequest(services, run.ownerId, run.targetId);
   if (!request) return;
+  let isCounted = false;
   try {
     const subject = subjectOf(db, run.ownerId, request.target);
     const facts = await visualFacts(services, run, subject);
@@ -367,6 +381,7 @@ export const runGenerateJob: JobHandler = async (run, services) => {
     const screens = await Promise.all(references.map((image) => screenOf(services, image)));
 
     if (!countRequest(services, run.ownerId, request.id)) throw new JobError('picture_quota');
+    isCounted = true;
     services.events.publish(run.ownerId, { type: 'status' });
     const prompt = imagePrompt(
       subject,
@@ -416,6 +431,10 @@ export const runGenerateJob: JobHandler = async (run, services) => {
       };
     });
     await finishRequest(services, run.ownerId, request.id, candidates);
+  } catch (error) {
+    const isRefused = error instanceof JobError && error.code === 'picture_quota' && refusedUntil(db);
+    if (isRefused && isCounted) uncountRequest(services, run.ownerId);
+    throw error;
   } finally {
     forgetRequest(request.id);
   }

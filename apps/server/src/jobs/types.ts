@@ -90,6 +90,8 @@ export interface JobQueue {
   start(handlers: Record<JobKind, JobHandler>): void;
   /** Tells the worker to look for work now. */
   wake(): void;
+  /** Learns anew how much of the AI limits is used, when that was a while ago. Costs nothing. */
+  checkLimits(): void;
   /** Aborts running jobs and resolves when they are queued again. */
   stop(): Promise<void>;
 }

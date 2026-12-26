@@ -55,6 +55,8 @@ const LOOK_AGAIN_MS = MINUTE;
 /** The container gets 30 seconds to stop. The engine needs up to 5 of them to end its process. */
 const STOP_MS = 15_000;
 const MAX_LISTED = 100;
+/** Somebody looks at the limits, or work waits for them. */
+const CHECK_LIMITS_MS = { shown: MINUTE, waiting: 5 * MINUTE };
 
 const isAi = (kind: JobKind) => AI_JOB_KINDS.includes(kind);
 
@@ -84,6 +86,8 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
   let stopping = false;
   let timer: NodeJS.Timeout | undefined;
   let looking: NodeJS.Immediate | undefined;
+  let limitsCheckedAt = 0;
+  let extrasWereHeld = true;
 
   const publish = (ownerId: Id, event: ServerEvent | null) => {
     if (event) events.publish(ownerId, event);
@@ -271,6 +275,33 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
     events.publish(row.owner_id, { type: 'status' });
   };
 
+  /** Other programs use the same limits, so the last call does not know how much is left now. */
+  const checkLimits = (olderThanMs: number) => {
+    if (!engine.checkLimits || stopping || Date.now() - limitsCheckedAt < olderThanMs) return;
+    limitsCheckedAt = Date.now();
+    void engine.checkLimits().then((isKnown) => {
+      if (!isKnown || !db.open) return;
+      ai.learnLimits();
+      publishLimits();
+      wake();
+    });
+  };
+
+  /** Jobs that made room for more important work go on as soon as that is not needed any more. */
+  const releaseExtras = () => {
+    const isHeld = ai.holdsExtras;
+    if (extrasWereHeld && !isHeld) {
+      const { changes } = db
+        .prepare(
+          `UPDATE jobs SET run_after = NULL, error = NULL
+           WHERE state = 'queued' AND error = 'ai_cancelled' AND run_after IS NOT NULL`,
+        )
+        .run();
+      if (changes > 0) publishLimits();
+    }
+    extrasWereHeld = isHeld;
+  };
+
   /** Queues jobs again that are marked as running although no slot works on them. */
   const resume = () => {
     const held = new Set(slots.map((slot) => slot?.row.id));
@@ -303,7 +334,14 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
     for (const running of slots) {
       if (running && byId(running.row.id)?.state !== 'running') running.controller.abort();
     }
-    if (ai.noticeLogin()) publishLimits();
+    if (ai.noticeLogin()) {
+      publishLimits();
+      checkLimits(0);
+    }
+    if (db.prepare("SELECT 1 FROM jobs WHERE state = 'queued' LIMIT 1").get()) {
+      checkLimits(CHECK_LIMITS_MS.waiting);
+    }
+    releaseExtras();
     for (const [index, slot] of SLOTS.entries()) {
       const row = slots[index] ? undefined : next(slot.kinds);
       if (row) begin(index, row, handlers[row.kind]);
@@ -400,6 +438,8 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
     },
 
     wake,
+
+    checkLimits: () => checkLimits(CHECK_LIMITS_MS.shown),
 
     async stop() {
       stopping = true;

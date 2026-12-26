@@ -1,27 +1,36 @@
-import { GENERATED_PER_REQUEST, type Id, type PictureQuota } from '@epigraph/shared';
+import type { Id, PictureQuota, Timestamp } from '@epigraph/shared';
 import { type Db, transact } from '../db/index';
 import type { Services } from '../services';
 
-/** Requests of this process that are in `picture_usage` already, although their job still runs. */
+/** Requests of this process that are in `picture_uses` already, although their job still runs. */
 const counted = new Set<Id>();
 
+/**
+ * Cloudflare says that the free quota resets at midnight UTC, but it goes on refusing until about 24 hours after
+ * the use: https://github.com/cloudflare/cloudflare-docs/issues/34137
+ */
+const WINDOW_MS = 24 * 60 * 60_000;
 const TRY_AGAIN_MS = 60 * 60_000;
-/** Until when the image service is not asked, because it said that nothing is left. */
-const refusedUntil = new WeakMap<Db, number>();
 
-/** True for an hour after the image service said that nothing is left. */
-export const isRefused = (db: Db): boolean => (refusedUntil.get(db) ?? 0) > Date.now();
+const iso = (time: number): Timestamp => new Date(time).toISOString();
 
-/** The free quota of Cloudflare resets at midnight UTC. */
-const today = (): string => new Date().toISOString().slice(0, 10);
-
-const usedToday = (db: Db, ownerId: Id): number =>
+/** Until when the image service is not asked, because it said that nothing is left. Null when it may be asked. */
+export const refusedUntil = (db: Db): Timestamp | null =>
   db
-    .prepare<[Id, string], number>('SELECT requests FROM picture_usage WHERE owner_id = ? AND day = ?')
+    .prepare<[string], Timestamp>('SELECT until FROM picture_refusal WHERE until > ?')
     .pluck()
-    .get(ownerId, today()) ?? 0;
+    .get(iso(Date.now())) ?? null;
 
-/** Counts what was sent to the image service today, and the requests that still wait for it. */
+/** When requests of the last 24 hours were sent, the newest first. */
+const recentUses = (db: Db, ownerId: Id): Timestamp[] =>
+  db
+    .prepare<[Id, string], Timestamp>(
+      'SELECT at FROM picture_uses WHERE owner_id = ? AND at > ? ORDER BY at DESC',
+    )
+    .pluck()
+    .all(ownerId, iso(Date.now() - WINDOW_MS));
+
+/** Counts what was sent to the image service in 24 hours, and the requests that still wait for it. */
 export const pictureQuota = ({ config, db }: Services, ownerId: Id): PictureQuota => {
   const waiting = db
     .prepare<[Id], Id>(
@@ -31,48 +40,48 @@ export const pictureQuota = ({ config, db }: Services, ownerId: Id): PictureQuot
     .pluck()
     .all(ownerId)
     .filter((id) => !counted.has(id));
-  const reset = new Date();
-  reset.setUTCHours(24, 0, 0, 0);
-  const limit = config.pictures.requestsPerDay;
-  const used = usedToday(db, ownerId) + waiting.length;
-  if (used < limit && isRefused(db)) {
-    const again = Math.min(refusedUntil.get(db) ?? 0, reset.getTime());
-    return { used: limit, limit, resetsAt: new Date(again).toISOString() };
-  }
-  return { used, limit, resetsAt: reset.toISOString() };
+  const uses = recentUses(db, ownerId);
+  const last = uses[0] ? Date.parse(uses[0]) : Date.now();
+  return {
+    used: uses.length + waiting.length,
+    limit: config.pictures.requestsPerDay,
+    resetsAt: iso(last + WINDOW_MS),
+    refusedUntil: refusedUntil(db),
+  };
 };
 
-/** Call it right before the first picture is asked for. Answers false when the quota of today is used up. */
+/** When a request may be sent that leaves the count at or below `limit`. */
+export const nextRequestAt = ({ db }: Services, ownerId: Id, limit: number): Timestamp => {
+  const inTheWay = recentUses(db, ownerId)[Math.max(0, limit - 1)];
+  const refused = refusedUntil(db);
+  if (!inTheWay) return refused ?? iso(Date.now() + TRY_AGAIN_MS);
+  return iso(Math.max(Date.parse(inTheWay) + WINDOW_MS, Date.parse(refused ?? '') || 0));
+};
+
+/** Call it right before the first picture is asked for. Answers false when nothing is left. */
 export const countRequest = ({ config, db }: Services, ownerId: Id, requestId: Id): boolean =>
   transact(db, () => {
-    if (isRefused(db) || usedToday(db, ownerId) >= config.pictures.requestsPerDay) return false;
-    db.prepare(
-      `INSERT INTO picture_usage (owner_id, day, requests) VALUES (?, ?, 1)
-       ON CONFLICT DO UPDATE SET requests = requests + 1`,
-    ).run(ownerId, today());
+    if (refusedUntil(db) || recentUses(db, ownerId).length >= config.pictures.requestsPerDay) return false;
+    db.prepare('INSERT INTO picture_uses (owner_id, at) VALUES (?, ?)').run(ownerId, iso(Date.now()));
     counted.add(requestId);
     return true;
   });
+
+/** Call it when the service refused a request that was just counted. It used nothing. */
+export const uncountRequest = ({ db }: Services, ownerId: Id): void => {
+  db.prepare('DELETE FROM picture_uses WHERE id = (SELECT max(id) FROM picture_uses WHERE owner_id = ?)').run(
+    ownerId,
+  );
+};
 
 /** Call it when the job ends. If the job runs again, it asks for new pictures and counts again. */
 export const forgetRequest = (requestId: Id): void => {
   counted.delete(requestId);
 };
 
-/**
- * The image service itself said that the free quota is used up. Right after midnight it can still say so for a
- * while, so this holds for an hour and not for the rest of the day.
- */
-export const useUpQuota = ({ db }: Pick<Services, 'db'>): void => {
-  refusedUntil.set(db, Date.now() + TRY_AGAIN_MS);
-};
-
-/** Earlier versions wrote the whole day off after one such answer. Call it once at the start. */
-export const restoreQuota = ({ config, db }: Pick<Services, 'config' | 'db'>): void => {
-  db.prepare(
-    `UPDATE picture_usage SET requests = (
-       SELECT CAST((count(*) + :size - 1) / :size AS INTEGER) FROM images i
-       WHERE i.owner_id = picture_usage.owner_id AND i.origin = 'ai' AND i.created_at >= :day)
-     WHERE day = :day AND requests >= :limit`,
-  ).run({ day: today(), limit: config.pictures.requestsPerDay, size: GENERATED_PER_REQUEST });
+/** The image service itself said that nothing is left. Nobody knows until when, so it is asked every hour. */
+export const noteRefusal = ({ db }: Pick<Services, 'db'>): void => {
+  db.prepare('INSERT OR REPLACE INTO picture_refusal (id, until) VALUES (1, ?)').run(
+    iso(Date.now() + TRY_AGAIN_MS),
+  );
 };

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ClaudeCliEngine } from './claude-cli-engine';
+import { readUsage } from './claude-cli-events';
 import type { AiRequest } from './engine';
 
 const SECRET = 'the lamp keeper wept';
@@ -77,6 +78,46 @@ describe('ClaudeCliEngine', () => {
       ...options,
     });
   const started = () => vi.waitFor(() => expect(existsSync(join(folder, 'seen.json'))).toBe(true), 10_000);
+
+  it('asks how much of the limits is used without asking the model anything', async () => {
+    const result = [
+      'You are currently using your subscription to power your Claude Code usage',
+      '',
+      'Current session: 94% used · 4h 25m of 5h · resets Dec 26, 4:20am (UTC)',
+      'Current week (all models): 85% used · resets Jan 2, 4pm (UTC)',
+      'Current week (Opus): 12% used',
+    ].join('\n');
+    const at = Date.parse('2026-12-26T03:45:00.000Z');
+    expect(readUsage(JSON.stringify({ result }), at)).toEqual([
+      { name: 'session', used: 0.94, resetsAt: '2026-12-26T04:20:00.000Z' },
+      { name: 'week', used: 0.85, resetsAt: '2027-01-02T16:00:00.000Z' },
+    ]);
+    const unused = JSON.stringify({ result: 'Current session: 0% used' });
+    expect(readUsage(unused, at)).toEqual([{ name: 'session', used: 0, resetsAt: null }]);
+    const timeOnly = JSON.stringify({ result: 'Current session: 5% used · resets 1am (UTC)' });
+    expect(readUsage(timeOnly, at)).toMatchObject([{ resetsAt: '2026-12-27T01:00:00.000Z' }]);
+
+    vi.stubEnv('ANTHROPIC_API_KEY', 'must not be passed on');
+    play({ lines: [{ type: 'result', result: 'Current session: 7% used' }] });
+    const engine = create();
+    expect(await engine.checkLimits()).toBe(true);
+    expect(engine.status()).toMatchObject({ state: 'ok', windows: [{ name: 'session', used: 0.07 }] });
+    expect(seen()).toMatchObject({ input: '', env: { TZ: 'UTC', CLAUDE_CONFIG_DIR: folder } });
+    expect(seen().args.slice(0, 2)).toEqual(['-p', '/usage']);
+    expect(seen().env).not.toHaveProperty('ANTHROPIC_API_KEY');
+  });
+
+  it('keeps the last known limits when the answer about them cannot be read', async () => {
+    const engine = create();
+    play({ lines: [{ type: 'result', result: 'Current session: 7% used' }] });
+    await engine.checkLimits();
+    for (const line of ['not JSON', { type: 'result', result: 'Something new' }]) {
+      play({ lines: [line] });
+      expect(await engine.checkLimits()).toBe(false);
+    }
+    expect(await create({ bin: join(folder, 'missing') }).checkLimits()).toBe(false);
+    expect(engine.status().windows).toMatchObject([{ used: 0.07 }]);
+  });
 
   it('sends the prompt on stdin, with no tools and nothing from the environment', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', 'must not be passed on');

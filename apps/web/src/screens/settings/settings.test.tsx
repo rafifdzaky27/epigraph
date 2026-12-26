@@ -71,10 +71,32 @@ it('says why recaps wait while questions still work', () => {
   expect(screen.getByText(/Recaps wait, so that Ask still works\. Resets at/)).toBeInTheDocument();
 });
 
+it('says when the limits were read, and that waiting work uses the end of the week', () => {
+  const hours = (count: number) => new Date(Date.now() + count * 3_600_000).toISOString();
+  const windows = [{ name: 'week' as const, used: 0.85, resetsAt: hours(30) }];
+  status.ai = { ...status.ai, state: 'ok', resetsAt: null, windows, checkedAt: hours(0) };
+  status.own = { used: 0.3, limit: 0.2, resetsAt: hours(30) };
+  const { unmount } = open();
+  expect(screen.getByText(/Read from Claude at/)).toBeInTheDocument();
+  expect(screen.getByText(/waiting work runs now/)).toBeInTheDocument();
+  unmount();
+  status.own = { ...status.own, resetsAt: hours(40) };
+  open();
+  expect(screen.getByText(/older recaps wait until/)).toBeInTheDocument();
+});
+
+it('says that the image service refuses, instead of a count that looks fine', () => {
+  const later = new Date(Date.now() + 1_800_000).toISOString();
+  status.pictures = { used: 1, limit: 20, resetsAt: later, refusedUntil: later };
+  open();
+  expect(screen.getByText(/takes no more right now\. Next try at/)).toBeInTheDocument();
+  expect(screen.getByText('0 left')).toBeInTheDocument();
+});
+
 it('shows how many pictures can still be made, and gives the number 0 its place', () => {
   status.pictures = { used: 3, limit: 15, resetsAt: new Date(Date.now() + 3_600_000).toISOString() };
   open();
-  expect(screen.getByText(/12 of 60 used today\. Resets at/)).toBeInTheDocument();
+  expect(screen.getByText(/12 of 60 used in 24 hours\. All are back at/)).toBeInTheDocument();
   expect(screen.getByText('48 left')).toBeInTheDocument();
   // A bare 0 would stand in the row itself, without the style of a value.
   expect(screen.getByText('0').className).not.toBe(

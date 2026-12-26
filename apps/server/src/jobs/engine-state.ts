@@ -1,6 +1,7 @@
 import {
   type AiFailureReason,
   AiStatus,
+  endsSoon,
   improvementsWaitUntil,
   type JobKind,
   now,
@@ -76,10 +77,11 @@ export const aiStatus = (services: EngineServices): AiStatus => {
 /** Price of a million tokens on the API, input and output. The limits fill in about the same proportion. */
 const PRICES = { main: [2, 10], light: [0.1, 0.5] } as const;
 /**
- * What a whole normal week of the limit is worth in these prices. Measured on 26 December 2026: $28.66 filled 18
- * points of a week with doubled limits. The service publishes no number, so expect an error of up to 25%.
+ * What a whole week of the limit is worth in these prices. Measured on 26 December 2026: $28.66 filled 18 points
+ * while usage counted half. That offer ends on 4 January 2027, 00:00 UTC, so later weeks hold half as much. The
+ * service publishes no number, so expect an error of up to 25%.
  */
-const WEEK_IS_WORTH = 80;
+const weekIsWorth = (start: number): number => (start < Date.UTC(2027, 0, 3) ? 160 : 80);
 /** Pictures of minor cards and old recaps wait from this share of the week on. */
 const OWN_LIMIT = 0.2;
 const WEEK = 7 * 24 * 60 * MINUTE;
@@ -91,6 +93,7 @@ export const ownUsage = (services: EngineServices): OwnUsage => {
   // The windows are only as new as the last call, but they come back every seven days.
   while (resetsAt <= Date.now()) resetsAt += WEEK;
   const [main, light] = [PRICES.main, PRICES.light];
+  const start = resetsAt - WEEK;
   const price = services.db
     .prepare<[string], number>(
       `SELECT coalesce(sum(CASE tier
@@ -99,8 +102,16 @@ export const ownUsage = (services: EngineServices): OwnUsage => {
        FROM ai_calls WHERE at >= ?`,
     )
     .pluck()
-    .get(new Date(resetsAt - WEEK).toISOString()) as number;
-  return { used: price / WEEK_IS_WORTH, limit: OWN_LIMIT, resetsAt: new Date(resetsAt).toISOString() };
+    .get(new Date(start).toISOString()) as number;
+  return { used: price / weekIsWorth(start), limit: OWN_LIMIT, resetsAt: new Date(resetsAt).toISOString() };
+};
+
+/** Until when work waits that only improves what is there, or null when it may run. */
+const improvementsHeldUntil = (services: EngineServices, extra: boolean): Timestamp | null => {
+  const waitUntil = improvementsWaitUntil(aiStatus(services));
+  if (waitUntil || !extra) return waitUntil;
+  const own = ownUsage(services);
+  return own.used >= own.limit && !endsSoon(own.resetsAt) ? own.resetsAt : null;
 };
 
 /**
@@ -108,9 +119,7 @@ export const ownUsage = (services: EngineServices): OwnUsage => {
  * app used its own share. Call it before the first AI call.
  */
 export const leaveRoomThisWeek = (services: EngineServices, { extra = false } = {}): void => {
-  const own = extra ? ownUsage(services) : null;
-  const waitUntil =
-    improvementsWaitUntil(aiStatus(services)) ?? (own && own.used >= own.limit ? own.resetsAt : null);
+  const waitUntil = improvementsHeldUntil(services, extra);
   // Not `ai_usage_limit`: that would pause questions too.
   if (waitUntil) throw new JobError('ai_cancelled', { waitUntil });
 };
@@ -160,6 +169,11 @@ export class EngineState {
     return recapsWaitUntil(this);
   }
 
+  /** True while `leaveRoomThisWeek` puts off some of the work. */
+  get holdsExtras(): boolean {
+    return improvementsHeldUntil(this.services, true) !== null;
+  }
+
   /** When waiting work may go on, or null when nothing waits for a known time. */
   get continuesAt(): number | null {
     if (this.pause) return this.pause.probeAt;
@@ -182,6 +196,13 @@ export class EngineState {
     this.knownLogin = login;
     // A call that began before the limit was reached proves nothing about it.
     if (succeeded && pause === this.pause) this.pause = null;
+    this.save();
+  }
+
+  /** Notes limits that the engine asked for. Asking can renew the login, which is not a new account. */
+  learnLimits(): void {
+    this.windows = this.services.engine.status().windows;
+    if (this.pause?.reason !== 'login_required') this.knownLogin = loginTime(this.services);
     this.save();
   }
 

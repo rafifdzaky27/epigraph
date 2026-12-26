@@ -309,7 +309,7 @@ describe('job queue', () => {
 
   it('leaves room in the week: first old work waits, then new recaps, and never a question', async () => {
     const s = setup();
-    const reset = later(60 * MINUTE);
+    const reset = later(40 * 60 * MINUTE);
     const week = (used: number) => ({
       state: 'ok' as const,
       resetsAt: null,
@@ -341,7 +341,7 @@ describe('job queue', () => {
     expect(ran).toEqual(['recap', 'recap', 'question']);
 
     s.engine.now = { state: 'ok', resetsAt: null, windows: [] };
-    await pass(61 * MINUTE);
+    await pass(40 * 60 * MINUTE + MINUTE);
     expect([...ran.slice(3)].sort()).toEqual(['recap', 'recap_pictures']);
   });
 
@@ -365,20 +365,78 @@ describe('job queue', () => {
     saveWeek(reset);
     // Before the reset four days ago, so it belongs to another week.
     spend('main', 50_000_000, later(-5 * 24 * 60 * MINUTE));
-    spend('main', 7_900_000, now());
+    spend('main', 15_800_000, now());
     expect(ownUsage(s.base)).toMatchObject({ used: 0.1975, resetsAt: reset });
     expect(() => leaveRoomThisWeek(s.base, { extra: true })).not.toThrow();
     // The small model is cheap.
     spend('light', 1_000_000, now());
     expect(() => leaveRoomThisWeek(s.base, { extra: true })).not.toThrow();
-    spend('main', 100_000, now());
+    spend('main', 300_000, now());
     expect(() => leaveRoomThisWeek(s.base, { extra: true })).toThrow(
       expect.objectContaining({ code: 'ai_cancelled', waitUntil: reset }),
     );
     expect(() => leaveRoomThisWeek(s.base)).not.toThrow();
+    // What is left is lost at the reset, so shortly before it nothing waits, also above the line for old work.
+    vi.setSystemTime(Date.parse(reset) - 36 * 60 * MINUTE);
+    expect(() => leaveRoomThisWeek(s.base, { extra: true })).not.toThrow();
     // The limit was reset and nothing ran since. The new week starts at that time.
     vi.setSystemTime(Date.parse(reset) + MINUTE);
     expect(ownUsage(s.base)).toMatchObject({ used: 0, resetsAt: later(7 * 24 * 60 * MINUTE - MINUTE) });
+  });
+
+  it('runs what made room for more important work as soon as the week ends soon', async () => {
+    const s = setup();
+    const reset = later(37 * 60 * MINUTE);
+    const windows = [{ name: 'week' as const, used: 0.9, resetsAt: reset }];
+    s.engine.now = { state: 'ok', resetsAt: null, windows };
+    s.db
+      .prepare(
+        `INSERT INTO engine_state (engine, state, windows, checked_at) VALUES ('scripted', 'ok', ?, ?)`,
+      )
+      .run(JSON.stringify(windows), now());
+    let runs = 0;
+    s.queue.enqueue(s.ownerId, s.other('recap_pictures'));
+    s.queue.start(
+      s.all(async () => {
+        leaveRoomThisWeek(s.base, { extra: true });
+        runs += 1;
+      }),
+    );
+    await pass();
+    expect(s.queue.list(s.ownerId)).toMatchObject([{ state: 'queued', resumesAt: reset }]);
+    await pass(61 * MINUTE);
+    expect(runs).toBe(1);
+    expect(s.queue.list(s.ownerId)).toEqual([]);
+    await s.queue.stop();
+  });
+
+  it('asks for the limits when somebody looks, and at most once a minute', async () => {
+    const s = setup();
+    const resetsAt = later(60 * MINUTE);
+    let used = 0.5;
+    const checkLimits = vi.fn(async () => {
+      s.engine.now = { state: 'ok', resetsAt: null, windows: [{ name: 'session', used, resetsAt }] };
+      return true;
+    });
+    Object.assign(s.engine, { checkLimits });
+    s.queue.checkLimits();
+    s.queue.checkLimits();
+    await pass();
+    expect(checkLimits).toHaveBeenCalledTimes(1);
+    expect(aiStatus(s.base)).toMatchObject({ windows: [{ used: 0.5 }], checkedAt: later(-10) });
+    expect(s.published).toContainEqual(expect.objectContaining({ type: 'status' }));
+
+    // Another program used the rest, so recaps wait although no call of this app said so.
+    used = 0.9;
+    s.queue.start(s.all(s.manual));
+    await pass(MINUTE);
+    s.queue.checkLimits();
+    await pass();
+    s.queue.enqueue(s.ownerId, s.recap(0));
+    await pass();
+    expect(s.open).toHaveLength(0);
+    expect(s.queue.list(s.ownerId)).toMatchObject([{ state: 'paused', resumesAt: resetsAt }]);
+    await s.queue.stop();
   });
 
   it('keeps the last part of the session limit for questions', async () => {

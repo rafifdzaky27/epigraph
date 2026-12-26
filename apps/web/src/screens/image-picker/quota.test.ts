@@ -10,6 +10,7 @@ it('counts pictures, not requests, and names the reset in local time', () => {
     used: 20,
     limit: 80,
     resets: expect.stringMatching(/^\d\d:\d\d$/),
+    refused: null,
   });
   expect(picturesLeft({ ...quota, used: 23 }, now).left).toBe(0);
 });
@@ -19,5 +20,20 @@ it('starts again when the reset has passed since the last sync', () => {
   expect(picturesLeft({ ...quota, used: 20 }, now)).toMatchObject({
     left: 80,
     used: 0,
+    resets: null,
+  });
+});
+
+it('has nothing left while the image service refuses, however few were made', () => {
+  const now = new Date('2026-03-01T15:00:00.000Z');
+  const refused = { ...quota, refusedUntil: '2026-03-01T15:40:00.000Z' };
+  expect(picturesLeft(refused, now)).toMatchObject({
+    left: 0,
+    used: 20,
+    refused: expect.stringMatching(/^\d\d:40$/),
+  });
+  expect(picturesLeft(refused, new Date('2026-03-01T15:41:00.000Z'))).toMatchObject({
+    left: 60,
+    refused: null,
   });
 });

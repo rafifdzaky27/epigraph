@@ -75,7 +75,7 @@ These win over the design specification and the research notes when they disagre
 | Fan art before drawing | A card is searched with three sets of words, one after the other. It is drawn only when none of them finds safe fan art. A refused search waits and never leads to a drawing |
 | Order | Characters first, and those with the most facts before the others. For a card with 10 facts or more up to 48 results of each search are looked at, for others 16 |
 | One face for one card | A picture that is the face of a card already, or looks almost like it, is not the first picture of another. A group picture would stand for everyone in it |
-| Daily quota | 20 requests a day make 80 pictures. Half of them are kept for the reader, so at most 40 cards a day are drawn. Without quota the job waits for the reset at midnight UTC and goes on by itself |
+| Daily quota | 20 requests a day make 80 pictures. Half of them are kept for the reader, so at most 40 cards a day are drawn. The count covers the last 24 hours, because Cloudflare frees its quota about 24 hours after the use and not at midnight UTC as documented ([report](https://github.com/cloudflare/cloudflare-docs/issues/34137)). While it refuses, it is asked once an hour, and Settings says so |
 | Blocked image search | The job of a card waits half an hour and searches again, as often as needed |
 | Until there is a picture | The first letter of the name stands in its place. A picture that may be a spoiler is never shown as a portrait |
 | Cards screen | Picture and name only. The text is on the card. Characters come first, and among them whoever the book says most about |
@@ -109,6 +109,8 @@ These win over the design specification and the research notes when they disagre
 
 - From 80% of the session limit recaps and their pictures wait for the reset, so that questions keep some room. At the full limit questions wait as well.
 - The weekly limit has two such lines. From 88% old recaps are not written again and cards get no new pictures. From 95% new recaps wait too.
+- What is left of a week is lost at its reset. In the last 36 hours the line of 88% and the own share of 20% do not count, so waiting work runs until 95%. The line of 80% of the session stays.
+- Settings shows the real limits. The server asks `claude -p /usage`, which uses no tokens: when somebody opens the app, at most once a minute, and every five minutes while jobs wait. Events of the own calls alone get old, because other programs use the same account.
 - Pictures from the web are checked in two steps. The small model looks at all of them, and the main model only at the best three that would be shown. A picture needs a clear "safe" from both. The results of a search that the reader started go to the main model alone, because the reader sees every one of them.
 - The check gets only the facts that matter for the subject, how the main characters look, and the names of everybody else.
 - A look that the facts leave open is the choice of the artist. A power, a glow, a sign on the skin, a special weapon, or a uniform on somebody without that rank is a doubt, and then the picture is not shown.

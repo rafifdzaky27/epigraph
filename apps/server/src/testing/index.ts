@@ -40,6 +40,7 @@ export class RecordingQueue implements JobQueue {
   }
   start() {}
   wake() {}
+  checkLimits() {}
   async stop() {}
 }
 

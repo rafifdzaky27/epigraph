@@ -687,7 +687,7 @@ describe('generation', () => {
     const book: PictureTarget = { type: 'book', bookId: fixtureIds.book };
     const refused = await test.post('/api/pictures/generate', { target: book, anotherAngleOf: null });
     expect(refused.status).toBe(429);
-    expect(ErrorBody.parse(await refused.json()).error.resetsAt).toMatch(/T00:00:00.000Z$/);
+    expect(ErrorBody.parse(await refused.json()).error.resetsAt).toEqual(expect.any(String));
 
     expect(await codeOf(test.run(runGenerateJob, { targetId: id }))).toBe('ai_usage_limit');
     test.db.prepare("UPDATE picture_requests SET state = 'failed' WHERE id = ?").run(id);
@@ -695,14 +695,20 @@ describe('generation', () => {
     expect(web.forms).toHaveLength(0);
   });
 
-  it('shows the quota as used up when Cloudflare says so', async () => {
+  it('tells the reader when Cloudflare refuses, and counts no request for it', async () => {
     web.image = { status: 429, body: { success: false, errors: [{ code: 4006, message: 'used up' }] } };
-    const { start, run, services, ownerId, db } = setUp({ facts });
+    const { start, run, post, services, ownerId, db } = setUp({ facts });
     services.config.pictures.searxngUrl = null;
     const { id } = await start('generate', card);
     expect(await codeOf(run(runGenerateJob, { targetId: id }))).toBe('picture_quota');
     db.prepare("UPDATE picture_requests SET state = 'failed' WHERE id = ?").run(id);
-    expect(pictureQuota(services, ownerId)).toMatchObject({ used: 20, limit: 20 });
+    expect(pictureQuota(services, ownerId)).toMatchObject({
+      used: 0,
+      limit: 20,
+      refusedUntil: expect.any(String),
+    });
+    const again = await post('/api/pictures/generate', { target: card, anotherAngleOf: null });
+    expect(again.status).toBe(429);
   });
 
   it('asks for another try when the image service fails', async () => {
@@ -875,6 +881,11 @@ describe('pictures of a recap', () => {
       const asked = web.forms.length;
       await recap.work().catch(() => undefined);
       expect(web.forms).toHaveLength(asked);
+      // A refused request used nothing, and the reader sees why there is no picture.
+      expect(pictureQuota(test.services, test.ownerId)).toMatchObject({
+        used: 0,
+        refusedUntil: '2026-03-01T01:04:00.000Z',
+      });
 
       web.image = working;
       vi.setSystemTime(new Date('2026-03-01T01:04:01.000Z'));
