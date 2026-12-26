@@ -45,7 +45,7 @@ The server reads its settings from the environment. `apps/server/.env.example` l
 | Jobs | `jobs` | S3 | `createJobQueue`, `JobError`, `jobRoutes` | `events.publish`, `engine.status` |
 | Settings and status | `settings` | S3 | `serverStatus`, `settingsRoutes` | `jobs.list`, `engine.status`, `pictureQuota`, `kosyncStatus` |
 | EPUB | `epub` | S4 | `parseEpub`, `kosyncDocument` | |
-| Books | `books` | S4 | `importBook`, `getDraft`, `confirmBook`, `discardDraft`, `listSeries`, `revealTitle`, `bookRoutes` | `parseEpub`, `kosyncDocument`, `files.put`, `storeImage`, `touchChapterDependents`, `jobs.enqueue` |
+| Books | `books` | S4 | `importBook`, `getDraft`, `confirmBook`, `discardDraft`, `listSeries`, `changeSeries`, `findSeries`, `revealTitle`, `bookRoutes` | `parseEpub`, `kosyncDocument`, `files.put`, `storeImage`, `touchChapterDependents`, `jobs.enqueue` |
 | Files | `files` | S4 | `createFileStore` | |
 | AI engine | `ai` | S5 | `AiEngine`, `createEngine`, `ClaudeCliEngine`, `FakeEngine` (done) | |
 | Recap and audit | `pipeline/{recap,publish,audit}.ts` | S5 | `runRecapJob`, `publishRecap`, `auditContent` | `engine.run`, `readChapterTexts`, `promptContext`, `setDeps`, `createQuoteFinder`, `markText`, `resolveDiagram`, `jobs.enqueue` |

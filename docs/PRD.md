@@ -200,7 +200,7 @@ Mermaid has no use case shape. Circles are actors, rounded boxes are use cases.
 | Actor | Reader |
 | Goal | Get a novel into the library with the right chapters and the present position |
 | Before | The reader is signed in and has an EPUB without DRM, at most 100 MB |
-| Main flow | 1. The reader chooses the file. 2. The server reads the chapters, the cover and the pictures. 3. The app shows the chapter list with hidden titles. 4. The reader corrects kinds or numbers if needed. 5. The reader chooses a series or none. 6. The reader answers "Where are you now?" 7. The book appears in Library, and recaps are queued in reading order |
+| Main flow | 1. The reader chooses the file. 2. The server reads the chapters, the cover and the pictures. 3. The app shows the chapter list with hidden titles. 4. The reader corrects kinds or numbers if needed. 5. The reader confirms the series and the number that the file or the internet suggests, chooses others, or says that there is none. 6. The reader answers "Where are you now?" 7. The book appears in Library, and recaps are queued in reading order |
 | Other flows | 2a. DRM, a damaged file or no chapters: the reason is shown and nothing is kept. 2b. The same file exists: the app offers the book that is there. 6a. "I have not started yet": nothing is ticked and no AI runs |
 | After | The book is active and on every device |
 
@@ -366,7 +366,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | FR-05 | Hide everything that depends on an unticked chapter, and bring it back without AI work | M | Done | UC-02 |
 | FR-06 | Hide titles of unread chapters and parts until the reader asks for them | M | Done | UC-02 |
 | FR-07 | Accept positions from a reading app and suggest ticks, never tick alone | S | Done | UC-03, UC-12 |
-| FR-08 | Group books in a series that shares cards and mysteries | S | Partly: built and tested with invented books, not yet used with a real second book | UC-01 |
+| FR-08 | Group books in a series that shares cards and mysteries | S | Partly: built and tested with invented books, also with numbers such as 2.5 and books added out of order. Not yet used with a real second book | UC-01 |
 | FR-09 | Remove a book after a confirmation | S | Done | UC-13 |
 | **Recaps** | | | | |
 | FR-10 | Write a recap by itself after a chapter is ticked | M | Done | UC-14 |
@@ -672,7 +672,7 @@ flowchart TB
     valid -->|no| reason["Show the reason"] --> done([End])
     valid -->|yes| parse["Server reads chapters, cover and pictures"]
     parse --> list["Reader checks the list, titles hidden"]
-    list --> series["Reader chooses a series or none"]
+    list --> series["Reader confirms the series and the number, or none"]
     series --> where{"Started reading?"}
     where -->|yes| ticks["Reader marks the position"] --> confirm["Book becomes active"]
     where -->|no| confirm
@@ -782,6 +782,7 @@ erDiagram
         text id PK
         text series_id FK
         int series_number
+        real series_place
         text state "draft, active"
         text title
         text file_sha256
@@ -1103,7 +1104,7 @@ The values are constants in `packages/shared/src/status.ts` and `apps/server/src
 | Group | Routes | Purpose |
 | --- | --- | --- |
 | Data | `GET /api/sync`, `POST /api/ops`, `GET /api/events`, `GET /api/status`, `GET /api/session` | Everything the device stores and changes |
-| Books | `/api/books`, `/api/books/:id/draft`, `/api/books/:id/confirm`, `/api/series`, `/api/chapters/:id/reveal-title` | Upload, chapter check, removal, titles |
+| Books | `/api/books`, `/api/books/:id/draft`, `/api/books/:id/confirm`, `/api/series`, `/api/books/:id/series`, `/api/books/:id/series-suggestion`, `/api/chapters/:id/reveal-title` | Upload, chapter check, series, removal, titles |
 | Ask | `/api/questions`, `/:id`, `/:id/cancel`, `/:id/retry` | Questions |
 | Pictures | `/api/pictures/search`, `/generate`, `/latest`, `/link`, `/requests/:id`, `/candidates/:id/reveal`, `/candidates/:id/choose`, `GET /img/:id` | Picker and files |
 | Work | `POST /api/jobs/:id/retry` | Try again |
@@ -1149,6 +1150,7 @@ The operator can read the database on the server. That is the owner today.
 | --- | --- | --- |
 | Claude | Text of ticked chapters, visible cards, the question, pictures to judge | Unticked chapters, notes, names or email of the reader |
 | Codex | Visible facts, the order for a drawing, card portraits, the drawing to check | Whole chapters while Claude writes the texts |
+| Wikidata | Title of a book that names no series itself | Text of the book, chapters, who asks |
 | Search engines, through SearXNG | Title, author and words of read chapters | Text of the book, who asks |
 | Pages with fan art | A request for one picture from the server | Anything about the reader beyond the address of the server |
 | Cloudflare | All traffic between device and server | The stored database and files |
@@ -1280,6 +1282,7 @@ The most important ones. `DECISIONS.md` has all details.
 | Gap | Effect | Belongs to |
 | --- | --- | --- |
 | No backup away from the server | A lost disk loses everything. Needs a Google login by the owner | NFR-08 |
+| Nothing introduces a second book | Its first evening starts with an empty Home. A page with the story so far is not decided yet | FR-08 |
 | No alert when a backup fails | It could go unnoticed | NFR-08 |
 | No warning before the Claude login ends | Recaps and Ask stop until a new login | R9 |
 | If the spoiler check fails after the recap was written, the recap is paid twice | Wasted limit | NFR-13 |
