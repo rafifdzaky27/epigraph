@@ -3,7 +3,7 @@ import type { Id, RecapBody } from '@epigraph/shared';
 import { type Db, nextRev, transact } from '../db/index';
 import { type PictureWish, SEARCH_VERSION } from '../pipeline/wishes';
 import type { Services } from '../services';
-import { cardJobKey, hasPoorDrawing, mainCardsFirst, recapPicturesOrd } from './card-wishes';
+import { cardJobKey, hasPoorDrawing, mainCardsFirst, mayBeDrawnNow, recapPicturesOrd } from './card-wishes';
 import { withoutRemark } from './check';
 import { removeMistaken } from './jobs';
 import { oldFinds } from './judge-again';
@@ -187,22 +187,23 @@ const judgeAgain = ({ db, jobs }: { db: Db; jobs: Services['jobs'] }): void => {
   });
 };
 
-/** Cards that a poorer service drew. They come before the recaps, whose drawings show the same people. */
+/** Cards that a poorer service drew, or whose drawings earlier rules refused. They come before the recaps, whose drawings show the same people. */
 const drawCardsAgain = (services: Services): void => {
   const { db, jobs } = services;
   const painter = painterOf(services);
   const cards = db
     .prepare<[], { id: Id; ownerId: Id; bookId: Id; chapterId: Id }>(
       `SELECT c.id, c.owner_id AS ownerId, ch.book_id AS bookId, ch.id AS chapterId, min(ch.ord) FROM cards c
-       JOIN images i ON i.id = c.hero_image_id AND i.origin = 'ai'
+       LEFT JOIN images i ON i.id = c.hero_image_id
        JOIN card_facts f ON f.card_id = c.id
        JOIN chapters ch ON ch.id = f.chapter_id
        JOIN reads r ON r.owner_id = c.owner_id AND r.chapter_id = ch.id
+       WHERE c.hero_image_id IS NULL OR i.origin = 'ai'
        GROUP BY c.id`,
     )
     .all();
   for (const { id, ownerId, bookId, chapterId } of cards) {
-    if (!hasPoorDrawing(db, id, painter)) continue;
+    if (!hasPoorDrawing(db, id, painter) && !(painter && mayBeDrawnNow(db, id))) continue;
     const dedupeKey = cardJobKey(id);
     jobs.enqueue(ownerId, { kind: 'recap_pictures', bookId, chapterId, targetId: id, dedupeKey });
   }

@@ -83,6 +83,8 @@ These win over the design specification and the research notes when they disagre
 | Colours of a book | The page takes the average hue of the cover, the accent its most vivid part. A cover without colour gives gold |
 - A card shows a picture only when something proves that it is this character, alone: the check says who is in it (`shows`) and how good it is as a small portrait (`fit`, 1 to 5). Groups, model sheets, jokes, screenshots and pictures of somebody else never stand for a card. A description that names another character is refused without the AI.
 - A card shows the scenes that its person, place or thing is in, taken from the pictures of the recaps, the latest chapter first. A picture counts only when its caption or its description names the card, so a nameless figure never stands on somebody's card. The device works this out from its own rows (`selectCardScenes`), so an unticked chapter takes its scenes along.
+- A drawing is checked against the words with which it was ordered, person by person. It need not prove whom it shows, as fan art must. After a refusal the next text is written with the reason. The drawing for the card of a character shows that person alone.
+- A card whose three drawings were all refused gets another try only when `CARD_DRAWING_VERSION` rises.
 - Characters with four facts or more get their picture before the recaps are illustrated, because those drawings use it as a reference.
 - Fan art stored before that is judged again at the next start and replaced where needed. The fit is kept in `card_images.fit`.
 - Pictures of chapter and part titles inside an EPUB are ornaments. They are recognised by their repeated design and taken out.

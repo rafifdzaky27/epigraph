@@ -4,6 +4,24 @@ import { visibleRow } from '../db/visible';
 import type { Painter } from './painter';
 import { wantsSearch } from './search-memory';
 
+/** Raise it after a change that lets drawings of cards succeed that were refused before. They get one more try. */
+const CARD_DRAWING_VERSION = 1;
+
+/** Remembers that no drawing of a card was good enough, so that it is not tried again and again. */
+export const rememberUndrawn = (db: Db, cardId: Id): void => {
+  db.prepare('UPDATE picture_rounds SET undrawn = ? WHERE card_id = ?').run(CARD_DRAWING_VERSION, cardId);
+};
+
+/** True for a card without a picture that was searched, and whose drawings only earlier rules refused. */
+export const mayBeDrawnNow = (db: Db, cardId: Id): boolean =>
+  db
+    .prepare(
+      `SELECT 1 FROM cards c JOIN picture_rounds p ON p.card_id = c.id
+       WHERE c.id = ? AND c.kind <> 'term' AND c.deleted_at IS NULL AND c.hero_image_id IS NULL
+         AND c.user_hero_image_id IS NULL AND c.user_hero_removed = 0 AND coalesce(p.undrawn, 0) < ?`,
+    )
+    .get(cardId, CARD_DRAWING_VERSION) !== undefined;
+
 /** The jobs of a card are found again by this key. */
 export const cardJobKey = (cardId: Id): string => `card_picture:${cardId}`;
 

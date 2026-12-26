@@ -26,7 +26,13 @@ import {
   SEARCH_VERSION,
 } from '../pipeline/wishes';
 import type { Services } from '../services';
-import { cardJobKey, cardsWithoutPicture, hasPoorDrawing, mainCardsFirst } from './card-wishes';
+import {
+  cardJobKey,
+  cardsWithoutPicture,
+  hasPoorDrawing,
+  mainCardsFirst,
+  rememberUndrawn,
+} from './card-wishes';
 import { checkPictures, USABLE_FIT } from './check';
 import { drawCard, drawMoment } from './generate';
 import { judgeFinds } from './judge-again';
@@ -440,7 +446,10 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
   if (old && !isPoorlyDrawn()) return;
 
   const drawn = await drawCard(services, run, subject, card.facts);
-  if (!drawn) return;
+  if (!drawn) {
+    if (painter) rememberUndrawn(db, cardId);
+    return;
+  }
   const image = {
     bookId: subject.bookId,
     origin: 'ai' as const,

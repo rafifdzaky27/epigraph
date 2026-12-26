@@ -282,11 +282,16 @@ const checkGenerated = async (
   pictures: Prepared[],
   references: Uint8Array[],
   needs: Id[],
-  isDrawing = false,
+  drawing: { order: string } | null = null,
 ): Promise<(Verdict | null)[]> => {
   try {
     const toCheck = pictures.map(({ screen }) => ({ data: screen, title: null }));
-    const options = { references, needs, isDrawing, signal: run.signal };
+    const options = {
+      references,
+      needs,
+      signal: run.signal,
+      ...(drawing && { isDrawing: true, order: drawing.order }),
+    };
     return await checkPictures(services, run.ownerId, subject, toCheck, options);
   } catch (error) {
     run.signal.throwIfAborted();
@@ -371,6 +376,28 @@ const drawPaid = async (
   }
 };
 
+/** The words for the painter with the portraits they speak of. Null when a portrait was hidden meanwhile. */
+const tell = async (
+  services: Services,
+  run: JobRun,
+  subject: Subject,
+  order: Order,
+  portraits: Portrait[],
+  refusal: string | null,
+): Promise<{ order: Order; needs: Id[]; references: Uint8Array[] } | null> => {
+  const brief = await writeBrief(services, run, subject, order.lines, portraits, refusal);
+  const references = await Promise.all(
+    brief.portraits.flatMap(({ imageId }) => {
+      const image = visibleRow(services.db, run.ownerId, 'image', imageId)?.data;
+      return image ? [screenOf(services, image).then((data) => smallJpeg(data, PORTRAIT_SIZE))] : [];
+    }),
+  );
+  // The numbers of the others would be wrong.
+  if (references.length < brief.portraits.length) return null;
+  const needs = [...new Set([...order.needs, ...brief.deps])];
+  return { order: { ...order, lines: [brief.text], needs }, needs, references };
+};
+
 /**
  * One picture that nobody has painted, or null without the image service or when no try is both clearly safe and
  * drawn without a mistake. No picture is better than one that shows the wrong thing.
@@ -387,24 +414,23 @@ const drawOne = async (
   // The words cost a call too, so they wait until something can be drawn.
   if (painter.account()) await requireAccount(painter, DRAWINGS_WAIT_FROM);
   else requireQuota(services, run.ownerId);
-  const brief = await writeBrief(services, run, subject, order.lines, portraits);
-  const references = await Promise.all(
-    brief.portraits.flatMap(({ imageId }) => {
-      const image = visibleRow(services.db, run.ownerId, 'image', imageId)?.data;
-      return image ? [screenOf(services, image).then((data) => smallJpeg(data, PORTRAIT_SIZE))] : [];
-    }),
-  );
-  // A portrait that was hidden meanwhile would shift the numbers of the others.
-  if (references.length < brief.portraits.length) return null;
-  const needs = [...new Set([...order.needs, ...brief.deps])];
-  const told = { ...order, lines: [brief.text], needs };
+  let refusal: string | null = null;
+  let told = await tell(services, run, subject, order, portraits, null);
   for (let attempt = 0; attempt < DRAWING_TRIES; attempt++) {
-    const picture = await drawPaid(services, run, subject, told, painter, references);
+    // The same words lead to the same mistake.
+    if (refusal) told = await tell(services, run, subject, order, portraits, refusal);
+    if (!told) return null;
+    const { needs, references } = told;
+    const picture = await drawPaid(services, run, subject, told.order, painter, references);
     if (!picture) return null;
     requireTicked(services.db, run.ownerId, needs);
-    const [verdict] = await checkGenerated(services, run, subject, [picture], [], needs, true);
+    const ordered = { order: order.lines.join(' ') };
+    const [verdict] = await checkGenerated(services, run, subject, [picture], [], needs, ordered);
     if (!verdict) return null;
-    if (verdict.verdict !== 'safe' || verdict.fit < USABLE_FIT) continue;
+    if (verdict.verdict !== 'safe' || verdict.fit < USABLE_FIT) {
+      refusal = verdict.doubt;
+      continue;
+    }
     const chapterIds = [...new Set([...needs, ...verdict.chapterIds])];
     return { picture, chapterIds, description: verdict.description, drawnBy: painter.name };
   }

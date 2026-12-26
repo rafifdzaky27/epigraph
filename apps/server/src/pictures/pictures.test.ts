@@ -1096,6 +1096,24 @@ describe('pictures of a recap', () => {
     expect(orders).toHaveLength(drawn);
   });
 
+  it('tries a card once more whose drawings earlier rules refused', async () => {
+    const test = setUp({ brief: BRIEF, requestsPerDay: 40, check: () => ({ fit: 2 }) });
+    const { card } = withPerson(test);
+    const id = card()?.id as Id;
+    const { orders } = withPainter(test);
+    await test.run(runRecapPicturesJob, { kind: 'recap_pictures', targetId: id });
+    expect(orders).toHaveLength(3);
+    expect(card()?.heroImageId).toBeNull();
+    const isQueued = async () => {
+      test.services.jobs.added.length = 0;
+      await resumePictureWork(test.services);
+      return test.services.jobs.added.some(({ targetId }) => targetId === id);
+    };
+    expect(await isQueued()).toBe(false);
+    test.db.prepare('UPDATE picture_rounds SET undrawn = NULL').run();
+    expect(await isQueued()).toBe(true);
+  });
+
   it('leaves the last part of the limits of the account to the reader', async () => {
     const test = setUp({ brief: BRIEF });
     const { orders, account } = withPainter(test);
@@ -1137,7 +1155,12 @@ describe('pictures of a recap', () => {
 
   it('draws again when the drawing has a mistake, and shows none after three', async () => {
     let fits = [2, 5];
-    const test = setUp({ check: () => ({ fit: fits.shift() ?? 2 }) });
+    const test = setUp({
+      check: () => {
+        const fit = fits.shift() ?? 2;
+        return fit < 3 ? { fit, doubt: 'a dog in armour' } : { fit };
+      },
+    });
     const recap = withWish(test, null);
     widen(test, recap);
     await recap.work();
@@ -1145,6 +1168,10 @@ describe('pictures of a recap', () => {
     expect(recap.read()?.body?.blocks[1]).toMatchObject({ type: 'picture' });
     const checks = test.services.engine.calls.filter((call) => call.task === 'picture_check');
     expect(checks.every(({ prompt }) => prompt.includes('drawn by a program'))).toBe(true);
+    expect(checks.every(({ prompt }) => prompt.includes('<ordered>'))).toBe(true);
+    // The next try knows what was wrong with the first.
+    const briefs = test.services.engine.calls.filter((call) => call.task === 'drawing_brief');
+    expect(briefs.map(({ prompt }) => prompt.includes('<refusal>a dog in armour'))).toEqual([false, true]);
     // The four pictures of one request are used up before the next one is counted.
     expect(pictureQuota(test.services, test.ownerId).used).toBe(1);
 

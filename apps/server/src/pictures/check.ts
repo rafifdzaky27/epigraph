@@ -93,6 +93,13 @@ export const withoutRemark = (caption: string): string => caption.replace(REMARK
 const DRAWN = `The pictures were drawn by a program that makes mistakes. Before FIT, count the heads, arms, legs and hands of every person and animal, and what each of them holds. Compare clothes, furniture, buildings and tools with the world of the chapters.
 FIT is at most 2 when a person or an animal has a head, an arm or a leg too many or too few, when bodies or things grow into each other, when somebody holds a weapon or a thing that the subject does not say and that changes what happens, when clothes, furniture or things belong to our own time although the world of the chapters does not, when somebody in the front has another hair colour, age or sex than the facts say, or when people do something else than the subject says. Small mistakes in the background do not count.`;
 
+/** Fan art has to prove whom it shows. A drawing was ordered, so it only must not contradict the facts. */
+const ORDERED_CARD = `The picture was ordered as a picture of the subject and drawn from the facts. So nothing in it has to prove or name who or what it is. SHOWS is subject_alone when the subject is the main figure and nothing contradicts the facts, and that nothing names it is no doubt. Everything else under DOUBT counts as always.`;
+
+const orderedMoment = (order: string): string =>
+  `The picture was ordered with these words: <ordered>${inElement(order)}</ordered>
+Compare it with them, person by person. FIT is at most 2 when somebody in the front is missing, or does something else, such as sitting and watching instead of lying there hurt. Blood and wounds were left out on purpose, and that is no mistake.`;
+
 export interface ToCheck {
   /** Decoded, any size. */
   data: Uint8Array;
@@ -105,6 +112,8 @@ export interface Verdict {
   /** What the picture depends on. Never empty. */
   chapterIds: Id[];
   closeToReference: boolean;
+  /** What spoke against the picture. For the next try only, never for the reader. */
+  doubt: string | null;
   /** From 1 to 5, as the picture of the subject. A picture that does not surely show it alone has at most 2. */
   fit: number;
 }
@@ -139,11 +148,13 @@ export const checkPictures = async (
     tier?: 'main' | 'light';
     /** The app drew the pictures, so mistakes of the drawing count too. */
     isDrawing?: boolean;
+    /** The words with which the drawing of a moment was ordered. */
+    order?: string;
   } = {},
 ): Promise<Verdict[]> => {
   if (pictures.length === 0) return [];
   const { db, engine } = services;
-  const { references = [], needs = [], signal, tier = 'main', isDrawing = false } = options;
+  const { references = [], needs = [], signal, tier = 'main', isDrawing = false, order } = options;
   const known = knownFacts(db, ownerId, subject);
   const chaptersInPrompt = [...needs, ...chaptersOf(subject), ...known.chapterIds];
   const { title, author } = bookNames(db, ownerId, subject.bookId);
@@ -177,6 +188,7 @@ export const checkPictures = async (
         `The novel is "${inElement(title)}"${author ? ` by ${inElement(author)}` : ''}.`,
         `The requested subject (${subject.kind}): ${inElement(subject.name)}`,
         ...(isDrawing ? [DRAWN] : []),
+        ...(order ? [subject.cardId === null ? orderedMoment(order) : ORDERED_CARD] : []),
         'Check every picture.',
       ].join('\n'),
       images: [...referenceImages, ...images],
@@ -212,6 +224,7 @@ export const checkPictures = async (
         fit: fitOf(subject, item),
         description: strange ? null : withoutRemark(item?.description?.trim() ?? '').slice(0, 500) || null,
         chapterIds: [...new Set([...needed, ...known.depsOfNames(shown, needed)])],
+        doubt: item?.doubt?.trim() || null,
         closeToReference: references.length > 0 && item?.closeToReference === true,
       });
     }
