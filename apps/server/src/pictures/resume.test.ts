@@ -51,6 +51,7 @@ it('takes the remark of a checker off a caption, and nothing else', async () => 
       'Three people sit on a wet roof.',
     ],
     ['A bearded man in a green coat, matching Orrin the smith.', 'A bearded man in a green coat.'],
+    ['Two riders look over green fields, which suits Ostrel.', 'Two riders look over green fields.'],
     ['A girl, matching Tessa, sits by a window.', 'A girl, matching Tessa, sits by a window.'],
     ['Pim lights a lamp, and Odile watches.', 'Pim lights a lamp, and Odile watches.'],
   ];

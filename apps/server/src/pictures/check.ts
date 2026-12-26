@@ -36,7 +36,7 @@ VERDICTS, one for every picture
 - safe: it shows the subject and doubt is null.`;
 
 const FIELDS = `FIELDS
-- description: one plain sentence on what can be seen, with only names and facts from the chapters. It stands below the picture as its caption, so say directly who and what it is, and never that something fits, matches or resembles the facts. Do not mention anything you had to leave out. Null when nothing is recognisable.
+- description: one plain sentence on what can be seen, with only names and facts from the chapters. It stands below the picture as its caption, so say directly who and what it is, and never that something fits, suits, matches or resembles the facts. Do not mention anything you had to leave out. Null when nothing is recognisable.
 - chapters: keys of the chapters whose facts support what the picture shows.
 - names: every person, place, creature and thing in the picture that you can name with a name from the chapters. Empty when there is none.
 - closeToReference: true when the picture has nearly the same composition as a picture in <reference>. False without references.`;
@@ -84,7 +84,7 @@ FIT, how much the picture helps to imagine what the sentence says
 ${FIELDS}`;
 
 const REMARK =
-  /,\s+(?:which\s+)?(?:fit(?:s|ting)|match(?:es|ing)|resembl(?:es|ing))\s[^,]*(?:,[^,]* and [^,]*)?$/iu;
+  /,\s+(?:which\s+)?(?:fit(?:s|ting)|suit(?:s|ing)|match(?:es|ing)|resembl(?:es|ing))\s[^,]*(?:,[^,]* and [^,]*)?$/iu;
 
 /** A caption without the remark of a checker at its end, such as "..., which fits the roof in the rain". */
 export const withoutRemark = (caption: string): string => caption.replace(REMARK, '.');
