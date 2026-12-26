@@ -171,6 +171,7 @@ const setUp = (
             {
               key,
               shows: 'subject_alone',
+              mistake: null,
               fit: 5,
               doubt: null,
               verdict: 'safe',
@@ -1159,7 +1160,7 @@ describe('pictures of a recap', () => {
     const test = setUp({
       check: () => {
         const fit = fits.shift() ?? 2;
-        return fit < 3 ? { fit, doubt: 'a dog in armour' } : { fit };
+        return fit < 3 ? { fit, mistake: 'a dog in armour' } : { fit };
       },
     });
     const recap = withWish(test, null);

@@ -41,6 +41,7 @@ export const fakeOutput = <T extends AiTask>(
       pictures: [...prompt.matchAll(/<picture\b[^>]*\bkey="([^"]+)"/g)].map(([, key]) => ({
         key: key as string,
         shows: 'subject_alone' as const,
+        mistake: null,
         fit: 5,
         doubt: null,
         verdict: 'safe' as const,

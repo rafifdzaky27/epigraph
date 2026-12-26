@@ -290,6 +290,13 @@ export const AiPictureCheck = z.object({
       chapters: z.array(z.string()),
       /** Known people and things in it. The chapters of these names become dependencies too. */
       names: z.array(z.string()),
+      /** For the next try of a drawing. It may be a spoiler itself: never store or show it. */
+      mistake: z
+        .string()
+        .nullable()
+        .describe(
+          'For a drawing that deserves a FIT of 2 or less: what is wrong, in one sentence. Otherwise null',
+        ),
       fit: z.number().describe('From 1 to 5: how well it serves as the one picture of the subject'),
       closeToReference: z.boolean().describe('Nearly the same composition as a supplied reference'),
     }),

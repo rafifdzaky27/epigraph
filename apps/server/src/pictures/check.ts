@@ -112,7 +112,7 @@ export interface Verdict {
   /** What the picture depends on. Never empty. */
   chapterIds: Id[];
   closeToReference: boolean;
-  /** What spoke against the picture. For the next try only, never for the reader. */
+  /** What spoke against the picture, or what is drawn wrong. For the next try only, never for the reader. */
   doubt: string | null;
   /** From 1 to 5, as the picture of the subject. A picture that does not surely show it alone has at most 2. */
   fit: number;
@@ -224,7 +224,7 @@ export const checkPictures = async (
         fit: fitOf(subject, item),
         description: strange ? null : withoutRemark(item?.description?.trim() ?? '').slice(0, 500) || null,
         chapterIds: [...new Set([...needed, ...known.depsOfNames(shown, needed)])],
-        doubt: item?.doubt?.trim() || null,
+        doubt: item?.doubt?.trim() || item?.mistake?.trim() || null,
         closeToReference: references.length > 0 && item?.closeToReference === true,
       });
     }
