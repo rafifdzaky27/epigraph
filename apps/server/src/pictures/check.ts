@@ -85,7 +85,7 @@ ${FIELDS}`;
 
 /** For pictures that the app drew itself. Nobody else has looked at them. */
 const DRAWN = `The pictures were drawn by a program that makes mistakes. Before FIT, count the heads, arms, legs and hands of every person and animal, and what each of them holds. Compare clothes, furniture, buildings and tools with the world of the chapters.
-FIT is at most 2 when a person or an animal has a head, an arm or a leg too many or too few, when bodies or things grow into each other, when somebody holds a weapon or a thing that the subject does not say and that changes what happens, when clothes or things belong to our own time although the world of the chapters does not, or when people do something else than the subject says. Small mistakes in the background do not count.`;
+FIT is at most 2 when a person or an animal has a head, an arm or a leg too many or too few, when bodies or things grow into each other, when somebody holds a weapon or a thing that the subject does not say and that changes what happens, when clothes, furniture or things belong to our own time although the world of the chapters does not, when somebody in the front has another hair colour, age or sex than the facts say, or when people do something else than the subject says. Small mistakes in the background do not count.`;
 
 export interface ToCheck {
   /** Decoded, any size. */

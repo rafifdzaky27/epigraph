@@ -5,6 +5,7 @@ import { type PictureWish, SEARCH_VERSION } from '../pipeline/wishes';
 import type { Services } from '../services';
 import { cardJobKey, mainCardsFirst, recapPicturesOrd } from './card-wishes';
 import { removeMistaken } from './jobs';
+import { oldDrawings } from './old-drawings';
 import { removeOrnaments } from './ornaments';
 import { paletteOfCopy } from './prepare';
 import { ENOUGH, spreadPictures } from './recap-pictures';
@@ -76,6 +77,22 @@ const openForSearch = (db: Db): void => {
       }
       const rev = nextRev(db, recap.ownerId);
       save.run(JSON.stringify({ ...body, blocks }), JSON.stringify(wishes), rev, recap.id);
+    }
+  });
+};
+
+/** Opens recaps that show a drawing of an earlier `DRAWING_VERSION`. */
+const openForDrawing = (db: Db): void => {
+  const recaps = db
+    .prepare<[], { id: Id; body: string; wishes: string }>(
+      `SELECT id, body, wishes FROM recaps
+       WHERE pictures_state = 'done' AND json_array_length(coalesce(wishes, '[]')) > 0`,
+    )
+    .all();
+  const open = db.prepare("UPDATE recaps SET pictures_state = 'searching' WHERE id = ?");
+  transact(db, () => {
+    for (const { id, body, wishes } of recaps) {
+      if (oldDrawings(db, id, JSON.parse(body), JSON.parse(wishes)).length > 0) open.run(id);
     }
   });
 };
@@ -155,6 +172,7 @@ export const resumePictureWork = async (services: Services): Promise<void> => {
   removeOrnaments(services.db);
   await fillPalettes(services);
   openForSearch(services.db);
+  openForDrawing(services.db);
   searchAgain(services);
   releaseWaiting(services.db);
   judgeAgain(services);

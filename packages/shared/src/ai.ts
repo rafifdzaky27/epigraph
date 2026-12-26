@@ -304,6 +304,14 @@ export const AiVisualFacts = z.object({
 });
 export type AiVisualFacts = z.infer<typeof AiVisualFacts>;
 
+/** A scene in words for a program that draws and knows nothing about the book. */
+export const AiDrawingBrief = z.object({
+  /** Chapters whose facts were added. They become dependencies of the picture. */
+  chapters: z.array(z.string()),
+  text: z.string().describe('What the picture shows, without names'),
+});
+export type AiDrawingBrief = z.infer<typeof AiDrawingBrief>;
+
 /** What to look for in the read chapters before a question is answered. The reader never sees it. */
 export const AiSearch = z.object({
   names: z.array(z.string()),
@@ -318,6 +326,7 @@ export const AI_SCHEMAS = {
   answer: AiAnswer,
   picture_check: AiPictureCheck,
   visual_facts: AiVisualFacts,
+  drawing_brief: AiDrawingBrief,
   review: AiReview,
   terms: AiTerms,
 } as const;

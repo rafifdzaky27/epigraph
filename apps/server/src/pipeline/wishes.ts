@@ -4,6 +4,9 @@ import type { Db } from '../db/index';
 /** A higher number lets recaps with too little to see search once more, because the search has become better. */
 export const SEARCH_VERSION = 2;
 
+/** A higher number has the drawings of recaps made again, because the drawings have become better. */
+export const DRAWING_VERSION = 2;
+
 /**
  * A picture that a recap would like to have. Stored with the recap until `recap_pictures` finds one. Then a
  * picture block with `blockId` goes directly after the block `afterBlockId`.
@@ -22,6 +25,8 @@ export interface PictureWish extends Pick<AiPictureWish, 'subject' | 'caption' |
   searched?: boolean | number;
   /** The picture that a search with these words found. Its caption is that of the wish. */
   found?: Id;
+  /** The `DRAWING_VERSION` of the picture, when the app drew it. */
+  drawn?: number;
 }
 
 /** The wishes of one recap, in reading order. For the server only: never send them to a device. */

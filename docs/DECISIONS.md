@@ -103,8 +103,10 @@ These win over the design specification and the research notes when they disagre
 - "If something is unclear" answers what a reader may ask after the chapter, as far as the text does. A rule of the world is never completed by a guess.
 - Fan art for a moment is searched with short words, first the moment, then what makes it special, then the place. It is judged with the text of the recap. When nothing fits and a recap has fewer than two pictures, the moment is drawn.
 - Search results that name neither the work nor anybody in it are dropped before the AI sees them, unless nothing else is left. Some engines answer with recipes and spare parts. Those that share more words with the search come first.
+- Before the app draws, Claude writes the text for the image service again (`pictures/brief.ts`): how the people look and what kind of world it is, from the chapters that were read. Those chapters become dependencies of the picture. Without this the service draws suits and steel beds of our time.
 - The app looks at its own drawings for mistakes (an extra head or arm, things of another age, another action) and draws up to three times. Without a good one the recap has no drawing.
 - `SEARCH_VERSION` in `pipeline/wishes.ts`: with a higher number, recaps with fewer than two pictures search once more at the next start, and lose their old drawings.
+- `DRAWING_VERSION` in `pipeline/wishes.ts`: with a higher number, the drawings of recaps are made again. The old one stays until a new one comes out right.
 - A caption goes with its picture. When a picture is exchanged, its own description becomes the caption.
 - Older recaps are written again by themselves, the latest chapter first and two at a time. The old version stays until the new one is ready. Marks, notes and ticks are not touched.
 

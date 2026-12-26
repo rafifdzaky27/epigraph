@@ -1,6 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
+  type AiDrawingBrief,
   type AiPictureCheck,
   type AiVisualFacts,
   ErrorBody,
@@ -146,6 +147,7 @@ const setUp = (
     /** `art` is the number of a picture from `offer`, which stays the same in every call. */
     check?: (key: string, prompt: string, art: number | null) => Partial<Check> | null;
     facts?: AiVisualFacts;
+    brief?: AiDrawingBrief;
     fail?: 'picture_check' | 'visual_facts';
     requestsPerDay?: number;
   } = {},
@@ -156,6 +158,7 @@ const setUp = (
       fail: (request) => (request.task === options.fail ? 'usage_limit' : null),
       answer: ({ task, prompt }) => {
         if (task === 'visual_facts') return options.facts;
+        if (task === 'drawing_brief') return options.brief;
         if (task !== 'picture_check') return undefined;
         const shown = [...prompt.matchAll(/<picture key="([^"]+)" title="(?:Study (\d+))?/g)];
         const pictures = shown.flatMap(([, key = '', art]): Check[] => {
@@ -911,6 +914,53 @@ describe('pictures of a recap', () => {
     expect(String(web.forms[0]?.get('prompt'))).toContain('A girl reads a thick book at a desk.');
     await recap.work();
     expect(web.forms).toHaveLength(1);
+  });
+
+  it('tells the drawing program how people look, but nothing the reader has not met', async () => {
+    const promptWith = async (text: string) => {
+      const test = setUp({ brief: { chapters: ['ch-1'], text } });
+      const recap = withWish(test, null);
+      widen(test, recap);
+      await recap.work();
+      return String(web.forms.at(-1)?.get('prompt'));
+    };
+    const text = 'An old wooden room. A girl with red hair in a wool coat reads at a desk.';
+    expect(await promptWith(text)).toContain(text);
+    const unknown = await promptWith('An old wooden room. The girl waits for Quorvane.');
+    expect(unknown).not.toContain('Quorvane');
+    expect(unknown).toContain('A girl reads a thick book at a desk.');
+  });
+
+  it('puts a new drawing in the place of an old one, and keeps the old one when none comes out right', async () => {
+    let fit = 5;
+    const test = setUp({ check: () => ({ fit }) });
+    const recap = withWish(test, null);
+    widen(test, recap);
+    await recap.work();
+    const pictures = () => recap.read()?.body?.blocks.flatMap((b) => (b.type === 'picture' ? b.imageId : []));
+    const [first] = pictures() ?? [];
+    const makeOld = async () => {
+      test.db
+        .prepare("UPDATE recaps SET wishes = json_remove(wishes, '$[0].drawn') WHERE pictures_state = 'done'")
+        .run();
+      await resumePictureWork(test.services);
+      expect(recap.read()?.picturesState).toBe('searching');
+      expect(pictures()).toHaveLength(1);
+    };
+
+    fit = 2;
+    await makeOld();
+    await recap.work();
+    expect(pictures()).toEqual([first]);
+    expect(recap.read()?.picturesState).toBe('done');
+
+    fit = 5;
+    await makeOld();
+    await recap.work();
+    expect(pictures()).toHaveLength(1);
+    expect(pictures()).not.toEqual([first]);
+    await resumePictureWork(test.services);
+    expect(recap.read()?.picturesState).toBe('done');
   });
 
   it('draws again when the drawing has a mistake, and shows none after three', async () => {

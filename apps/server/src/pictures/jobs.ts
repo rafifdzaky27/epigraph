@@ -18,12 +18,13 @@ import { parseEpub } from '../epub/index';
 import { JobError, type JobHandler, type JobRun, leaveRoomThisWeek } from '../jobs/index';
 import { areTicked } from '../pipeline/evidence';
 import { planOutdated } from '../pipeline/outdated';
-import { type PictureWish, pictureWishes, SEARCH_VERSION } from '../pipeline/wishes';
+import { DRAWING_VERSION, type PictureWish, pictureWishes, SEARCH_VERSION } from '../pipeline/wishes';
 import type { Services } from '../services';
 import { cardJobKey, cardsWithoutPicture, mainCardsFirst } from './card-wishes';
 import { checkPictures, USABLE_FIT } from './check';
 import { drawCard, drawMoment } from './generate';
 import { createNamedTest } from './named';
+import { oldDrawings } from './old-drawings';
 import { removeOrnaments } from './ornaments';
 import { ENOUGH, recapsOf, spreadPictures } from './recap-pictures';
 import { beginRequest, finishRequest, isRepeated } from './requests';
@@ -487,6 +488,7 @@ const drawingFor = async (
     sourceUrl: null,
   };
   const imageId = await storePrepared(services, run.ownerId, image, drawn.picture);
+  wish.drawn = DRAWING_VERSION;
   return { imageId, left: 0, isSearched: true };
 };
 
@@ -515,10 +517,12 @@ const placePictures = (
       .get(recapId, ownerId);
     if (!json) return null;
     const body = JSON.parse(json) as RecapBody;
+    const again = new Map(placed.map(({ wish, imageId }) => [wish.blockId, imageId]));
+    const inPlace = new Set(body.blocks.map(({ id }) => id));
     const blocks = body.blocks.flatMap((block) => [
-      block,
+      block.type === 'picture' ? { ...block, imageId: again.get(block.id) ?? block.imageId } : block,
       ...placed
-        .filter(({ wish }) => wish.afterBlockId === block.id)
+        .filter(({ wish }) => wish.afterBlockId === block.id && !inPlace.has(wish.blockId))
         .map(
           ({ wish, imageId, caption }): PictureBlock => ({
             type: 'picture',
@@ -642,6 +646,19 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
     try {
       const result = await fill(wish, () => drawingFor(services, run, recap, wish, drawing));
       if (!result) return;
+    } catch (error) {
+      if (!(error instanceof JobError) || error.code !== 'picture_quota') throw error;
+      noQuota = error;
+    }
+  }
+  // A new drawing takes the place of an old one. When none comes out right, the old one stays.
+  for (const wish of body ? oldDrawings(db, recap.id, body, wishes) : []) {
+    const { drawing } = wish;
+    if (noQuota || !drawing) break;
+    try {
+      const result = await fill(wish, () => drawingFor(services, run, recap, wish, drawing));
+      if (!result) return;
+      if (result.ended) wish.drawn = DRAWING_VERSION;
     } catch (error) {
       if (!(error instanceof JobError) || error.code !== 'picture_quota') throw error;
       noQuota = error;

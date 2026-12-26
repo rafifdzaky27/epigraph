@@ -13,6 +13,7 @@ import { nextRev, transact } from '../db/index';
 import { promptContext, readChapterTexts, visibleRow } from '../db/visible';
 import { aiJobError, JobError, type JobHandler, type JobRun } from '../jobs/index';
 import type { Services } from '../services';
+import { writeBrief } from './brief';
 import { checkPictures, USABLE_FIT, type Verdict } from './check';
 import { distance, type Prepared, preparePicture, smallJpeg } from './prepare';
 import {
@@ -298,6 +299,20 @@ interface Order {
   height: number;
 }
 
+const noQuotaFor = (services: Services, ownerId: Id): JobError => {
+  const share = Math.floor(pictureQuota(services, ownerId).limit * (1 - KEPT_FOR_READER));
+  return new JobError('picture_quota', { waitUntil: nextRequestAt(services, ownerId, share) });
+};
+
+/** How many pictures are paid for already. Without those and without quota it throws picture_quota. */
+const requireQuota = (services: Services, ownerId: Id): number => {
+  const { used, limit } = pictureQuota(services, ownerId);
+  const paid = paidDrawings.get(ownerId) ?? 0;
+  const isUsedUp = paid === 0 && used >= Math.floor(limit * (1 - KEPT_FOR_READER));
+  if (refusedUntil(services.db) || isUsedUp) throw noQuotaFor(services, ownerId);
+  return paid;
+};
+
 /** One picture from the image service. Without quota it throws picture_quota with the time of the next one. */
 const drawPaid = async (
   services: Services,
@@ -305,16 +320,9 @@ const drawPaid = async (
   subject: Subject,
   { lines, needs, width, height }: Order,
 ): Promise<Prepared | undefined> => {
-  const { db } = services;
-  const { used, limit } = pictureQuota(services, run.ownerId);
-  const share = Math.floor(limit * (1 - KEPT_FOR_READER));
-  const noQuota = () =>
-    new JobError('picture_quota', { waitUntil: nextRequestAt(services, run.ownerId, share) });
-  if (refusedUntil(db)) throw noQuota();
-  const paid = paidDrawings.get(run.ownerId) ?? 0;
-  if (paid === 0 && used >= share) throw noQuota();
+  const paid = requireQuota(services, run.ownerId);
   const token = `${run.id}:${subject.cardId ?? subject.name}`;
-  if (paid === 0 && !countRequest(services, run.ownerId, token)) throw noQuota();
+  if (paid === 0 && !countRequest(services, run.ownerId, token)) throw noQuotaFor(services, run.ownerId);
   paidDrawings.set(run.ownerId, (paid || GENERATED_PER_REQUEST) - 1);
   try {
     const prompt = imagePrompt(subject, lines, { references: 0, anotherAngle: false });
@@ -323,7 +331,7 @@ const drawPaid = async (
     if (error instanceof JobError && error.code === 'picture_quota') {
       if (paid === 0) uncountRequest(services, run.ownerId);
       paidDrawings.delete(run.ownerId);
-      throw noQuota();
+      throw noQuotaFor(services, run.ownerId);
     }
     if (error instanceof JobError && error.code === 'generation_unavailable') return undefined;
     throw error;
@@ -342,10 +350,14 @@ const drawOne = async (
   subject: Subject,
   order: Order,
 ): Promise<Drawn | null> => {
-  const { needs } = order;
   if (!services.config.pictures.cloudflare || order.lines.length === 0) return null;
+  // The words cost a call too, so they wait until something can be drawn.
+  requireQuota(services, run.ownerId);
+  const brief = await writeBrief(services, run, subject, order.lines);
+  const needs = [...new Set([...order.needs, ...brief.deps])];
+  const told = { ...order, lines: [brief.text], needs };
   for (let attempt = 0; attempt < DRAWING_TRIES; attempt++) {
-    const picture = await drawPaid(services, run, subject, order);
+    const picture = await drawPaid(services, run, subject, told);
     if (!picture) return null;
     requireTicked(services.db, run.ownerId, needs);
     const [verdict] = await checkGenerated(services, run, subject, [picture], [], needs, true);

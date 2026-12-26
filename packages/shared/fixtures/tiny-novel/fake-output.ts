@@ -52,6 +52,7 @@ export const fakeOutput = <T extends AiTask>(
     }),
     review: () => ({ cards: [], relationships: [], terms: [], answers: [], duplicates: [] }),
     terms: () => ({ cards: [] }),
+    drawing_brief: () => ({ chapters: [], text: '' }),
     visual_facts: () => ({ facts: [], unknown: ['Everything'] }),
   };
   return outputs[task]() as AiOutput<T> | null;
