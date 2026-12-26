@@ -1085,7 +1085,7 @@ Rules, answer formats, quote checks and spoiler checks belong to Epigraph and ar
 | Claude week | until 100% | wait from 95% | wait from 88%, or when Epigraph used about 20% itself. Neither counts in the last 36 hours |
 | Codex, both windows | not used | drawings wait from 80%, those that the reader asks for from 97% | wait from 80% |
 
-These are the normal values. While the first pictures of a library are finished, some are raised for a short time; `DECISIONS.md` says when.
+The values are constants in `packages/shared/src/status.ts` and `apps/server/src/pictures/painter.ts`.
 
 ## 13. Interfaces
 

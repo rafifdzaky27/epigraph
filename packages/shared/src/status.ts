@@ -89,7 +89,7 @@ export const PainterAccount = AiStatus.omit({ loginExpiresAt: true });
 export type PainterAccount = z.infer<typeof PainterAccount>;
 
 /** Drawings that nobody waits for leave the rest of each limit to the owner of the account. */
-export const DRAWINGS_WAIT_FROM = 0.96;
+export const DRAWINGS_WAIT_FROM = 0.8;
 
 export const PictureQuota = z.object({
   /** Requests of the last 24 hours, not pictures. One request makes four pictures. */
@@ -135,7 +135,7 @@ export type ServerStatus = z.infer<typeof ServerStatus>;
 type LimitWindow = AiStatus['windows'][number];
 
 /** Recaps and what follows them wait from these shares of a limit, so that questions keep some room. */
-const SHARE_FOR_BACKGROUND: Partial<Record<LimitWindow['name'], number>> = { session: 0.8, week: 1 };
+const SHARE_FOR_BACKGROUND: Partial<Record<LimitWindow['name'], number>> = { session: 0.8, week: 0.95 };
 /** Work on what is there already stops earlier in the week, so that new chapters keep some room too. */
 const WEEK_FOR_IMPROVEMENTS = 0.88;
 

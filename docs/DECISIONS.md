@@ -119,7 +119,7 @@ These win over the design specification and the research notes when they disagre
 - The text for a drawing also gets how whole peoples and ranks look and dress, from the cards of groups and terms. No fact about a single person repeats such a custom, so without this the picture breaks it.
 - Codex is an agent, so it runs without a terminal, web, plugins and hooks, with an empty environment and in an empty folder. The text of a book must not be able to start anything on the server.
 - `drawn_by` says which service drew a picture. When Codex takes over, everything that another service drew is drawn again, cards first. The old picture stays until the new one is right. Nothing is drawn again the other way round.
-- Codex has limits of its own, which the owner uses for other work too. Drawings that nobody waits for stop at `DRAWINGS_WAIT_FROM` of either window (normally 80%, at 96% while the first drawings of a library are made), and drawings that the reader asks for at 97%. Settings shows them apart from those of Claude.
+- Codex has limits of its own, which the owner uses for other work too. Drawings that nobody waits for stop at `DRAWINGS_WAIT_FROM` of either window (80%), and drawings that the reader asks for at 97%. Settings shows them apart from those of Claude.
 - The app looks at its own drawings for mistakes (an extra head or arm, things of another age, another action) and draws up to three times. Without a good one the recap has no drawing.
 - `SEARCH_VERSION` in `pipeline/wishes.ts`: with a higher number, recaps with fewer than two pictures search once more at the next start, and lose their old drawings.
 - `DRAWING_VERSION` in `pipeline/wishes.ts`: with a higher number, the drawings of recaps are made again. The old one stays until a new one comes out right.
@@ -131,7 +131,7 @@ These win over the design specification and the research notes when they disagre
 ## When the Claude limit is near or reached
 
 - From 80% of the session limit recaps and their pictures wait for the reset, so that questions keep some room. At the full limit questions wait as well.
-- The weekly limit has two such lines. From 88% old recaps are not written again and cards get no new pictures. From 95% new recaps wait too (at 100% while the last pictures of the first library are made).
+- The weekly limit has two such lines. From 88% old recaps are not written again and cards get no new pictures. From 95% new recaps wait too.
 - What is left of a week is lost at its reset. In the last 36 hours the line of 88% and the own share of 20% do not count, so waiting work runs until 95%. The line of 80% of the session stays.
 - Settings shows the real limits. The server asks `claude -p /usage`, which uses no tokens: when somebody opens the app, at most once a minute, and every five minutes while jobs wait. Events of the own calls alone get old, because other programs use the same account.
 - Pictures from the web are checked in two steps. The small model looks at all of them, and the main model only at the best three that would be shown. A picture needs a clear "safe" from both. The results of a search that the reader started go to the main model alone, because the reader sees every one of them.
