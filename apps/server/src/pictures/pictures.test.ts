@@ -1240,6 +1240,11 @@ describe('pictures of a recap', () => {
     drawn.db.prepare('DELETE FROM picture_searches').run();
     expect(await work(drawn)).toMatchObject({ origin: 'ai', blurOnly: false });
     expect(web.forms).toHaveLength(1);
+    // A small part may have no fact about looks, so the painter reads the summary too.
+    const { summary } = visibleRow(drawn.db, drawn.ownerId, 'card', tessa)?.data ?? {};
+    const brief = drawn.services.engine.calls.find(({ task }) => task === 'drawing_brief')?.prompt;
+    expect(summary).toBeTruthy();
+    expect(brief?.split('<drawing>')[1]).toContain(summary);
     expect(pictureQuota(drawn.services, drawn.ownerId).used).toBe(1);
 
     // One request pays for four pictures, and half of the requests belong to the reader.

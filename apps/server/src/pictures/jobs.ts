@@ -445,7 +445,7 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
   const old = find()?.heroImageId;
   if (old && !isPoorlyDrawn()) return;
 
-  const drawn = await drawCard(services, run, subject, card.facts);
+  const drawn = await drawCard(services, run, subject, card);
   if (!drawn) {
     if (painter) rememberUndrawn(db, cardId);
     return;

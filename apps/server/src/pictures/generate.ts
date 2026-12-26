@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import {
   AiVisualFacts,
-  type CardFact,
+  type Card,
   createQuoteFinder,
   DRAWINGS_WAIT_FROM,
   GENERATED_PER_REQUEST,
@@ -440,12 +440,15 @@ const drawOne = async (
   return null;
 };
 
-/** A picture of a card for which nobody has drawn fan art, made from the facts that the card has already. */
+/**
+ * A picture of a card for which nobody has drawn fan art, made from what the card says already. The summary goes
+ * first: for a small part it is often the only place that tells how somebody looks or what rank they have.
+ */
 export const drawCard = async (
   services: Services,
   run: JobRun,
   subject: Subject,
-  facts: readonly CardFact[],
+  { facts, summary, textDeps }: Pick<Card, 'facts' | 'summary' | 'textDeps'>,
 ): Promise<Drawn | null> => {
   const canBeDrawn = services.db.prepare<[Id], number>('SELECT visual FROM card_facts WHERE id = ?').pluck();
   const looks = new Set(facts.flatMap(({ id }) => (canBeDrawn.get(id) === 1 ? id : [])));
@@ -453,8 +456,8 @@ export const drawCard = async (
     .sort((a, b) => Number(looks.has(b.id)) - Number(looks.has(a.id)))
     .slice(0, MAX_FACTS);
   return drawOne(services, run, subject, {
-    lines: chosen.map((fact) => fact.text),
-    needs: [...chaptersOf(subject), ...chosen.flatMap((fact) => fact.deps)],
+    lines: [summary.trim(), ...chosen.map((fact) => fact.text)].filter(Boolean),
+    needs: [...chaptersOf(subject), ...textDeps.summary, ...chosen.flatMap((fact) => fact.deps)],
     width: 1024,
     height: 1024,
   });

@@ -289,9 +289,18 @@ export const knownFacts = (
   );
   const looksFirst = (facts: Card['facts']) =>
     [...facts].sort((a, b) => Number(looks.has(b.id)) - Number(looks.has(a.id)));
+  /** For a small part the summary is often the only place that tells how somebody looks. */
+  const addSummary = (card: Card) => {
+    if (card.kind !== 'character' || !card.summary || card.facts.some(({ id }) => looks.has(id))) return;
+    const chapterId = card.textDeps.summary.findLast((id) => place.has(id)) ?? card.facts[0]?.chapterId;
+    if (chapterId) add(chapterId, `${card.name}: ${card.summary}`, card.textDeps.summary);
+  };
   const isOwn = (card: Card) => card.id === subject.cardId || holdsName(subject.name, card.name);
   const own = context.cards.filter(isOwn);
-  for (const card of own) addFacts(card, looksFirst(card.facts));
+  for (const card of own) {
+    addSummary(card);
+    addFacts(card, looksFirst(card.facts));
+  }
 
   room = ROOM_FOR_OTHERS;
   const others = context.cards.filter((card) => !isOwn(card));
@@ -302,6 +311,7 @@ export const knownFacts = (
     addFacts(card, card.facts.filter((fact) => looks.has(fact.id)).slice(0, 4));
   }
   for (const card of related) {
+    addSummary(card);
     const isMain = card.kind === 'character' && card.facts.length >= MAIN_FACTS;
     addFacts(card, isMain ? [] : looksFirst(card.facts).slice(0, 3));
   }
