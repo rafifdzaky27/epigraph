@@ -4,6 +4,7 @@ import {
   improvementsWaitUntil,
   type JobKind,
   now,
+  type OwnUsage,
   recapsWaitUntil,
   type Timestamp,
 } from '@epigraph/shared';
@@ -72,9 +73,44 @@ export const aiStatus = (services: EngineServices): AiStatus => {
   };
 };
 
-/** Puts off work that only improves what is there, when the week has little left. Call it before the first AI call. */
-export const leaveRoomThisWeek = (services: EngineServices): void => {
-  const waitUntil = improvementsWaitUntil(aiStatus(services));
+/** Price of a million tokens on the API, input and output. The limits fill in about the same proportion. */
+const PRICES = { main: [2, 10], light: [0.1, 0.5] } as const;
+/**
+ * What a whole normal week of the limit is worth in these prices. Measured on 26 December 2026: $28.66 filled 18
+ * points of a week with doubled limits. The service publishes no number, so expect an error of up to 25%.
+ */
+const WEEK_IS_WORTH = 80;
+/** Pictures of minor cards and old recaps wait from this share of the week on. */
+const OWN_LIMIT = 0.2;
+const WEEK = 7 * 24 * 60 * MINUTE;
+
+/** Estimate of what this app used since the weekly limit was reset. */
+export const ownUsage = (services: EngineServices): OwnUsage => {
+  const known = readRow(services)?.windows.find(({ name }) => name === 'week')?.resetsAt;
+  let resetsAt = known ? Date.parse(known) : Date.now();
+  // The windows are only as new as the last call, but they come back every seven days.
+  while (resetsAt <= Date.now()) resetsAt += WEEK;
+  const [main, light] = [PRICES.main, PRICES.light];
+  const price = services.db
+    .prepare<[string], number>(
+      `SELECT coalesce(sum(CASE tier
+         WHEN 'main' THEN input_tokens * ${main[0]} + output_tokens * ${main[1]}
+         ELSE input_tokens * ${light[0]} + output_tokens * ${light[1]} END), 0) / 1e6
+       FROM ai_calls WHERE at >= ?`,
+    )
+    .pluck()
+    .get(new Date(resetsAt - WEEK).toISOString()) as number;
+  return { used: price / WEEK_IS_WORTH, limit: OWN_LIMIT, resetsAt: new Date(resetsAt).toISOString() };
+};
+
+/**
+ * Puts off work that only improves what is there, when the week has little left. An `extra` also waits when this
+ * app used its own share. Call it before the first AI call.
+ */
+export const leaveRoomThisWeek = (services: EngineServices, { extra = false } = {}): void => {
+  const own = extra ? ownUsage(services) : null;
+  const waitUntil =
+    improvementsWaitUntil(aiStatus(services)) ?? (own && own.used >= own.limit ? own.resetsAt : null);
   // Not `ai_usage_limit`: that would pause questions too.
   if (waitUntil) throw new JobError('ai_cancelled', { waitUntil });
 };

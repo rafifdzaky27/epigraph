@@ -155,10 +155,12 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
       // After `stop` gave up waiting the database may be closed.
       if (!db.open) return result;
       const usage = result.ok ? result.usage : null;
+      const { windows } = engine.status();
       db.prepare(
         `INSERT INTO ai_calls
-           (id, owner_id, job_id, engine, task, tier, failure, input_tokens, output_tokens, duration_ms, at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, owner_id, job_id, engine, task, tier, failure, input_tokens, output_tokens, duration_ms, at,
+            model, cache_read_tokens, cache_write_tokens, windows)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         newId(),
         job.owner_id,
@@ -171,6 +173,10 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
         usage?.outputTokens ?? 0,
         usage?.durationMs ?? Date.now() - started,
         now(),
+        usage?.model ?? null,
+        usage?.cacheReadTokens ?? 0,
+        usage?.cacheWriteTokens ?? 0,
+        windows.length > 0 ? JSON.stringify(windows) : null,
       );
       ai.learn(before, result.ok);
       if (!result.ok) {

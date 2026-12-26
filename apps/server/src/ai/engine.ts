@@ -24,8 +24,13 @@ export interface AiRequest<T> {
 }
 
 export interface Usage {
+  /** All input, also what came from the cache of the AI service or was written to it. */
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  /** The full id, because an alias such as "sonnet" moves on to newer models. */
+  model?: string | null;
   durationMs: number;
 }
 

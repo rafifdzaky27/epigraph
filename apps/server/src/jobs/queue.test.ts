@@ -14,6 +14,7 @@ import {
   type JobQueue,
   type JobRun,
   leaveRoomThisWeek,
+  ownUsage,
 } from './index';
 
 const MINUTE = 60_000;
@@ -342,6 +343,42 @@ describe('job queue', () => {
     s.engine.now = { state: 'ok', resetsAt: null, windows: [] };
     await pass(61 * MINUTE);
     expect([...ran.slice(3)].sort()).toEqual(['recap', 'recap_pictures']);
+  });
+
+  it('lets extras wait when this app used its share of the week, but not the main work', () => {
+    const s = setup();
+    const reset = later(3 * 24 * 60 * MINUTE);
+    const saveWeek = (resetsAt: string) =>
+      s.db
+        .prepare(
+          `INSERT INTO engine_state (engine, state, resets_at, windows, checked_at) VALUES ('scripted', 'ok', NULL, ?, ?)
+           ON CONFLICT DO UPDATE SET windows = excluded.windows`,
+        )
+        .run(JSON.stringify([{ name: 'week', used: 0.4, resetsAt }]), now());
+    const spend = (tier: 'main' | 'light', input: number, at: string) =>
+      s.db
+        .prepare(
+          `INSERT INTO ai_calls (id, owner_id, engine, task, tier, input_tokens, output_tokens, duration_ms, at)
+           VALUES (?, ?, 'scripted', 'recap', ?, ?, 0, 1, ?)`,
+        )
+        .run(newId(), s.ownerId, tier, input, at);
+    saveWeek(reset);
+    // Before the reset four days ago, so it belongs to another week.
+    spend('main', 50_000_000, later(-5 * 24 * 60 * MINUTE));
+    spend('main', 7_900_000, now());
+    expect(ownUsage(s.base)).toMatchObject({ used: 0.1975, resetsAt: reset });
+    expect(() => leaveRoomThisWeek(s.base, { extra: true })).not.toThrow();
+    // The small model is cheap.
+    spend('light', 1_000_000, now());
+    expect(() => leaveRoomThisWeek(s.base, { extra: true })).not.toThrow();
+    spend('main', 100_000, now());
+    expect(() => leaveRoomThisWeek(s.base, { extra: true })).toThrow(
+      expect.objectContaining({ code: 'ai_cancelled', waitUntil: reset }),
+    );
+    expect(() => leaveRoomThisWeek(s.base)).not.toThrow();
+    // The limit was reset and nothing ran since. The new week starts at that time.
+    vi.setSystemTime(Date.parse(reset) + MINUTE);
+    expect(ownUsage(s.base)).toMatchObject({ used: 0, resetsAt: later(7 * 24 * 60 * MINUTE - MINUTE) });
   });
 
   it('keeps the last part of the session limit for questions', async () => {

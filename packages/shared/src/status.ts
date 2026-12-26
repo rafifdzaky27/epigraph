@@ -72,6 +72,16 @@ export const AiStatus = z.object({
 });
 export type AiStatus = z.infer<typeof AiStatus>;
 
+/** The part of the weekly limit that this app itself used. An estimate from the price of its calls. */
+export const OwnUsage = z.object({
+  /** Share of a normal week, 0 to 1 or more. */
+  used: z.number().min(0),
+  /** From this share on, work that only adds to what is there waits. */
+  limit: z.number(),
+  resetsAt: Timestamp,
+});
+export type OwnUsage = z.infer<typeof OwnUsage>;
+
 export const PictureQuota = z.object({
   /** Requests, not pictures. One request makes four pictures. */
   used: z.int().min(0),
@@ -93,6 +103,8 @@ export type KosyncStatus = z.infer<typeof KosyncStatus>;
 /** Everything that is about the server and not about a book. The device stores the latest copy. */
 export const ServerStatus = z.object({
   ai: AiStatus,
+  /** Missing in a copy that the device stored before this was known. */
+  own: OwnUsage.optional(),
   pictures: PictureQuota,
   kosync: KosyncStatus,
   /** Unfinished and failed jobs in the order they will run, at most 100. */

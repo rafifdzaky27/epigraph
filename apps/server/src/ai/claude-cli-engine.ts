@@ -56,11 +56,10 @@ export class ClaudeCliEngine implements AiEngine {
       const message = `${request.task}: does not match the schema at ${fields.slice(0, 5).join(', ')}`;
       return { ok: false, reason: 'bad_output', resetsAt: null, message };
     }
-    const { inputTokens, outputTokens } = outcome;
     return {
       ok: true,
       data: parsed.data,
-      usage: { inputTokens, outputTokens, durationMs: Date.now() - started },
+      usage: { ...outcome.usage, durationMs: Date.now() - started },
     };
   }
 

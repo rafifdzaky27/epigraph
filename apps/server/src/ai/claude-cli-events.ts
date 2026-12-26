@@ -1,9 +1,10 @@
 import type { AiFailureReason, AiStatus, Timestamp } from '@epigraph/shared';
 import { z } from 'zod';
+import type { Usage } from './engine';
 
 /** What one run of `claude -p` ended with. `detail` holds codes only, never text from the AI. */
 export type CliOutcome =
-  | { ok: true; output: unknown; inputTokens: number; outputTokens: number; loginExpiresAt: Timestamp | null }
+  | { ok: true; output: unknown; usage: Omit<Usage, 'durationMs'>; loginExpiresAt: Timestamp | null }
   | { ok: false; reason: AiFailureReason; resetsAt: Timestamp | null; detail: string };
 
 type Windows = AiStatus['windows'];
@@ -41,6 +42,8 @@ const Result = z.object({
     })
     .nullish()
     .catch(null),
+  /** By the full id of each model that worked on the answer. */
+  modelUsage: z.record(z.string(), z.unknown()).nullish().catch(null),
 });
 
 /** The longest known window is a week. A much later time is a mistake, and all work would wait for it. */
@@ -158,11 +161,16 @@ export class CliEvents {
       return {
         ok: true,
         output: result.structured_output,
-        inputTokens:
-          (usage?.input_tokens ?? 0) +
-          (usage?.cache_creation_input_tokens ?? 0) +
-          (usage?.cache_read_input_tokens ?? 0),
-        outputTokens: usage?.output_tokens ?? 0,
+        usage: {
+          inputTokens:
+            (usage?.input_tokens ?? 0) +
+            (usage?.cache_creation_input_tokens ?? 0) +
+            (usage?.cache_read_input_tokens ?? 0),
+          outputTokens: usage?.output_tokens ?? 0,
+          cacheReadTokens: usage?.cache_read_input_tokens ?? 0,
+          cacheWriteTokens: usage?.cache_creation_input_tokens ?? 0,
+          model: Object.keys(result.modelUsage ?? {})[0] ?? null,
+        },
         loginExpiresAt: fromText(result.credential_expires_at),
       };
     }

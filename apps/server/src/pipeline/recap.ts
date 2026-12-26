@@ -248,7 +248,7 @@ const writePartsAgain: JobHandler = async ({ ownerId, targetId, signal }, servic
     .get(targetId, ownerId);
   const scope = recap && readScope(db, ownerId, recap.chapterId);
   if (!scope || !isOutdated(db, recap.id)) return;
-  leaveRoomThisWeek(services);
+  leaveRoomThisWeek(services, { extra: true });
   const task = prepare(services, scope);
   const parts = unwrap(
     await engine.run({

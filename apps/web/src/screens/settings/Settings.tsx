@@ -4,6 +4,7 @@ import {
   holdsRecaps,
   type Job,
   type JobKind,
+  type OwnUsage,
   type ServerStatus,
 } from '@epigraph/shared';
 import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
@@ -96,7 +97,19 @@ const Usage = ({ ai }: { ai: AiStatus }) => {
   ));
 };
 
-const Claude = ({ ai }: { ai: AiStatus }) => {
+const OwnPart = ({ own }: { own: OwnUsage }) => (
+  <Setting
+    name="Used by Epigraph"
+    detail={
+      own.used >= own.limit
+        ? `Pictures of minor cards and older recaps wait until ${formatMoment(own.resetsAt)}. New recaps and Ask go on.`
+        : `Estimate for this week. Pictures of minor cards and older recaps wait from ${Math.round(own.limit * 100)}%.`
+    }
+    trailing={`About ${Math.round(own.used * 100)}%`}
+  />
+);
+
+const Claude = ({ ai, own }: { ai: AiStatus; own: OwnUsage | undefined }) => {
   const [loggingIn, setLoggingIn] = useState(false);
   if (ai.state === 'login_required') {
     return (
@@ -122,6 +135,7 @@ const Claude = ({ ai }: { ai: AiStatus }) => {
         </StatusMessage>
       )}
       <Usage ai={ai} />
+      {own && ai.windows.length > 0 && <OwnPart own={own} />}
       {ai.state === 'ok' && (
         <Setting
           name="Claude login"
@@ -334,7 +348,7 @@ export const Settings = () => {
       <RefusedTexts />
       <Section title="Claude" gap={2} space={22}>
         {status ? (
-          <Claude ai={status.ai} />
+          <Claude ai={status.ai} own={status.own} />
         ) : (
           <StatusMessage icon={ClockIcon}>Claude and Readest appear here after the first sync.</StatusMessage>
         )}

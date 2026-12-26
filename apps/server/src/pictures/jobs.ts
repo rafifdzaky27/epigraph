@@ -375,7 +375,7 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
   const hero = kept.find(({ imageId }) => imageId === card.heroImageId);
   // Without a fit it is a drawing, a picture of the book or the choice of the reader.
   if (card.heroImageId && (!hero || (hero.fit ?? 0) >= goalOf(card.facts.length))) return;
-  leaveRoomThisWeek(services);
+  leaveRoomThisWeek(services, { extra: card.facts.length < MAIN_FACTS });
 
   const found =
     config.pictures.searxngUrl && !waitForDrawing.has(cardId)
