@@ -100,7 +100,7 @@ export const EmptyState = ({ title, detail, action }: EmptyStateProps) => (
 export interface StatusBannerProps {
   connection: Pick<Connection, 'state' | 'storage' | 'retry' | 'signIn'>;
   /** Leave it out where the state of Claude does not matter. */
-  ai?: Pick<AiStatus, 'state' | 'resetsAt'> | undefined;
+  ai?: Pick<AiStatus, 'name' | 'state' | 'resetsAt'> | undefined;
   settingsTo?: string;
 }
 
@@ -144,31 +144,32 @@ export const StatusBanner = ({ connection, ai, settingsTo = paths.settings() }: 
       </div>
     );
   }
+  const name = ai?.name ?? 'Claude';
   switch (ai?.state) {
     case 'usage_limit':
       return (
         <StatusMessage icon={ClockIcon}>
           {ai.resetsAt
-            ? `Claude limit reached. New work continues at ${formatMoment(ai.resetsAt)}.`
-            : 'Claude limit reached. New work continues after the reset.'}
+            ? `${name} limit reached. New work continues at ${formatMoment(ai.resetsAt)}.`
+            : `${name} limit reached. New work continues after the reset.`}
         </StatusMessage>
       );
     case 'login_required':
       return (
         <StatusMessage icon={UserCircleIcon} primary={{ label: 'Open settings', to: settingsTo }}>
-          Claude needs you to log in again.
+          {name} needs you to log in again.
         </StatusMessage>
       );
     case 'access_denied':
       return (
         <StatusMessage icon={WarningCircleIcon} primary={{ label: 'Open settings', to: settingsTo }}>
-          This Claude account cannot be used here.
+          This {name} account cannot be used here.
         </StatusMessage>
       );
     case 'unavailable':
       return (
         <StatusMessage icon={WarningCircleIcon}>
-          Claude is not available right now. New work continues on its own.
+          {name} is not available right now. New work continues on its own.
         </StatusMessage>
       );
     default:

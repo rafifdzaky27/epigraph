@@ -14,6 +14,7 @@ export interface FakeEngineOptions {
 /** Serves the outputs of the fixture novel. Keeps every request in `calls`, so tests can search prompts. */
 export class FakeEngine implements AiEngine {
   readonly name = 'fake';
+  readonly title = 'Claude';
   readonly calls: AiRequest<unknown>[] = [];
   private readonly options: FakeEngineOptions;
 

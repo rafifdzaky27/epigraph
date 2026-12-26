@@ -56,6 +56,13 @@ export type EngineStatus = Omit<AiStatus, 'checkedAt'> & {
 /** The only way to the AI. Calls never throw: every failure is an `AiResult`. */
 export interface AiEngine {
   readonly name: string;
+  /** What the reader calls the service. */
+  readonly title: string;
+  /**
+   * From this share of any limit on, work that nobody waits for stops. Without it the rules for recaps and
+   * questions count, which know a session and a week.
+   */
+  readonly holdsAt?: number;
   run<T>(request: AiRequest<T>): Promise<AiResult<T>>;
   /** What the engine last learned about its limits and login. Does not call the AI. */
   status(): EngineStatus;

@@ -45,7 +45,7 @@ export const FanArt = ({ search, problem, offline, name, onChoose, onReview, onS
         <>
           {search?.resumesAt ? (
             <StatusMessage icon={ClockIcon}>
-              Claude limit reached. The search continues at {formatMoment(search.resumesAt)}.
+              Limit reached. The search continues at {formatMoment(search.resumesAt)}.
             </StatusMessage>
           ) : (
             <StatusMessage icon={MagnifyingGlassIcon}>Searching for fan art.</StatusMessage>

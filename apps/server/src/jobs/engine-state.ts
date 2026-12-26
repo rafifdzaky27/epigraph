@@ -63,10 +63,12 @@ const isPast = (time: Timestamp | null) => time !== null && Date.parse(time) <= 
 export const aiStatus = (services: EngineServices): AiStatus => {
   const { loginExpiresAt = null, state } = services.engine.status();
   const saved = readRow(services);
-  if (!saved) return { state, resetsAt: null, windows: [], checkedAt: null, loginExpiresAt };
+  const name = services.engine.title;
+  if (!saved) return { name, state, resetsAt: null, windows: [], checkedAt: null, loginExpiresAt };
   const over = saved.state === 'usage_limit' && isPast(saved.resetsAt);
   return {
     ...saved,
+    name,
     ...(over ? { state: 'ok', resetsAt: null } : {}),
     // After its reset nobody knows how much of a window is used.
     windows: saved.windows.filter((window) => !isPast(window.resetsAt)),
@@ -95,19 +97,29 @@ export const ownUsage = (services: EngineServices): OwnUsage => {
   const [main, light] = [PRICES.main, PRICES.light];
   const start = resetsAt - WEEK;
   const price = services.db
-    .prepare<[string], number>(
+    .prepare<[string, string], number>(
       `SELECT coalesce(sum(CASE tier
          WHEN 'main' THEN input_tokens * ${main[0]} + output_tokens * ${main[1]}
          ELSE input_tokens * ${light[0]} + output_tokens * ${light[1]} END), 0) / 1e6
-       FROM ai_calls WHERE at >= ?`,
+       FROM ai_calls WHERE engine = ? AND at >= ?`,
     )
     .pluck()
-    .get(new Date(start).toISOString()) as number;
+    .get(services.engine.name, new Date(start).toISOString()) as number;
   return { used: price / weekIsWorth(start), limit: OWN_LIMIT, resetsAt: new Date(resetsAt).toISOString() };
 };
 
+/** When the limits have room again for an engine that says from which share on background work stops. */
+const roomFrom = (holdsAt: number, windows: AiStatus['windows']): Timestamp | null =>
+  windows
+    .filter(({ used, resetsAt }) => used >= holdsAt && resetsAt !== null && !isPast(resetsAt))
+    .flatMap(({ resetsAt }) => resetsAt ?? [])
+    .sort()
+    .at(-1) ?? null;
+
 /** Until when work waits that only improves what is there, or null when it may run. */
 const improvementsHeldUntil = (services: EngineServices, extra: boolean): Timestamp | null => {
+  const { holdsAt } = services.engine;
+  if (holdsAt !== undefined) return roomFrom(holdsAt, aiStatus(services).windows);
   const waitUntil = improvementsWaitUntil(aiStatus(services));
   if (waitUntil || !extra) return waitUntil;
   const own = ownUsage(services);
@@ -166,7 +178,8 @@ export class EngineState {
 
   /** When background jobs continue, or null when they may run. */
   get backgroundHeldUntil(): Timestamp | null {
-    return recapsWaitUntil(this);
+    const { holdsAt } = this.services.engine;
+    return holdsAt === undefined ? recapsWaitUntil(this) : roomFrom(holdsAt, this.windows);
   }
 
   /** True while `leaveRoomThisWeek` puts off some of the work. */

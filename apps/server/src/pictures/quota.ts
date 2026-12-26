@@ -1,6 +1,6 @@
 import type { Id, PictureQuota, Timestamp } from '@epigraph/shared';
 import { type Db, transact } from '../db/index';
-import type { Services } from '../services';
+import { drawingEngineOf, type Services } from '../services';
 import { accountHeldUntil, painterOf, SHARE_FOR_READER } from './painter';
 
 /** Requests of this process that are in `picture_uses` already, although their job still runs. */
@@ -39,6 +39,7 @@ export const pictureQuota = (services: Services, ownerId: Id): PictureQuota => {
   const { config, db } = services;
   const painter = painterOf(services);
   const account = painter?.account();
+  const checkedBy = drawingEngineOf(services).title;
   if (painter && account) {
     const limit = Math.max(1, config.pictures.requestsPerDay);
     const heldUntil = accountHeldUntil(account, SHARE_FOR_READER);
@@ -46,7 +47,8 @@ export const pictureQuota = (services: Services, ownerId: Id): PictureQuota => {
       used: heldUntil ? limit : 0,
       limit,
       resetsAt: heldUntil ?? iso(Date.now()),
-      painter: { name: painter.title, ...account },
+      painter: { ...account, name: painter.title },
+      checkedBy,
     };
   }
   const waiting = db
@@ -64,6 +66,7 @@ export const pictureQuota = (services: Services, ownerId: Id): PictureQuota => {
     limit: config.pictures.requestsPerDay,
     resetsAt: iso(last + WINDOW_MS),
     refusedUntil: refusedUntil(db),
+    checkedBy,
   };
 };
 

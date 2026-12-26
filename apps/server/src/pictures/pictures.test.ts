@@ -1258,6 +1258,26 @@ describe('pictures of a recap', () => {
     expect(web.forms).toHaveLength(4);
   });
 
+  it('asks one AI about fan art and the other about drawings', async () => {
+    offer(2);
+    // Nothing that the search finds is safe, so the card is drawn.
+    const test = setUp({ check: () => ({ verdict: 'doubtful' }) });
+    const drawer = setUp().services.engine;
+    test.services.drawingEngine = drawer;
+    test.db.prepare('DELETE FROM card_images').run();
+    test.db
+      .prepare('UPDATE cards SET hero_image_id = NULL, user_hero_image_id = NULL WHERE id = ?')
+      .run(tessa);
+    await test.run(runRecapPicturesJob, { kind: 'recap_pictures', targetId: tessa });
+    expect(web.forms).toHaveLength(1);
+    const isAboutDrawing = ({ prompt }: { prompt: string }) => prompt.includes('drawn by a program');
+    const judged = test.services.engine.calls;
+    expect(new Set(judged.map(({ task }) => task))).toEqual(new Set(['picture_check']));
+    expect(judged.some(isAboutDrawing)).toBe(false);
+    expect(drawer.calls.map(({ task }) => task)).toEqual(['drawing_brief', 'picture_check']);
+    expect(drawer.calls.slice(1).every(isAboutDrawing)).toBe(true);
+  });
+
   it('searches a main character by the group that the reader knows them from', () => {
     const { db, ownerId } = setUp();
     const query = () => subjectOf(db, ownerId, card).otherQueries ?? [];

@@ -68,7 +68,7 @@ const consequence = (list: readonly Chapter[], chapters: readonly Chapter[]) => 
     from && jump > 0
       ? `${last} is ${jump === 1 ? '1 chapter' : `${jump} chapters`} past ${chapterLabel(from)}. `
       : '';
-  return `${place}You will see what happens up to ${last}, and Claude writes the recaps that are missing, which uses your limit.`;
+  return `${place}You will see what happens up to ${last}, and the recaps that are missing are written, which uses your AI limit.`;
 };
 
 /** Visits of this screen that have been brought to the reading position. Going back keeps the old place. */

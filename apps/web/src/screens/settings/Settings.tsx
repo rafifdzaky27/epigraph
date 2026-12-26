@@ -49,14 +49,17 @@ const JOB_NAMES: Record<JobKind, string> = {
 
 const WINDOW_NAMES = { session: 'Usage', week: 'Weekly usage', other: 'Other usage' } as const;
 
-const LoginDialog = ({ onClose }: { onClose(): void }) => {
+/** Until the first sync with a server that names its AI. */
+const nameOf = (ai: AiStatus | undefined): string => ai?.name ?? 'Claude';
+
+const LoginDialog = ({ name, onClose }: { name: string; onClose(): void }) => {
   const connection = useConnection();
   return (
-    <Sheet open title="Log in to Claude again" onClose={onClose}>
+    <Sheet open title={`Log in to ${name} again`} onClose={onClose}>
       <div className={styles.dialog}>
         <ol className={styles.steps}>
           <li>Open the server that runs Epigraph.</li>
-          <li>Sign in there to the Claude account that Epigraph uses.</li>
+          <li>Sign in there to the {name} account that Epigraph uses.</li>
           <li>Come back and check again.</li>
         </ol>
         <p className="t-small">Never enter a password or a token in Epigraph.</p>
@@ -83,7 +86,7 @@ const Usage = ({ ai }: { ai: AiStatus }) => {
     return (
       <Setting
         name="Usage"
-        detail={limit ?? 'Shown after Claude has done some work'}
+        detail={limit ?? `Shown after ${nameOf(ai)} has done some work`}
         trailing={limit ? undefined : 'Not known'}
       />
     );
@@ -107,7 +110,8 @@ const Usage = ({ ai }: { ai: AiStatus }) => {
       ))}
       {ai.checkedAt && (
         <p className={`t-small ${styles.note}`}>
-          Everything that uses this Claude account counts. Read from Claude at {formatMoment(ai.checkedAt)}.
+          Everything that uses this {nameOf(ai)} account counts. Read from {nameOf(ai)} at{' '}
+          {formatMoment(ai.checkedAt)}.
         </p>
       )}
     </>
@@ -127,8 +131,9 @@ const OwnPart = ({ own }: { own: OwnUsage }) => (
   <Setting name="Used by Epigraph" detail={ownText(own)} trailing={`About ${Math.round(own.used * 100)}%`} />
 );
 
-const Claude = ({ ai, own }: { ai: AiStatus; own: OwnUsage | undefined }) => {
+const TextAi = ({ ai, own }: { ai: AiStatus; own: OwnUsage | undefined }) => {
   const [loggingIn, setLoggingIn] = useState(false);
+  const name = nameOf(ai);
   if (ai.state === 'login_required') {
     return (
       <>
@@ -136,27 +141,27 @@ const Claude = ({ ai, own }: { ai: AiStatus; own: OwnUsage | undefined }) => {
           icon={UserCircleIcon}
           primary={{ label: 'Log in again', onClick: () => setLoggingIn(true) }}
         >
-          Claude needs a new login. Saved recaps and answers stay readable.
+          {name} needs a new login. Saved recaps and answers stay readable.
         </StatusMessage>
-        {loggingIn && <LoginDialog onClose={() => setLoggingIn(false)} />}
+        {loggingIn && <LoginDialog name={name} onClose={() => setLoggingIn(false)} />}
       </>
     );
   }
   return (
     <>
       {ai.state === 'access_denied' && (
-        <StatusMessage icon={WarningCircleIcon}>This Claude account cannot be used here.</StatusMessage>
+        <StatusMessage icon={WarningCircleIcon}>This {name} account cannot be used here.</StatusMessage>
       )}
       {ai.state === 'unavailable' && (
         <StatusMessage icon={WarningCircleIcon}>
-          Claude is not available right now. New work continues on its own.
+          {name} is not available right now. New work continues on its own.
         </StatusMessage>
       )}
       <Usage ai={ai} />
       {own && ai.windows.length > 0 && <OwnPart own={own} />}
       {ai.state === 'ok' && (
         <Setting
-          name="Claude login"
+          name={`${name} login`}
           detail={ai.loginExpiresAt ? `Ends by ${formatDay(ai.loginExpiresAt)} at the latest` : undefined}
           trailing="Active"
         />
@@ -166,7 +171,13 @@ const Claude = ({ ai, own }: { ai: AiStatus; own: OwnUsage | undefined }) => {
 };
 
 /** The subscription that draws. It has limits of its own, which other work with it uses too. */
-const PainterLimits = ({ painter }: { painter: NonNullable<ServerStatus['pictures']['painter']> }) => {
+const PainterLimits = ({
+  painter,
+  checkedBy,
+}: {
+  painter: NonNullable<ServerStatus['pictures']['painter']>;
+  checkedBy: string | undefined;
+}) => {
   const { name, state, windows, checkedAt, resetsAt } = painter;
   if (state === 'login_required') {
     return (
@@ -206,7 +217,8 @@ const PainterLimits = ({ painter }: { painter: NonNullable<ServerStatus['picture
         />
       ))}
       <p className={`t-small ${styles.note}`}>
-        Draws what no artist has painted. Everything that uses this {name} account counts.
+        Draws what no artist has painted{checkedBy === name && ', and checks its own drawings'}. Everything
+        that uses this {name} account counts.
         {checkedAt && ` Read from ${name} at ${formatMoment(checkedAt)}.`}
       </p>
     </>
@@ -477,17 +489,17 @@ export const Settings = () => {
     <Page title="Settings">
       <ScreenTitle>Settings</ScreenTitle>
       <RefusedTexts />
-      <Section title="Claude" gap={2} space={22}>
+      <Section title={nameOf(status?.ai)} gap={2} space={22}>
         {status ? (
-          <Claude ai={status.ai} own={status.own} />
+          <TextAi ai={status.ai} own={status.own} />
         ) : (
-          <StatusMessage icon={ClockIcon}>Claude and Readest appear here after the first sync.</StatusMessage>
+          <StatusMessage icon={ClockIcon}>The AI and Readest appear here after the first sync.</StatusMessage>
         )}
         <Queue ai={status?.ai} />
       </Section>
       {status?.pictures.painter && (
         <Section title={status.pictures.painter.name} gap={2} space={32}>
-          <PainterLimits painter={status.pictures.painter} />
+          <PainterLimits painter={status.pictures.painter} checkedBy={status.pictures.checkedBy} />
         </Section>
       )}
       {status && (

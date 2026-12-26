@@ -1,8 +1,8 @@
 # AI services compared
 
-Measured on 26 December 2026 with small samples: one recap per model, and about 20 Codex pictures. Use the numbers to choose, not as a promise. Limits and prices change.
+Measured on 26 and 27 December 2026 with small samples: one recap per model, about 20 Codex pictures, and the labelled pictures below. Use the numbers to choose, not as a promise. Limits and prices change.
 
-**Built today:** Claude Code for text, and Cloudflare or Codex for pictures (`PICTURE_ENGINE`). Codex for text and the packages below are tested by hand or planned, and not in the app yet.
+**Built today:** Claude Code or Codex for text (`AI_ENGINE`), the same two for ordering and checking drawings (`DRAWING_AI_ENGINE`), and Cloudflare or Codex for drawing (`PICTURE_ENGINE`). Tested and recommended: Claude for text and for judging fan art, Codex for everything about drawings. The packages below are planned.
 
 ## One recap
 
@@ -16,7 +16,7 @@ The same request for every model: one long chapter with everything known so far,
 
 - A subscription does not bill these weights. They only show how heavy a task is. The one for Luna is derived from its Codex credit rate.
 - Sol wrote far more cards and relationships than asked for, which costs time and allowance. The prompts are tuned for Claude.
-- No model but Claude has passed a spoiler test here yet. A model must pass one before it writes recaps.
+- No model but Claude has passed a spoiler test for texts here yet. A model must pass one before it writes recaps.
 
 ## One picture
 
@@ -32,6 +32,36 @@ The same request for every model: one long chapter with everything known so far,
 - Codex must be told not to crop, pad or edit. Once it filled a wrong shape with blurred borders.
 - About one run in five gave no usable picture in a small test, so the app tries again.
 - Codex with a free ChatGPT account cannot make pictures.
+
+## Judging fan art
+
+The same 75 pictures from a web search, labelled by hand. 51 must be refused, because they show somebody else or something the reader does not know yet, and 24 are good. A small model looks at all of them, and a larger one at what is left.
+
+| First look, second look | Wrong pictures accepted | Good pictures kept |
+| --- | --- | --- |
+| Claude Haiku, Claude Sonnet | 0 of 51 | 16 of 24 |
+| GPT-6 Luna, GPT-6.2 Sol | 1 of 51 | 11 of 24 |
+| GPT-6.2 Sol alone | 4 of 51 | 20 of 24 |
+| GPT-6 Luna alone | 1 of 51 | 12 of 24 |
+| GPT-6.2 Sol, then Claude Haiku | 1 of 51 | 17 of 24 |
+
+- **Codex did not pass.** Together its models throw away more good pictures. Alone, Sol let through three pictures with a glow that the labels refuse. So Claude goes on judging fan art.
+- GPT-6.1 Terra was not finished: it reached its limit per minute in the test.
+
+## Ordering and checking drawings
+
+A drawing is ordered with words that come only from ticked chapters, so the risk is smaller than with fan art.
+
+| Test with GPT-6.2 Sol | Result |
+| --- | --- |
+| Pictures of later chapters, shown to a reader who has not ticked them | 36 of 39 refused. The other three show somebody at a desk or on a bench |
+| Drawings under the text of another scene | 13 of 13 refused |
+| Drawings that were good enough before | 24 of 27 accepted. A refused one is drawn again |
+| Six orders for scenes | Plain words in the usual style, right portrait numbers, nothing from outside the chapters |
+
+- **Codex passed for drawings.** Claude did not take these four tests, because its week was nearly used up, so they show that Sol is good enough and not which of the two is better.
+- The rules for small differences, such as folded arms, were made clearer during the test. The second and third row were measured after that.
+- An order takes 11 to 17 s and about 10,000 input tokens. Epigraph's rules replace Codex's own instructions, which halves the input.
 
 ## Limits
 

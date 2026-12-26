@@ -10,10 +10,17 @@ import type { Painter } from './pictures/painter';
 export interface Services {
   config: Config;
   db: Db;
+  /** Writes recaps and answers questions. */
   engine: AiEngine;
+  /** Orders drawings and checks them. Without it `engine` does that too. Fan art is judged by `engine`. */
+  drawingEngine?: AiEngine;
   /** Draws with an account of its own. Without it, `config.pictures.cloudflare` draws, if anything does. */
   painter?: Painter | null;
   events: EventBus;
   files: FileStore;
   jobs: JobQueue;
 }
+
+/** The AI that orders drawings and checks them. */
+export const drawingEngineOf = (services: Pick<Services, 'engine' | 'drawingEngine'>): AiEngine =>
+  services.drawingEngine ?? services.engine;

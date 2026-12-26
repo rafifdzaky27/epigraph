@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { JobKind } from '@epigraph/shared';
 import { serve } from '@hono/node-server';
-import { createEngine } from './ai/index';
+import { createEngines } from './ai/index';
 import { createApp } from './app';
 import { loadConfig } from './config';
 import { migrate, openDb } from './db/index';
@@ -34,11 +34,12 @@ const db = openDb(join(config.dataDir, 'epigraph.db'));
 const applied = migrate(db);
 if (applied.length > 0) console.log(`Applied ${applied.join(', ')}`);
 
+const { codex, ...engines } = createEngines(config.ai);
 const base = {
   config,
   db,
-  engine: createEngine(config.ai),
-  painter: config.pictures.codex && new CodexPainter(config.pictures.codex),
+  ...engines,
+  painter: codex && config.pictures.codex && new CodexPainter(codex, config.pictures.codex),
   events: createEventBus(),
   files: createFileStore(config.dataDir),
 };

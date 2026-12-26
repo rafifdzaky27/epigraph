@@ -31,6 +31,7 @@ const CHECK_TIMEOUT_MS = 20_000;
 /** Runs `claude -p` with every tool off and its own login folder. One process per request. */
 export class ClaudeCliEngine implements AiEngine {
   readonly name = 'claude-cli';
+  readonly title = 'Claude';
   private readonly options: Required<ClaudeCliOptions>;
   private last: EngineStatus = { state: 'ok', resetsAt: null, windows: [], loginExpiresAt: null };
   /** Version of the login file when the login failed. A different one means that somebody signed in. */

@@ -55,6 +55,8 @@ export const Job = z.object({
 export type Job = z.infer<typeof Job>;
 
 export const AiStatus = z.object({
+  /** What the reader calls the service, such as Claude. Missing in a copy from before there was a choice. */
+  name: z.string().optional(),
   state: z.enum(['ok', 'usage_limit', 'login_required', 'access_denied', 'unavailable']),
   /** When the limit resets. Null when it is unknown or not reached. */
   resetsAt: Timestamp.nullable(),
@@ -102,6 +104,8 @@ export const PictureQuota = z.object({
    * made now: 0, or as much as `limit`.
    */
   painter: PainterAccount.extend({ name: z.string() }).optional(),
+  /** The service that orders drawings and checks them. */
+  checkedBy: z.string().optional(),
 });
 export type PictureQuota = z.infer<typeof PictureQuota>;
 

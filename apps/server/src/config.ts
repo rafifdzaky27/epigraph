@@ -9,7 +9,8 @@ const Env = z
     AUTH_MODE: z.enum(['dev', 'access']).default('dev'),
     PORT: z.coerce.number().int().min(0).max(65_535).default(8080),
     DATA_DIR: z.string().min(1).default('./data'),
-    AI_ENGINE: z.enum(['fake', 'cli']).default('fake'),
+    AI_ENGINE: z.enum(['fake', 'cli', 'codex']).default('fake'),
+    DRAWING_AI_ENGINE: z.preprocess(empty, z.enum(['cli', 'codex']).optional()),
     CLAUDE_CONFIG_DIR: optional,
     CLAUDE_MODEL: z.preprocess(empty, z.string().default('sonnet')),
     CLAUDE_MODEL_LIGHT: z.preprocess(empty, z.string().default('haiku')),
@@ -21,6 +22,8 @@ const Env = z
     PICTURE_ENGINE: z.preprocess(empty, z.enum(['cloudflare', 'codex']).default('cloudflare')),
     CODEX_HOME: optional,
     CODEX_MODEL: z.preprocess(empty, z.string().default('gpt-6-luna')),
+    CODEX_TEXT_MODEL: z.preprocess(empty, z.string().default('gpt-6.2-sol')),
+    CODEX_TEXT_MODEL_LIGHT: z.preprocess(empty, z.string().default('gpt-6-luna')),
     CLOUDFLARE_ACCOUNT_ID: optional,
     CLOUDFLARE_AI_TOKEN: optional,
     PICTURE_REQUESTS_PER_DAY: z.coerce.number().int().min(0).default(20),
@@ -43,9 +46,13 @@ const Env = z
     if (env.AUTH_MODE === 'access' && env.AI_ENGINE === 'fake') {
       context.addIssue({ code: 'custom', path: ['AI_ENGINE'], message: 'fake is only for AUTH_MODE=dev' });
     }
-    if (env.PICTURE_ENGINE === 'codex') need('CODEX_HOME', 'PICTURE_ENGINE=codex');
-    if (env.AI_ENGINE === 'cli') need('CLAUDE_CONFIG_DIR', 'AI_ENGINE=cli');
+    for (const name of ['AI_ENGINE', 'DRAWING_AI_ENGINE', 'PICTURE_ENGINE'] as const) {
+      if (env[name] === 'codex') need('CODEX_HOME', `${name}=codex`);
+      if (env[name] === 'cli') need('CLAUDE_CONFIG_DIR', `${name}=cli`);
+    }
   });
+
+export type EngineKind = 'fake' | 'cli' | 'codex';
 
 export interface Config {
   auth:
@@ -56,17 +63,22 @@ export interface Config {
   dataDir: string;
   publicUrl: string;
   ai: {
-    engine: 'fake' | 'cli';
+    /** Who writes recaps and answers questions: Claude Code (`cli`) or Codex. */
+    engine: EngineKind;
+    /** Who orders and checks pictures. */
+    drawingEngine: EngineKind;
     claudeConfigDir: string | null;
     /** Model for each tier: an alias such as "sonnet" or a full model id. */
     models: { main: string; light: string };
+    /** Set when Codex does any of the work. `home` is the folder with its login. */
+    codex: { home: string; models: { main: string; light: string } } | null;
   };
   pictures: {
     searxngUrl: string | null;
     /** Between two searches, so that the engines behind SearXNG do not block the server. */
     searchGapMs: number;
-    /** Set when Codex draws. `home` is the folder with its login. */
-    codex: { home: string; model: string } | null;
+    /** Set when Codex draws, with the login of `ai.codex`. */
+    codex: { model: string } | null;
     cloudflare: { accountId: string; token: string } | null;
     requestsPerDay: number;
   };
@@ -98,16 +110,20 @@ export const loadConfig = (source: Record<string, string | undefined> = process.
     publicUrl: env.PUBLIC_URL ?? 'http://localhost:5173',
     ai: {
       engine: env.AI_ENGINE,
+      drawingEngine: env.DRAWING_AI_ENGINE ?? env.AI_ENGINE,
       claudeConfigDir: env.CLAUDE_CONFIG_DIR ? resolve(env.CLAUDE_CONFIG_DIR) : null,
       models: { main: env.CLAUDE_MODEL, light: env.CLAUDE_MODEL_LIGHT },
+      codex: [env.AI_ENGINE, env.DRAWING_AI_ENGINE, env.PICTURE_ENGINE].includes('codex')
+        ? {
+            home: resolve(env.CODEX_HOME as string),
+            models: { main: env.CODEX_TEXT_MODEL, light: env.CODEX_TEXT_MODEL_LIGHT },
+          }
+        : null,
     },
     pictures: {
       searxngUrl: env.SEARXNG_URL ?? null,
       searchGapMs: 2_000,
-      codex:
-        env.PICTURE_ENGINE === 'codex'
-          ? { home: resolve(env.CODEX_HOME as string), model: env.CODEX_MODEL }
-          : null,
+      codex: env.PICTURE_ENGINE === 'codex' ? { model: env.CODEX_MODEL } : null,
       cloudflare:
         env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_AI_TOKEN
           ? { accountId: env.CLOUDFLARE_ACCOUNT_ID, token: env.CLOUDFLARE_AI_TOKEN }

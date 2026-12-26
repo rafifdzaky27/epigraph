@@ -352,7 +352,7 @@ const Picker = ({ bookId, target, isOutdated }: PickerProps) => {
           <References request={generation} />
           {generation.resumesAt ? (
             <StatusMessage icon={ClockIcon}>
-              Claude limit reached. The pictures are made after {formatMoment(generation.resumesAt)}.
+              Limit reached. The pictures are made after {formatMoment(generation.resumesAt)}.
             </StatusMessage>
           ) : (
             <StatusMessage icon={HourglassMediumIcon}>

@@ -95,6 +95,8 @@ The interface is in `apps/server/src/ai/engine.ts`:
 ```ts
 interface AiEngine {
   readonly name: string
+  readonly title: string
+  readonly holdsAt?: number
   run<T>(request: { task: AiTask; subject: string; system: string; prompt: string; images?: ImageInput[]; schema: ZodType<T>; tier: 'main' | 'light'; signal?: AbortSignal; timeoutMs: number }): Promise<AiResult<T>>
   status(): EngineStatus
 }
@@ -105,7 +107,9 @@ type AiResult<T> = { ok: true; data: T; usage: Usage } | { ok: false; reason: Ai
 
 The AI never sees ids. Prompts write a chapter as `<chapter key="ch-7" label="Chapter 6">`, where the number is `ord`, and name known cards and mysteries with keys such as `card-1`. Outputs refer to those keys or to exact names. The audit returns verdicts without free text, because a reason in words could be a spoiler.
 
-`ClaudeCliEngine` runs `claude -p` with every tool off and its own `CLAUDE_CONFIG_DIR`. `FakeEngine` returns fixed data for tests and development. `ApiEngine` comes later.
+`ClaudeCliEngine` runs `claude -p` with every tool off and its own `CLAUDE_CONFIG_DIR`. `CodexEngine` runs `codex exec` with a ChatGPT plan, without a terminal, web or plugins. `FakeEngine` returns fixed data for tests and development. `ApiEngine` comes later.
+
+`services.engine` writes recaps, answers questions and judges fan art. `services.drawingEngine` orders drawings and checks them. They are the same object when one service does both.
 
 ## Access
 

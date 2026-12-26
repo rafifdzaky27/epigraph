@@ -24,7 +24,11 @@ services:
       DATA_DIR: /data
       CLAUDE_CONFIG_DIR: /claude
       PICTURE_ENGINE: ${PICTURE_ENGINE:-cloudflare}
+      # Who orders drawings and checks them: cli or codex. Empty: the same as AI_ENGINE.
+      DRAWING_AI_ENGINE: ${DRAWING_AI_ENGINE:-}
       CODEX_HOME: /codex
+      CODEX_TEXT_MODEL: ${CODEX_TEXT_MODEL:-}
+      CODEX_TEXT_MODEL_LIGHT: ${CODEX_TEXT_MODEL_LIGHT:-}
       HOME: /tmp
       SEARXNG_URL: http://searxng:8080
     volumes:

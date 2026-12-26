@@ -13,7 +13,7 @@ import {
 import { nextRev, transact } from '../db/index';
 import { promptContext, readChapterTexts, visibleRow } from '../db/visible';
 import { aiJobError, JobError, type JobHandler, type JobRun } from '../jobs/index';
-import type { Services } from '../services';
+import { drawingEngineOf, type Services } from '../services';
 import { writeBrief } from './brief';
 import { checkPictures, USABLE_FIT, type Verdict } from './check';
 import { accountHeldUntil, type Painter, painterOf, SHARE_FOR_READER } from './painter';
@@ -83,7 +83,7 @@ interface VisualFact {
 
 /** Facts whose quote really stands in a ticked chapter. */
 const visualFacts = async (services: Services, run: JobRun, subject: Subject): Promise<VisualFact[]> => {
-  const { db, engine } = services;
+  const { db } = services;
   const keys = new Map(readChaptersOf(db, run.ownerId, subject.bookId).map((item) => [item.id, item]));
   // The first chapter usually describes, and the latest ones are how the reader knows the subject now.
   const wanted = [...new Set([...subject.chapterIds.slice(0, 2), ...subject.chapterIds.slice(-3)])];
@@ -94,7 +94,7 @@ const visualFacts = async (services: Services, run: JobRun, subject: Subject): P
     room -= chapter.text.length;
     return [{ ...names, text: chapter.text, find: createQuoteFinder(chapter.text) }];
   });
-  const result = await engine.run({
+  const result = await drawingEngineOf(services).run({
     task: 'visual_facts',
     subject: subject.name,
     system: FACTS_SYSTEM,
@@ -295,7 +295,8 @@ const checkGenerated = async (
       signal: run.signal,
       ...(drawing && { isDrawing: true, order: drawing.order }),
     };
-    return await checkPictures(services, run.ownerId, subject, toCheck, options);
+    const byDrawer = { ...services, engine: drawingEngineOf(services) };
+    return await checkPictures(byDrawer, run.ownerId, subject, toCheck, options);
   } catch (error) {
     run.signal.throwIfAborted();
     if (error instanceof JobError && error.reason !== 'cancelled') return pictures.map(() => null);

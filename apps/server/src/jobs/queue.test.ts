@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { AiEngine, AiRequest, AiResult, EngineStatus } from '../ai/index';
 import { transact } from '../db/index';
+import { drawingEngineOf, type Services } from '../services';
 import { createTestServices } from '../testing/index';
 import {
   aiJobError,
@@ -22,9 +23,16 @@ const SECRET = 'the lamp keeper wept';
 
 /** Answers with what the test put into `next`, and otherwise with success. */
 class ScriptedEngine implements AiEngine {
-  readonly name = 'scripted';
+  readonly name: string;
+  readonly title = 'Scripted';
+  readonly holdsAt?: number;
   readonly next: Exclude<AiResult<unknown>, { ok: true }>[] = [];
   now: EngineStatus = { state: 'ok', resetsAt: null, windows: [] };
+
+  constructor(name = 'scripted', holdsAt?: number) {
+    this.name = name;
+    if (holdsAt !== undefined) this.holdsAt = holdsAt;
+  }
 
   async run<T>(request: AiRequest<T>): Promise<AiResult<T>> {
     const failure = this.next.shift();
@@ -52,10 +60,10 @@ describe('job queue', () => {
   const pass = (ms = 10) => vi.advanceTimersByTimeAsync(ms);
   const later = (ms: number) => new Date(Date.now() + ms).toISOString();
 
-  const setup = () => {
+  const setup = (drawingEngine?: ScriptedEngine) => {
     const { services, db, ownerId, published } = createTestServices();
     const engine = new ScriptedEngine();
-    const base = { ...services, engine };
+    const base = { ...services, engine, ...(drawingEngine && { drawingEngine }) };
     const queue = createJobQueue(base);
 
     const addBook = () => {
@@ -108,24 +116,28 @@ describe('job queue', () => {
     const all = (handler: JobHandler) =>
       Object.fromEntries(JOB_KINDS.map((kind) => [kind, handler])) as Record<JobKind, JobHandler>;
     /** Makes one AI call, as the real handlers do. */
-    const calling: JobHandler = async (_run, given) => {
-      const result = await given.engine.run({
-        task: 'recap',
-        subject: '',
-        system: '',
-        prompt: '',
-        schema: z.object({}),
-        tier: 'main',
-        timeoutMs: 1,
-      });
-      if (!result.ok) throw aiJobError(result);
-    };
+    const callingWith =
+      (pick: (given: Services) => AiEngine): JobHandler =>
+      async (_run, given) => {
+        const result = await pick(given).run({
+          task: 'recap',
+          subject: '',
+          system: '',
+          prompt: '',
+          schema: z.object({}),
+          tier: 'main',
+          timeoutMs: 1,
+        });
+        if (!result.ok) throw aiJobError(result);
+      };
+    const calling = callingWith(({ engine }) => engine);
+    const drawing = callingWith(drawingEngineOf);
     const chapterState = (ord: number) =>
       db.prepare('SELECT recap_state, recap_error FROM chapters WHERE id = ?').get(chapters[ord]);
     const kinds = () => open.map(({ run }) => run.kind);
     return {
       ...{ db, ownerId, published, engine, base, queue, addBook, chapters, recap, other, askQuestion },
-      ...{ open, manual, all, calling, chapterState, kinds },
+      ...{ open, manual, all, calling, drawing, chapterState, kinds },
     };
   };
   type Setup = ReturnType<typeof setup>;
@@ -153,6 +165,104 @@ describe('job queue', () => {
     expect([ordOf(s, 1, s.open), ordOf(s, 2, s.open)]).toEqual([1, 3]);
     await pass();
     expect(s.queue.list(s.ownerId)).toEqual([]);
+  });
+
+  describe('with another AI for drawings', () => {
+    const nearlyUsed = (used: number, resetsAt: string, name: 'session' | 'week' = 'week'): EngineStatus => ({
+      state: 'ok',
+      resetsAt: null,
+      windows: [{ name, used, resetsAt }],
+    });
+    const start = () => {
+      const painter = new ScriptedEngine('painter', 0.9);
+      const s = setup(painter);
+      const engines = () => s.db.prepare('SELECT engine FROM ai_calls ORDER BY id').pluck().all();
+      return { ...s, painter, engines };
+    };
+
+    it('goes on drawing when the AI for texts has little left, but not judging fan art', async () => {
+      const s = start();
+      const reset = later(3 * 24 * 60 * MINUTE);
+      s.engine.now = nearlyUsed(0.96, reset);
+      s.queue.start({ ...s.all(s.calling), recap_pictures: s.drawing });
+      s.queue.enqueue(s.ownerId, s.askQuestion());
+      await pass();
+      s.queue.enqueue(s.ownerId, s.recap(0));
+      s.queue.enqueue(s.ownerId, s.other('recap_pictures'));
+      await pass();
+      expect(s.engines()).toEqual(['scripted', 'painter']);
+      expect(s.queue.list(s.ownerId)).toMatchObject([{ kind: 'recap', state: 'paused', resumesAt: reset }]);
+    });
+
+    it('puts off a job at the call that a held service refuses', async () => {
+      const s = start();
+      const reset = later(3 * 24 * 60 * MINUTE);
+      s.engine.now = nearlyUsed(0.96, reset);
+      s.queue.start(s.all(s.calling));
+      s.queue.enqueue(s.ownerId, s.askQuestion());
+      await pass();
+      s.queue.enqueue(s.ownerId, s.other('recap_pictures'));
+      await pass();
+      // The service was not asked, and the job does not lose a try.
+      expect(s.engines()).toEqual(['scripted']);
+      expect(s.queue.list(s.ownerId)).toMatchObject([{ resumesAt: reset, attempts: 0 }]);
+      expect(aiStatus(s.base).state).toBe('ok');
+    });
+
+    it('finishes what a service began, also past the share where it stops', async () => {
+      const s = start();
+      const twice: JobHandler = async (run, given) => {
+        await s.drawing(run, given);
+        s.painter.now = nearlyUsed(0.95, later(60 * MINUTE), 'session');
+        await s.drawing(run, given);
+        await s.drawing(run, given);
+      };
+      s.queue.start(s.all(twice));
+      s.queue.enqueue(s.ownerId, s.other('recap_pictures'));
+      await pass();
+      expect(s.engines()).toEqual(['painter', 'painter', 'painter']);
+      expect(s.queue.list(s.ownerId)).toEqual([]);
+    });
+
+    it('goes on with questions and fan art at the limit of the AI for drawings', async () => {
+      const s = start();
+      s.queue.start({ ...s.all(s.calling), picture_generate: s.drawing });
+      s.painter.next.push({
+        ok: false,
+        reason: 'usage_limit',
+        resetsAt: later(60 * MINUTE),
+        message: 'limit',
+      });
+      s.queue.enqueue(s.ownerId, s.other('picture_generate'));
+      await pass();
+      s.queue.enqueue(s.ownerId, s.askQuestion());
+      s.queue.enqueue(s.ownerId, s.other('picture_search'));
+      await pass();
+      expect([...s.engines()].sort()).toEqual(['painter', 'scripted', 'scripted']);
+      expect(aiStatus(s.base).state).toBe('ok');
+      expect(s.queue.list(s.ownerId)).toMatchObject([{ kind: 'picture_generate', attempts: 0 }]);
+      await pass(62 * MINUTE);
+      expect(s.queue.list(s.ownerId)).toEqual([]);
+      expect(s.engines().filter((name) => name === 'painter')).toHaveLength(2);
+    });
+
+    it('holds drawings at the share that their AI names', async () => {
+      const s = start();
+      const reset = later(60 * MINUTE);
+      s.queue.start(s.all(s.drawing));
+      s.painter.now = nearlyUsed(0.89, reset, 'session');
+      s.queue.enqueue(s.ownerId, s.other('recap_pictures'));
+      await pass();
+      expect(s.queue.list(s.ownerId)).toEqual([]);
+      s.painter.now = nearlyUsed(0.91, reset, 'session');
+      s.queue.enqueue(s.ownerId, s.other('recap_pictures'));
+      await pass();
+      expect(() => leaveRoomThisWeek({ db: s.db, engine: s.painter })).toThrow();
+      s.queue.enqueue(s.ownerId, s.other('recap_pictures'));
+      await pass();
+      expect(s.engines()).toEqual(['painter', 'painter']);
+      expect(s.queue.list(s.ownerId)).toMatchObject([{ resumesAt: reset }]);
+    });
   });
 
   it('starts a question while recaps are running and waiting', async () => {

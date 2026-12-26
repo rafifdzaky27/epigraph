@@ -84,28 +84,29 @@ export const Exchange = ({ question, bookId, chapters, ai, onCancel, onRetry }: 
   };
   const retry = { label: 'Try again', onClick: attempt(onRetry) };
 
+  const name = ai?.name ?? 'Claude';
   const paused = () => {
     if (ai?.state === 'usage_limit') {
       const at = question.resumesAt ?? ai.resetsAt;
       return (
         <StatusMessage icon={ClockIcon}>
           {at
-            ? `Claude's limit is used up. Your question will run at ${formatMoment(at)}.`
-            : "Claude's limit is used up. Your question will run after it resets."}
+            ? `The limit of ${name} is used up. Your question will run at ${formatMoment(at)}.`
+            : `The limit of ${name} is used up. Your question will run after it resets.`}
         </StatusMessage>
       );
     }
     if (ai?.state === 'login_required') {
       return (
         <StatusMessage icon={UserCircleIcon} primary={{ label: 'Open settings', to: paths.settings() }}>
-          Claude needs you to log in again. Your question will run after that.
+          {name} needs you to log in again. Your question will run after that.
         </StatusMessage>
       );
     }
     if (ai && ai.state !== 'ok') {
       return (
         <StatusMessage icon={WarningCircleIcon}>
-          Claude is not available right now. Your question will run on its own.
+          {name} is not available right now. Your question will run on its own.
         </StatusMessage>
       );
     }

@@ -25,7 +25,7 @@ import {
   pictureWishes,
   SEARCH_VERSION,
 } from '../pipeline/wishes';
-import type { Services } from '../services';
+import { drawingEngineOf, type Services } from '../services';
 import {
   cardJobKey,
   cardsWithoutPicture,
@@ -424,10 +424,10 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
     (!hero || (hero.fit ?? 0) >= goalOf(card.facts.length))
   )
     return;
-  leaveRoomThisWeek(services, { extra: card.facts.length < MAIN_FACTS });
-
   // A card that only waits for its drawing was searched before.
   const isSearched = config.pictures.searxngUrl !== null && (isWanted || hero !== undefined);
+  const extra = card.facts.length < MAIN_FACTS;
+  if (isSearched) leaveRoomThisWeek(services, { extra });
   const found = isSearched ? await fanArtOfCard(run, services, subject, card) : [];
   if (isSearched) rememberSearch(db, card);
   const stored: Given[] = [];
@@ -445,6 +445,7 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
   const old = find()?.heroImageId;
   if (old && !isPoorlyDrawn()) return;
 
+  leaveRoomThisWeek({ db, engine: drawingEngineOf(services) }, { extra });
   const drawn = await drawCard(services, run, subject, card);
   if (!drawn) {
     if (painter) rememberUndrawn(db, cardId);

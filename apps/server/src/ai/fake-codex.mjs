@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Stands in for the `codex` program in tests. Plays `scenario.json` from CODEX_HOME and writes what it was given
 // to `seen.json` there.
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const home = process.env.CODEX_HOME;
@@ -25,7 +25,22 @@ if (process.argv[2] === 'app-server') {
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
   const folder = process.argv[process.argv.indexOf('--cd') + 1];
-  const seen = { args: process.argv.slice(2), env: process.env, input, files: readdirSync(folder), folder };
+  const at = (name) => process.argv[process.argv.indexOf(name) + 1];
+  const texts = process.argv.includes('--output-schema') && {
+    schema: JSON.parse(readFileSync(at('--output-schema'), 'utf8')),
+    system: readFileSync(JSON.parse(at('--config').replace('model_instructions_file=', '')), 'utf8'),
+  };
+  const before = join(home, 'seen.json');
+  const runs = existsSync(before) ? JSON.parse(readFileSync(before, 'utf8')).runs + 1 : 1;
+  const seen = {
+    runs,
+    ...texts,
+    args: process.argv.slice(2),
+    env: process.env,
+    input,
+    files: readdirSync(folder),
+    folder,
+  };
   writeFileSync(join(home, 'seen.json'), JSON.stringify(seen));
   say({ type: 'thread.started', thread_id: 'thread-1' });
   if (scenario.picture) {
@@ -33,8 +48,10 @@ if (process.argv[2] === 'app-server') {
     mkdirSync(made, { recursive: true });
     writeFileSync(join(made, 'exec-1.png'), Buffer.from(scenario.picture, 'base64'));
   }
+  for (const item of scenario.items ?? []) say({ type: 'item.completed', item });
+  if (scenario.usage) say({ type: 'turn.completed', usage: scenario.usage });
   if (scenario.message) say({ type: 'error', message: scenario.message });
   if (scenario.stderr) process.stderr.write(scenario.stderr);
   if (scenario.hang) setInterval(() => undefined, 1_000);
-  process.exitCode = scenario.picture ? 0 : 1;
+  process.exitCode = scenario.picture || scenario.usage ? 0 : 1;
 }

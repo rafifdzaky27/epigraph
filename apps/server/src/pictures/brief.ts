@@ -1,6 +1,6 @@
 import { AiDrawingBrief, type Id } from '@epigraph/shared';
 import { aiJobError, type JobRun } from '../jobs/index';
-import type { Services } from '../services';
+import { drawingEngineOf, type Services } from '../services';
 import { MAX_PORTRAITS, type Portrait } from './portraits';
 import {
   chaptersOf,
@@ -56,13 +56,13 @@ export const writeBrief = async (
   /** Why the picture from an earlier text was refused. */
   refusal: string | null = null,
 ): Promise<Brief> => {
-  const { db, engine } = services;
+  const { db } = services;
   const plain = lines.map((line) => (/[.!?]$/.test(line) ? line : `${line}.`)).join(' ');
   const withoutBrief: Brief = { text: plain, deps: [], portraits: [] };
   const known = knownFacts(db, run.ownerId, subject, { withCustoms: true });
   const ofPortraits = portraits.flatMap(({ deps }) => deps);
   requireTicked(db, run.ownerId, [...chaptersOf(subject), ...known.chapterIds, ...ofPortraits]);
-  const result = await engine.run({
+  const result = await drawingEngineOf(services).run({
     task: 'drawing_brief',
     subject: subject.name,
     system: SYSTEM,

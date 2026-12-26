@@ -65,6 +65,28 @@ const CHECK_LIMITS_MS = { shown: MINUTE, waiting: 5 * MINUTE };
 
 const isAi = (kind: JobKind) => AI_JOB_KINDS.includes(kind);
 
+/** Work that looks for fan art, which `engine` judges, and that also draws, which another AI may order and check. */
+const DRAWING_KINDS: readonly JobKind[] = ['picture_generate', 'recap_pictures'];
+
+/** An AI service with its own login and limits, and the jobs that use it. */
+interface Service {
+  engine: AiEngine;
+  state: EngineState;
+  kinds: readonly JobKind[];
+  limitsCheckedAt: number;
+  extrasWereHeld: boolean;
+}
+
+/** What a run leaves behind for its end. */
+interface Notes {
+  failure: string | null;
+  /** When a service that refused may be asked again. */
+  waitUntil: Timestamp | null;
+}
+
+const NOT_KNOWN_MS = 60_000;
+const inAWhile = (): Timestamp => new Date(Date.now() + NOT_KNOWN_MS).toISOString();
+
 const reasonOf = (error: unknown): AiFailureReason | null => {
   if (!(error instanceof JobError)) return null;
   return error.reason ?? AiFailureReason.safeParse(error.code.replace(/^ai_/, '')).data ?? null;
@@ -86,15 +108,25 @@ const retryDelay = (job: JobRow, error: unknown): number | null => {
 };
 
 export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
-  const { db, events, engine } = base;
-  const ai = new EngineState(base);
+  const { db, events } = base;
+  const drawingEngine = base.drawingEngine ?? base.engine;
+  const serviceFor = (engine: AiEngine, kinds: readonly JobKind[]): Service => ({
+    engine,
+    state: new EngineState({ db, engine }),
+    kinds,
+    limitsCheckedAt: 0,
+    extrasWereHeld: true,
+  });
+  const services =
+    drawingEngine === base.engine
+      ? [serviceFor(base.engine, JOB_KINDS)]
+      : [serviceFor(base.engine, JOB_KINDS), serviceFor(drawingEngine, DRAWING_KINDS)];
+  const servicesOf = (kind: JobKind) => services.filter(({ kinds }) => kinds.includes(kind));
   const slots: (Running | null)[] = SLOTS.map(() => null);
   let handlers: Record<JobKind, JobHandler> | null = null;
   let stopping = false;
   let timer: NodeJS.Timeout | undefined;
   let looking: NodeJS.Immediate | undefined;
-  let limitsCheckedAt = 0;
-  let extrasWereHeld = true;
 
   const publish = (ownerId: Id, event: ServerEvent | null) => {
     if (event) events.publish(ownerId, event);
@@ -114,10 +146,24 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
       )
       .get(ownerId, dedupeKey);
 
+  /** Why a service does nothing for this kind of job now, or null when it works. */
+  const stopOf = ({ state }: Service, kind: JobKind) => {
+    const pause = isAi(kind) && state.gate === 'closed' ? state.current : null;
+    const heldUntil = BACKGROUND_KINDS.includes(kind) ? state.backgroundHeldUntil : null;
+    if (!pause && heldUntil === null) return null;
+    return { pause, heldUntil, until: state.continuesAt ?? Date.now() + NOT_KNOWN_MS };
+  };
+
   const toJob = (row: JobRow): Job => {
-    const pause = row.state === 'queued' && isAi(row.kind) && ai.gate === 'closed' ? ai.current : null;
-    const heldUntil =
-      row.state === 'queued' && BACKGROUND_KINDS.includes(row.kind) ? ai.backgroundHeldUntil : null;
+    // A job with two services goes on as long as one of them works.
+    const [stop] =
+      row.state === 'queued' && servicesOf(row.kind).every((service) => stopOf(service, row.kind))
+        ? servicesOf(row.kind)
+            .flatMap((service) => stopOf(service, row.kind) ?? [])
+            .sort((a, b) => a.until - b.until)
+        : [];
+    const pause = stop?.pause ?? null;
+    const heldUntil = stop?.heldUntil ?? null;
     return {
       id: row.id,
       kind: row.kind,
@@ -134,12 +180,16 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
 
   /** The next job for a slot. A recap waits for all unfinished recaps of earlier chapters in its book. */
   const next = (kinds: readonly JobKind[]): JobRow | undefined => {
-    const aiRuns = slots.some((running) => running && isAi(running.row.kind));
-    const mayAsk = ai.gate === 'open' || (ai.gate === 'probe' && !aiRuns);
-    const held = ai.backgroundHeldUntil !== null;
-    const allowed = kinds.filter(
-      (kind) => (mayAsk || !isAi(kind)) && !(held && BACKGROUND_KINDS.includes(kind)),
-    );
+    const isFree = (service: Service, kind: JobKind): boolean => {
+      const isUsed = () =>
+        slots.some(
+          (running) => running && isAi(running.row.kind) && servicesOf(running.row.kind).includes(service),
+        );
+      const mayAsk = service.state.gate !== 'probe' || !isAi(kind) || !isUsed();
+      return mayAsk && !stopOf(service, kind);
+    };
+    const mayRun = (kind: JobKind) => servicesOf(kind).some((service) => isFree(service, kind));
+    const allowed = kinds.filter(mayRun);
     return db
       .prepare<[{ kinds: string; now: Timestamp }], JobRow>(
         `SELECT * FROM jobs AS job
@@ -155,50 +205,70 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
   };
 
   /** Records each call, stops it together with the job and pauses the queue at a limit. */
-  const trackedEngine = (job: JobRow, signal: AbortSignal, notes: { failure: string | null }): AiEngine => ({
-    name: engine.name,
-    status: () => engine.status(),
-    async run(request) {
-      const started = Date.now();
-      const before = ai.before;
-      const signals = request.signal ? AbortSignal.any([request.signal, signal]) : signal;
-      const result = await engine.run({ ...request, signal: signals });
-      // After `stop` gave up waiting the database may be closed.
-      if (!db.open) return result;
-      const usage = result.ok ? result.usage : null;
-      const { windows } = engine.status();
-      db.prepare(
-        `INSERT INTO ai_calls
+  const trackedEngine = (service: Service, job: JobRow, signal: AbortSignal, notes: Notes): AiEngine => {
+    const { engine, state: ai } = service;
+    let hasAnswered = false;
+    const noteStop = () => {
+      notes.waitUntil = new Date(ai.continuesAt ?? Date.now() + NOT_KNOWN_MS).toISOString();
+    };
+    return {
+      name: engine.name,
+      title: engine.title,
+      ...(engine.holdsAt !== undefined && { holdsAt: engine.holdsAt }),
+      status: () => engine.status(),
+      async run(request) {
+        // The job may have started because its other service works. What was begun here is finished, because
+        // a drawing without its check would be lost.
+        if (!hasAnswered && servicesOf(job.kind).length > 1 && stopOf(service, job.kind)) {
+          noteStop();
+          const message = `${engine.name} is held back`;
+          return { ok: false, reason: 'usage_limit', resetsAt: notes.waitUntil, message };
+        }
+        const started = Date.now();
+        const before = ai.before;
+        const signals = request.signal ? AbortSignal.any([request.signal, signal]) : signal;
+        const result = await engine.run({ ...request, signal: signals });
+        // After `stop` gave up waiting the database may be closed.
+        if (!db.open) return result;
+        const usage = result.ok ? result.usage : null;
+        const { windows } = engine.status();
+        db.prepare(
+          `INSERT INTO ai_calls
            (id, owner_id, job_id, engine, task, tier, failure, input_tokens, output_tokens, duration_ms, at,
             model, cache_read_tokens, cache_write_tokens, windows)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        newId(),
-        job.owner_id,
-        job.id,
-        engine.name,
-        request.task,
-        request.tier,
-        result.ok ? null : result.reason,
-        usage?.inputTokens ?? 0,
-        usage?.outputTokens ?? 0,
-        usage?.durationMs ?? Date.now() - started,
-        now(),
-        usage?.model ?? null,
-        usage?.cacheReadTokens ?? 0,
-        usage?.cacheWriteTokens ?? 0,
-        windows.length > 0 ? JSON.stringify(windows) : null,
-      );
-      ai.learn(before, result.ok);
-      if (!result.ok) {
-        notes.failure = result.message;
-        if (isPauseReason(result.reason)) ai.stop(result.reason, result.resetsAt);
-      }
-      publishLimits();
-      wake();
-      return result;
-    },
-  });
+        ).run(
+          newId(),
+          job.owner_id,
+          job.id,
+          engine.name,
+          request.task,
+          request.tier,
+          result.ok ? null : result.reason,
+          usage?.inputTokens ?? 0,
+          usage?.outputTokens ?? 0,
+          usage?.durationMs ?? Date.now() - started,
+          now(),
+          usage?.model ?? null,
+          usage?.cacheReadTokens ?? 0,
+          usage?.cacheWriteTokens ?? 0,
+          windows.length > 0 ? JSON.stringify(windows) : null,
+        );
+        ai.learn(before, result.ok);
+        hasAnswered ||= result.ok;
+        if (!result.ok) {
+          notes.failure = result.message;
+          if (isPauseReason(result.reason)) {
+            ai.stop(result.reason, result.resetsAt);
+            noteStop();
+          }
+        }
+        publishLimits();
+        wake();
+        return result;
+      },
+    };
+  };
 
   const queueAgain = (job: JobRow, attempts: number, runAfter: Timestamp | null, error: ErrorCode | null) => {
     db.prepare(
@@ -215,7 +285,12 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
   };
 
   /** Writes how a run ended. `error` is undefined after a success. */
-  const settle = (job: JobRow, error: unknown, detail: string | null): ServerEvent | null => {
+  const settle = (
+    job: JobRow,
+    error: unknown,
+    detail: string | null,
+    waitUntil: Timestamp | null,
+  ): ServerEvent | null => {
     if (byId(job.id)?.state !== 'running') {
       // Cancelled while it ran. When the chapter is ticked again, a new job may already show its own progress.
       return openJob(job.owner_id, job.dedupe_key) ? null : showOnTarget(db, job, 'cancelled', null);
@@ -225,7 +300,10 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
     if (stopping) return queueAgain(job, job.attempts - 1, null, null);
     const reason = reasonOf(error);
     if (error instanceof JobError && isPauseReason(reason)) {
-      ai.stop(reason, error.pauseUntil);
+      const [service, other] = servicesOf(job.kind);
+      // The other service may still do its part of other jobs.
+      if (other) return queueAgain(job, job.attempts - 1, waitUntil ?? inAWhile(), 'ai_cancelled');
+      service?.state.stop(reason, error.pauseUntil);
       return queueAgain(job, job.attempts - 1, null, null);
     }
     const code = error instanceof JobError || error instanceof ApiError ? error.code : 'internal';
@@ -238,7 +316,7 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
   };
 
   const execute = async (index: number, job: JobRow, handler: JobHandler, signal: AbortSignal) => {
-    const notes: { failure: string | null } = { failure: null };
+    const notes: Notes = { failure: null, waitUntil: null };
     const run: JobRun = {
       id: job.id,
       ownerId: job.owner_id,
@@ -250,8 +328,15 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
       signal,
     };
     let error: unknown;
+    const [main, drawing] = servicesOf(job.kind);
+    const engine = trackedEngine(main as Service, job, signal, notes);
     try {
-      await handler(run, { ...base, engine: trackedEngine(job, signal, notes), jobs: queue });
+      await handler(run, {
+        ...base,
+        engine,
+        drawingEngine: drawing ? trackedEngine(drawing, job, signal, notes) : engine,
+        jobs: queue,
+      });
     } catch (thrown) {
       error = thrown ?? new Error('empty');
     }
@@ -262,7 +347,7 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
       const code = error instanceof JobError || error instanceof ApiError ? error.code : 'internal';
       console.error(`Job ${job.id} (${job.kind}, try ${job.attempts}): ${code}. ${detail}`);
     }
-    const event = transact(db, () => settle(job, error, detail));
+    const event = transact(db, () => settle(job, error, detail, notes.waitUntil));
     publish(job.owner_id, event);
     publishLimits();
     wake();
@@ -283,9 +368,10 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
   };
 
   /** Other programs use the same limits, so the last call does not know how much is left now. */
-  const checkLimits = (olderThanMs: number) => {
-    if (!engine.checkLimits || stopping || Date.now() - limitsCheckedAt < olderThanMs) return;
-    limitsCheckedAt = Date.now();
+  const checkLimitsOf = (service: Service, olderThanMs: number) => {
+    const { engine, state: ai } = service;
+    if (!engine.checkLimits || stopping || Date.now() - service.limitsCheckedAt < olderThanMs) return;
+    service.limitsCheckedAt = Date.now();
     void engine.checkLimits().then((isKnown) => {
       if (!isKnown || !db.open) return;
       ai.learnLimits();
@@ -295,18 +381,19 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
   };
 
   /** Jobs that made room for more important work go on as soon as that is not needed any more. */
-  const releaseExtras = () => {
-    const isHeld = ai.holdsExtras;
-    if (extrasWereHeld && !isHeld) {
+  const releaseExtras = (service: Service) => {
+    const isHeld = service.state.holdsExtras;
+    if (service.extrasWereHeld && !isHeld) {
       const { changes } = db
         .prepare(
           `UPDATE jobs SET run_after = NULL, error = NULL
-           WHERE state = 'queued' AND error = 'ai_cancelled' AND run_after IS NOT NULL`,
+           WHERE state = 'queued' AND error = 'ai_cancelled' AND run_after IS NOT NULL
+             AND kind IN (SELECT value FROM json_each(?))`,
         )
-        .run();
+        .run(JSON.stringify(service.kinds));
       if (changes > 0) publishLimits();
     }
-    extrasWereHeld = isHeld;
+    service.extrasWereHeld = isHeld;
   };
 
   /** Queues jobs again that are marked as running although no slot works on them. */
@@ -334,21 +421,28 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
     if (!handlers || stopping) return;
     clearTimeout(timer);
     // At the end of a limit at once, because the reader was told that time.
-    const left = (ai.continuesAt ?? Number.POSITIVE_INFINITY) - Date.now();
+    const times = services.map(({ state }) => state.continuesAt ?? Number.POSITIVE_INFINITY);
+    const left = Math.min(...times) - Date.now();
     timer = setTimeout(wake, left > 0 ? Math.min(left + 100, LOOK_AGAIN_MS) : LOOK_AGAIN_MS);
     // The end of a job could not be written, for example because the disk was full.
     resume();
     for (const running of slots) {
       if (running && byId(running.row.id)?.state !== 'running') running.controller.abort();
     }
-    if (ai.noticeLogin()) {
-      publishLimits();
-      checkLimits(0);
+    const waiting = db
+      .prepare<[], JobKind>("SELECT DISTINCT kind FROM jobs WHERE state = 'queued'")
+      .pluck()
+      .all();
+    for (const service of services) {
+      if (service.state.noticeLogin()) {
+        publishLimits();
+        checkLimitsOf(service, 0);
+      }
+      if (waiting.some((kind) => service.kinds.includes(kind))) {
+        checkLimitsOf(service, CHECK_LIMITS_MS.waiting);
+      }
+      releaseExtras(service);
     }
-    if (db.prepare("SELECT 1 FROM jobs WHERE state = 'queued' LIMIT 1").get()) {
-      checkLimits(CHECK_LIMITS_MS.waiting);
-    }
-    releaseExtras();
     for (const [index, slot] of SLOTS.entries()) {
       const row = slots[index] ? undefined : next(slot.kinds);
       if (row) begin(index, row, handlers[row.kind]);
@@ -446,7 +540,9 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
 
     wake,
 
-    checkLimits: () => checkLimits(CHECK_LIMITS_MS.shown),
+    checkLimits() {
+      for (const service of services) checkLimitsOf(service, CHECK_LIMITS_MS.shown);
+    },
 
     async stop() {
       stopping = true;

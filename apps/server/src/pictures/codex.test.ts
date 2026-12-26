@@ -3,11 +3,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { CodexCli } from '../ai/index';
 import { temporaryFolder } from '../epub/test-epub';
 import { CodexPainter } from './codex';
 import { accountHeldUntil } from './painter';
 
-const bin = fileURLToPath(new URL('./fake-codex.mjs', import.meta.url));
+const bin = fileURLToPath(new URL('../ai/fake-codex.mjs', import.meta.url));
 let temp: ReturnType<typeof temporaryFolder>;
 
 beforeEach(() => {
@@ -17,8 +18,10 @@ afterEach(() => temp.remove());
 
 const play = (scenario: object) =>
   writeFileSync(join(temp.folder, 'scenario.json'), JSON.stringify(scenario));
-const create = (options: { bin?: string; timeoutMs?: number } = {}) =>
-  new CodexPainter({ bin, home: temp.folder, model: 'small', ...options });
+const create = (options: { bin?: string; timeoutMs?: number } = {}) => {
+  const { bin: program = bin, ...rest } = options;
+  return new CodexPainter(new CodexCli({ home: temp.folder, bin: program }), { model: 'small', ...rest });
+};
 const picture = async (width: number, height: number) =>
   (
     await sharp({ create: { width, height, channels: 3, background: '#335' } })
