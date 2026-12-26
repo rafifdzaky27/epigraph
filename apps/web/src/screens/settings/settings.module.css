@@ -29,3 +29,8 @@
   font: 400 var(--text-body) / 1.45 var(--font-ui);
   list-style: decimal;
 }
+
+/* Belongs to the rows above it. */
+.note {
+  padding-block: var(--space-m) var(--space-s);
+}

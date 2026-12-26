@@ -101,7 +101,7 @@ const Usage = ({ ai }: { ai: AiStatus }) => {
         />
       ))}
       {ai.checkedAt && (
-        <p className="t-small">
+        <p className={`t-small ${styles.note}`}>
           Everything that uses this Claude account counts. Read from Claude at {formatMoment(ai.checkedAt)}.
         </p>
       )}

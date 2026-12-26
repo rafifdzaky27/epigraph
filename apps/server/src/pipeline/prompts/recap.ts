@@ -52,7 +52,7 @@ ${MENTIONS}
 - cards: characters, places, groups, creatures, objects and terms that this chapter says something new about.
   - Use the key from <known> as "ref" when the card exists, also when the chapter uses another name for it. Use null for a new card.
   - "name" is the name the reader knows after this chapter. Once somebody has a proper name, that is the name, never their job or species. If two known cards turn out to be one person, leave both cards as they are and add the relationship "same_as".
-  - "aliases": other names that this chapter uses for the card. The quote must contain the name.
+  - "aliases": other names that this chapter uses for the card. The quote must contain the name. Leave out the name of somebody else that the card is taken for, for example in a dream, a vision or a disguise.
   - "summary": who or what this is as of this chapter, in one or two sentences. The first says who they are: role, family or people. Then where things stand now. Never begin with an event. Keep what <known> already says about who they are.
   - Words of the invented world that the story uses as if everybody knew them get a card of kind "term" as soon as the text shows what they mean: weather, peoples and classes, everyday objects, titles, religion.
   - "facts": only what is new. One plain statement each.
