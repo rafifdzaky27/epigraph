@@ -977,6 +977,30 @@ describe('pictures of a recap', () => {
     expect(told(true)).not.toContain(custom);
   });
 
+  it('tells how a people looks when only the text about one of them says it', () => {
+    const { db, ownerId } = setUp();
+    const chapterId = fixtureIds.chapter(3);
+    const row = <T extends object>(table: string) => db.prepare(`SELECT * FROM ${table} LIMIT 1`).get() as T;
+    const addCard = (kind: string, name: string, text: string, visual: number) => {
+      const [cardId, nameId, factId] = [newId(), newId(), newId()];
+      const of = { card_id: cardId };
+      insertRow(db, 'cards', { ...row('cards'), id: cardId, kind, hero_image_id: null });
+      insertRow(db, 'card_names', { ...row('card_names'), ...of, id: nameId, name, role: 'name' });
+      const fact = { ...row('card_facts'), ...of, id: factId, chapter_id: chapterId, text, visual };
+      insertRow(db, 'card_facts', fact);
+      setDeps(db, 'card_name', nameId, [chapterId]);
+      setDeps(db, 'card_fact', factId, [chapterId]);
+      return cardId;
+    };
+    const groupId = addCard('group', 'Coastfolk', 'They carry baskets to the market.', 0);
+    addCard('character', 'Brannet', 'He is one of the Coastfolk and has blue skin.', 1);
+    addCard('character', 'Ostrick', 'He has a green coat.', 1);
+    const subject = subjectOf(db, ownerId, { type: 'card', cardId: groupId });
+    const { text } = knownFacts(db, ownerId, subject);
+    expect(text.match(/blue skin/g)).toHaveLength(1);
+    expect(text).not.toContain('green coat');
+  });
+
   it('puts a new drawing in the place of an old one, and keeps the old one when none comes out right', async () => {
     let fit = 5;
     const test = setUp({ check: () => ({ fit }) });

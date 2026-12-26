@@ -289,29 +289,46 @@ export const knownFacts = (
   );
   const looksFirst = (facts: Card['facts']) =>
     [...facts].sort((a, b) => Number(looks.has(b.id)) - Number(looks.has(a.id)));
-  /** For a small part the summary is often the only place that tells how somebody looks. */
   const addSummary = (card: Card) => {
-    if (card.kind !== 'character' || !card.summary || card.facts.some(({ id }) => looks.has(id))) return;
+    if (card.kind !== 'character' || !card.summary) return;
     const chapterId = card.textDeps.summary.findLast((id) => place.has(id)) ?? card.facts[0]?.chapterId;
     if (chapterId) add(chapterId, `${card.name}: ${card.summary}`, card.textDeps.summary);
+  };
+  const looksOf = (card: Card) => card.facts.filter(({ id }) => looks.has(id));
+  /** For a small part the summary is often the only place that tells how somebody looks. */
+  const addSummaryForLooks = (card: Card) => {
+    if (looksOf(card).length === 0) addSummary(card);
   };
   const isOwn = (card: Card) => card.id === subject.cardId || holdsName(subject.name, card.name);
   const own = context.cards.filter(isOwn);
   for (const card of own) {
-    addSummary(card);
+    addSummaryForLooks(card);
     addFacts(card, looksFirst(card.facts));
+  }
+  // How a whole people looks is often told only about one of them, whose text names the people.
+  const groups = own
+    .filter(({ kind }) => kind === 'group')
+    .flatMap(({ name, aliases }) => [name, ...aliases]);
+  const members = context.cards.filter((card) => {
+    if (card.kind !== 'character' || isOwn(card) || looksOf(card).length === 0) return false;
+    const texts = [card.summary ?? '', ...card.facts.map(({ text }) => text)];
+    return groups.some((name) => texts.some((text) => holdsName(text, name)));
+  });
+  for (const card of members) {
+    addSummary(card);
+    addFacts(card, looksOf(card).slice(0, 3));
   }
 
   room = ROOM_FOR_OTHERS;
-  const others = context.cards.filter((card) => !isOwn(card));
+  const others = context.cards.filter((card) => !isOwn(card) && !members.includes(card));
   const told = [...lines.values()].flat().join(' ');
   const related = others.filter((card) => holdsName(told, card.name));
   for (const card of others) {
     if (card.kind !== 'character' || card.facts.length < MAIN_FACTS) continue;
-    addFacts(card, card.facts.filter((fact) => looks.has(fact.id)).slice(0, 4));
+    addFacts(card, looksOf(card).slice(0, 4));
   }
   for (const card of related) {
-    addSummary(card);
+    addSummaryForLooks(card);
     const isMain = card.kind === 'character' && card.facts.length >= MAIN_FACTS;
     addFacts(card, isMain ? [] : looksFirst(card.facts).slice(0, 3));
   }
@@ -320,10 +337,7 @@ export const knownFacts = (
     room = ROOM_FOR_CUSTOMS;
     for (const card of others) {
       if ((card.kind !== 'group' && card.kind !== 'term') || related.includes(card)) continue;
-      addFacts(
-        card,
-        card.facts.filter((fact) => looks.has(fact.id)),
-      );
+      addFacts(card, looksOf(card));
     }
     // A related card gave its first three facts above.
     for (const card of related) {
