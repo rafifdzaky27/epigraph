@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import {
   ApiError,
+  type Card,
   type Id,
   JOB_MAX_ATTEMPTS,
   MAX_RECAP_VISUALS,
@@ -22,11 +23,18 @@ import type { Services } from '../services';
 import { cardJobKey, cardsWithoutPicture, mainCardsFirst } from './card-wishes';
 import { checkPictures, USABLE_FIT } from './check';
 import { drawCard, drawMoment } from './generate';
+import { createNamedTest } from './named';
 import { removeOrnaments } from './ornaments';
-import { distance } from './prepare';
 import { ENOUGH, recapsOf, spreadPictures } from './recap-pictures';
 import { beginRequest, finishRequest, isRepeated } from './requests';
-import { type FoundPicture, findFanArt, SAME_PICTURE, storeFanArt } from './search';
+import { type FoundPicture, findFanArt, storeFanArt } from './search';
+import {
+  forgetSearch,
+  refusedAddresses,
+  rememberRefused,
+  rememberSearch,
+  wantsSearch,
+} from './search-memory';
 import { addToCard, storeImage, storePrepared } from './store';
 import { MAIN_FACTS, type Subject, subjectOf, wishSubject } from './subject';
 
@@ -46,6 +54,7 @@ export const runSearchJob: JobHandler = async (run, services) => {
   const found = await findFanArt(services, run.ownerId, subject, {
     limit: SEARCH_LIMIT,
     fresh: isRepeated(db, run.ownerId, request.id),
+    isOwnSearch: true,
     signal: run.signal,
   });
   await finishRequest(
@@ -150,7 +159,9 @@ const giveToCard = (db: Db, ownerId: Id, cardId: Id, given: readonly Given[]): n
       `UPDATE cards SET hero_image_id = :imageId
        WHERE id = :cardId AND owner_id = :ownerId AND user_hero_removed = 0
          AND (hero_image_id IS NULL OR :fit > (SELECT x.fit FROM card_images x
-           WHERE x.card_id = cards.id AND x.image_id = cards.hero_image_id))`,
+           WHERE x.card_id = cards.id AND x.image_id = cards.hero_image_id)
+           OR (:fit IS NOT NULL AND EXISTS (SELECT 1 FROM images i
+             WHERE i.id = cards.hero_image_id AND i.origin = 'ai')))`,
     ).run({ imageId: given[0]?.imageId ?? null, fit: given[0]?.fit ?? null, cardId, ownerId });
     return rev;
   });
@@ -183,28 +194,24 @@ const NO_PORTRAIT =
 const isMistaken = (db: Db, ownerId: Id, cardId: Id, description: string | null): boolean =>
   NO_PORTRAIT.test(description ?? '') || describesAnother(db, ownerId, cardId, description);
 
-/**
- * Fan art that can be the face of a card, best first: safe, surely the subject, pleasant to look at, and not the
- * face of another card already. A group picture would otherwise stand for everyone in it.
- */
-const facesFor = (db: Db, ownerId: Id, cardId: Id, found: FoundPicture[]): FoundPicture[] => {
-  const taken = db
+/** The faces of other cards. A group picture would otherwise stand for everyone in it. */
+const facesOfOthers = (db: Db, ownerId: Id, cardId: Id): string[] =>
+  db
     .prepare<[Id, Id], string>(
       `SELECT i.phash FROM cards c JOIN images i ON i.id = coalesce(c.user_hero_image_id, c.hero_image_id)
        WHERE c.owner_id = ? AND c.id <> ? AND i.phash IS NOT NULL AND i.deleted_at IS NULL`,
     )
     .pluck()
     .all(ownerId, cardId);
-  return found
+
+/** Fan art that can be the face of a card, best first: safe, surely the subject and pleasant to look at. */
+const facesFor = (db: Db, ownerId: Id, cardId: Id, found: FoundPicture[]): FoundPicture[] =>
+  found
     .filter(
-      ({ verdict, fit, picture, description }) =>
-        verdict === 'safe' &&
-        fit >= USABLE_FIT &&
-        !isMistaken(db, ownerId, cardId, description) &&
-        !taken.some((phash) => distance(phash, picture.phash) <= SAME_PICTURE),
+      ({ verdict, fit, description }) =>
+        verdict === 'safe' && fit >= USABLE_FIT && !isMistaken(db, ownerId, cardId, description),
     )
     .sort((a, b) => b.fit - a.fit);
-};
 
 /** Fan art of the moment that a recap tells about. Goes on with wider words until one shows it well. */
 const fanArtFor = async (
@@ -221,7 +228,7 @@ const fanArtFor = async (
   const usable: FoundPicture[] = [];
   let left = 0;
   for (const query of new Set([subject.query, ...(subject.otherQueries ?? [])])) {
-    const options = { limit: CARD_BATCH, signal: run.signal, query, seen };
+    const options = { limit: CARD_BATCH, signal: run.signal, queries: [query], seen };
     const found = await findFanArt(services, run.ownerId, subject, options);
     left += found.filter((item) => item.verdict === 'doubtful').length;
     usable.push(...found.filter((item) => item.verdict === 'safe' && item.fit >= USABLE_FIT));
@@ -239,36 +246,45 @@ const fanArtFor = async (
 
 const BLOCKED_MS = 30 * 60_000;
 
-/** Cards without fan art that wait for the image service. After a restart they are searched once more. */
-const waitForDrawing = new Set<Id>();
-
 /** Pictures for each search. What the book says most about has the most fan art, much of it of later books. */
 const LOOK_AT = { main: 24, other: 16 };
 /** For the main characters the search goes on until a picture is good, for the others until it is usable. */
 const GOOD_FIT = 4;
 const goalOf = (factCount: number) => (factCount >= MAIN_FACTS ? GOOD_FIT : USABLE_FIT);
 
-/** Goes through the results of one set of words after the other until fan art fits the card. Best first. */
+/**
+ * Looks for fan art until some fits the card. Best first. For a main character the results of one set of words
+ * after the other. Of a minor one there is little, so only results that name it are looked at at all.
+ */
 const fanArtOfCard = async (
   run: JobRun,
   services: Services,
   subject: Subject,
-  cardId: Id,
-  factCount: number,
+  card: Card,
 ): Promise<FoundPicture[]> => {
-  const lookAt = factCount >= MAIN_FACTS ? LOOK_AT.main : LOOK_AT.other;
-  const seen = new Set<string>();
+  const { db } = services;
+  const isMain = card.facts.length >= MAIN_FACTS;
+  const lookAt = isMain ? LOOK_AT.main : LOOK_AT.other;
+  const words = [subject.query, ...(subject.otherQueries ?? [])];
+  const options = {
+    limit: CARD_BATCH,
+    signal: run.signal,
+    seen: new Set(refusedAddresses(db, card)),
+    taken: facesOfOthers(db, run.ownerId, card.id),
+    onRefused: (address: string, isFinal: boolean) => rememberRefused(db, card, address, isFinal),
+    ...(card.kind === 'character' &&
+      !isMain && { keep: createNamedTest(db, run.ownerId, subject.bookId, card) }),
+  };
   const faces: FoundPicture[] = [];
-  for (const query of [subject.query, ...(subject.otherQueries ?? [])]) {
+  for (const queries of isMain ? words.map((query) => [query]) : [words]) {
     try {
-      const options = { limit: CARD_BATCH, signal: run.signal, query, seen };
       for (let looked = 0; looked < lookAt; looked += CARD_BATCH) {
-        const before = seen.size;
-        const found = await findFanArt(services, run.ownerId, subject, options);
-        faces.push(...facesFor(services.db, run.ownerId, cardId, found));
+        const before = options.seen.size;
+        const found = await findFanArt(services, run.ownerId, subject, { ...options, queries });
+        faces.push(...facesFor(db, run.ownerId, card.id, found));
         faces.sort((a, b) => b.fit - a.fit);
-        if ((faces[0]?.fit ?? 0) >= goalOf(factCount)) return faces.slice(0, KEEP_FOR_CARD);
-        if (seen.size === before) break;
+        if ((faces[0]?.fit ?? 0) >= goalOf(card.facts.length)) return faces.slice(0, KEEP_FOR_CARD);
+        if (options.seen.size === before) break;
       }
     } catch (error) {
       if (!(error instanceof JobError) || error.code !== 'search_blocked') throw error;
@@ -317,6 +333,7 @@ const takeFromCard = (db: Db, ownerId: Id, cardId: Id, imageIds: readonly Id[]):
          WHEN hero_image_id IN (SELECT value FROM json_each(:gone)) THEN :best ELSE hero_image_id END
        WHERE id = :cardId AND owner_id = :ownerId`,
     ).run({ rev, gone: JSON.stringify(imageIds), best: best ?? null, cardId, ownerId });
+    if (!best) forgetSearch(db, cardId);
     return spreadPictures(db, ownerId) ?? rev;
   });
 
@@ -373,14 +390,17 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
   if (!card) return;
   const kept = fanArtGivenTo(db, cardId);
   const hero = kept.find(({ imageId }) => imageId === card.heroImageId);
-  // Without a fit it is a drawing, a picture of the book or the choice of the reader.
-  if (card.heroImageId && (!hero || (hero.fit ?? 0) >= goalOf(card.facts.length))) return;
+  const isWanted = wantsSearch(db, card);
+  // Fan art that is good enough stays, and so does a picture of the book or the choice of the reader. A drawing
+  // makes room for fan art.
+  const isReplaced = cardsWithoutPicture(db, run.ownerId, [cardId]).length > 0;
+  if (card.heroImageId && !isReplaced && (!hero || (hero.fit ?? 0) >= goalOf(card.facts.length))) return;
   leaveRoomThisWeek(services, { extra: card.facts.length < MAIN_FACTS });
 
-  const found =
-    config.pictures.searxngUrl && !waitForDrawing.has(cardId)
-      ? await fanArtOfCard(run, services, subject, cardId, card.facts.length)
-      : [];
+  // A card that only waits for its drawing was searched before.
+  const isSearched = config.pictures.searxngUrl !== null && (isWanted || hero !== undefined);
+  const found = isSearched ? await fanArtOfCard(run, services, subject, card) : [];
+  if (isSearched) rememberSearch(db, card);
   const stored: Given[] = [];
   for (const item of found) {
     stored.push({ imageId: await storeFanArt(services, run.ownerId, subject.bookId, item), fit: item.fit });
@@ -395,9 +415,7 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
   }
   if (find()?.heroImageId) return;
 
-  waitForDrawing.add(cardId);
   const drawn = await drawCard(services, run, subject, card.facts);
-  waitForDrawing.delete(cardId);
   if (!drawn) return;
   const image = {
     bookId: subject.bookId,

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { visibleRow } from '../db/visible';
 import { JobError } from '../jobs/index';
 import type { Services } from '../services';
-import { checkPictures, type Verdict } from './check';
+import { checkPictures, screenPictures, USABLE_FIT, type Verdict } from './check';
 import { download } from './download';
 import { distance, type Prepared, preparePicture } from './prepare';
 import { storePrepared } from './store';
@@ -11,7 +11,6 @@ import { chaptersOf, requireTicked, type Subject } from './subject';
 
 const TIMEOUT_MS = 25_000;
 /** Search engines block a client that asks quickly. */
-const GAP_MS = 2_000;
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_STORED = 60;
 const PARALLEL_DOWNLOADS = 4;
@@ -26,7 +25,7 @@ const Hit = z.object({
   title: z.string().nullable(),
   artist: z.string().nullable(),
 });
-type Hit = z.infer<typeof Hit>;
+export type Hit = z.infer<typeof Hit>;
 
 const text = z.string().nullish().catch(null);
 const Answer = z.object({
@@ -55,11 +54,11 @@ const artistOf = (author: string | null | undefined, title: string | null | unde
 let lastSearch = 0;
 
 const askSearxng = async (
-  address: string,
+  { searxngUrl: address, searchGapMs }: { searxngUrl: string; searchGapMs: number },
   query: string,
   { check, signal }: { check: () => void; signal?: AbortSignal },
 ): Promise<Hit[]> => {
-  const wait = lastSearch + GAP_MS - Date.now();
+  const wait = lastSearch + searchGapMs - Date.now();
   if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
   check();
   lastSearch = Date.now();
@@ -109,8 +108,8 @@ export const searchWeb = async (
   query: string,
   { fresh, ...options }: { fresh: boolean; check: () => void; signal?: AbortSignal },
 ): Promise<Hit[]> => {
-  const address = config.pictures.searxngUrl;
-  if (!address) throw new JobError('search_blocked');
+  const { searxngUrl, searchGapMs } = config.pictures;
+  if (!searxngUrl) throw new JobError('search_blocked');
   const key = query.toLowerCase();
   const stored = db
     .prepare<[string, string], string>(
@@ -119,7 +118,7 @@ export const searchWeb = async (
     .pluck()
     .get(key, new Date(Date.now() - KEEP_MS).toISOString());
   if (stored && !fresh) return z.array(Hit).parse(JSON.parse(stored));
-  const hits = await askSearxng(address, query, options);
+  const hits = await askSearxng({ searxngUrl, searchGapMs }, query, options);
   if (hits.length > 0) {
     db.prepare(
       `INSERT INTO picture_searches (query, results, fetched_at) VALUES (?, ?, ?)
@@ -150,6 +149,27 @@ const loadHit = async (hit: Hit, signal?: AbortSignal): Promise<{ hit: Hit; pict
   return null;
 };
 
+/** Results of several sets of words, the first of each, then the second of each. Blocked only when all are. */
+const searchAll = async (
+  services: Services,
+  queries: readonly string[],
+  search: Parameters<typeof searchWeb>[2],
+): Promise<Hit[]> => {
+  const lists: Hit[][] = [];
+  let blocked: unknown = null;
+  for (const query of queries) {
+    try {
+      lists.push(await searchWeb(services, query, search));
+    } catch (error) {
+      if (!(error instanceof JobError) || error.code !== 'search_blocked') throw error;
+      blocked = error;
+    }
+  }
+  if (blocked && lists.length === 0) throw blocked;
+  const longest = Math.max(0, ...lists.map((list) => list.length));
+  return Array.from({ length: longest }, (_, place) => lists.flatMap((list) => list[place] ?? [])).flat();
+};
+
 /** Searches, downloads up to `limit` different pictures and checks them. Unrelated ones are left out. */
 export const findFanArt = async (
   services: Services,
@@ -159,15 +179,27 @@ export const findFanArt = async (
     limit: number;
     fresh?: boolean;
     signal?: AbortSignal;
-    query?: string;
+    /** Sets of words whose results are taken in turn. */
+    queries?: readonly string[];
+    /** Only these results are loaded. */
+    keep?: (hit: Hit) => boolean;
+    /** Pictures that look like one of these are left out before the AI sees them. */
+    taken?: readonly string[];
+    /** Hears about every picture that is not used. */
+    onRefused?: (address: string, isFinal: boolean) => void;
+    /** The reader looks at all results of an own search, so the main model judges each. */
+    isOwnSearch?: boolean;
     /** Addresses that were tried before. They are left out, and the new ones are added. */
     seen?: Set<string>;
   },
 ): Promise<FoundPicture[]> => {
-  const { limit, fresh = false, signal, query = subject.query, seen = new Set() } = options;
+  const { limit, fresh = false, signal, queries = [subject.query], seen = new Set() } = options;
+  const { keep = () => true, taken = [], onRefused, isOwnSearch = false } = options;
   const check = () => requireTicked(services.db, ownerId, chaptersOf(subject));
   const search = { fresh, check, ...(signal && { signal }) };
-  const hits = (await searchWeb(services, query, search)).filter((hit) => !seen.has(hit.image));
+  const hits = (await searchAll(services, queries, search)).filter(
+    (hit) => !seen.has(hit.image) && keep(hit),
+  );
   const waiting = [...new Map(hits.map((hit) => [hit.image, hit])).values()].slice(0, limit * 3);
   const loaded: { hit: Hit; picture: Prepared }[] = [];
   while (waiting.length > 0 && loaded.length < limit) {
@@ -176,13 +208,14 @@ export const findFanArt = async (
     const group = await Promise.all(next.map((hit) => loadHit(hit, signal)));
     for (const item of group) {
       if (!item || loaded.length >= limit) continue;
-      const isCopy = loaded.some(
-        ({ picture }) => distance(picture.phash, item.picture.phash) <= SAME_PICTURE,
+      const isCopy = [...taken, ...loaded.map(({ picture }) => picture.phash)].some(
+        (phash) => distance(phash, item.picture.phash) <= SAME_PICTURE,
       );
       if (!isCopy) loaded.push(item);
     }
   }
-  const verdicts = await checkPictures(
+  const look = isOwnSearch ? checkPictures : screenPictures;
+  const verdicts = await look(
     services,
     ownerId,
     subject,
@@ -191,6 +224,9 @@ export const findFanArt = async (
   );
   return loaded.flatMap(({ hit, picture }, index): FoundPicture[] => {
     const verdict = verdicts[index];
+    if (verdict && (verdict.verdict !== 'safe' || verdict.fit < USABLE_FIT)) {
+      onRefused?.(hit.image, verdict.verdict === 'unrelated');
+    }
     if (!verdict || verdict.verdict === 'unrelated') return [];
     return [
       {

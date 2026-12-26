@@ -1,6 +1,7 @@
 import type { Id } from '@epigraph/shared';
 import type { Db } from '../db/index';
 import { visibleRow } from '../db/visible';
+import { wantsSearch } from './search-memory';
 import { MAIN_FACTS } from './subject';
 
 /** The jobs of a card are found again by this key. */
@@ -19,15 +20,23 @@ export const mainCardsFirst = (db: Db): void => {
   ).run();
 };
 
-/** Cards of a recap that still need their first picture. Words for ideas have nothing to show. */
+/** True for a picture that the app drew itself. */
+const isDrawn = (db: Db, imageId: Id | null): boolean =>
+  db.prepare("SELECT 1 FROM images WHERE id = ? AND origin = 'ai'").get(imageId) !== undefined;
+
+/**
+ * Cards of a recap that need a picture: without any, or with a drawing for which fan art may be found now. Words
+ * for ideas have nothing to show.
+ */
 export const cardsWithoutPicture = (db: Db, ownerId: Id, cardIds: readonly Id[]): Id[] => {
-  const searched = db
-    .prepare<[Id, string], 1>("SELECT 1 FROM jobs WHERE owner_id = ? AND state = 'done' AND dedupe_key = ?")
+  const chosen = db
+    .prepare<[Id], number>(
+      'SELECT user_hero_removed = 1 OR user_hero_image_id IS NOT NULL FROM cards WHERE id = ?',
+    )
     .pluck();
-  const removed = db.prepare<[Id], number>('SELECT user_hero_removed FROM cards WHERE id = ?').pluck();
   return cardIds.filter((id) => {
     const card = visibleRow(db, ownerId, 'card', id)?.data;
-    if (!card || card.kind === 'term' || card.heroImageId || removed.get(id) === 1) return false;
-    return !searched.get(ownerId, cardJobKey(id));
+    if (!card || card.kind === 'term' || chosen.get(id) === 1) return false;
+    return (!card.heroImageId || isDrawn(db, card.heroImageId)) && wantsSearch(db, card);
   });
 };

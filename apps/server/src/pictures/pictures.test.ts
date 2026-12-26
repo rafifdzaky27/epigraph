@@ -30,6 +30,7 @@ import { temporaryFolder } from '../epub/test-epub';
 import { JobError, type JobHandler, type JobRun } from '../jobs/index';
 import { applyOps } from '../ops/index';
 import { createTestServices } from '../testing/index';
+import { cardsWithoutPicture } from './card-wishes';
 import {
   describePicture,
   pictureQuota,
@@ -128,7 +129,7 @@ const offer = (count: number, more: object[] = []) => {
       url: `${web.address}/page-${n}`,
       img_src: `${web.address}/art-${n}.png`,
       thumbnail_src: null,
-      title: `Study ${n} by Painter ${n} on DeviantArt`,
+      title: `Study ${n} of Tessa Venn, Odile Venn and Pim Venn by Painter ${n} on DeviantArt`,
     };
   });
   web.search.body = {
@@ -142,7 +143,8 @@ type Check = AiPictureCheck['pictures'][number];
 const setUp = (
   options: {
     read?: Iterable<number>;
-    check?: (key: string, prompt: string) => Partial<Check> | null;
+    /** `art` is the number of a picture from `offer`, which stays the same in every call. */
+    check?: (key: string, prompt: string, art: number | null) => Partial<Check> | null;
     facts?: AiVisualFacts;
     fail?: 'picture_check' | 'visual_facts';
     requestsPerDay?: number;
@@ -155,18 +157,20 @@ const setUp = (
       answer: ({ task, prompt }) => {
         if (task === 'visual_facts') return options.facts;
         if (task !== 'picture_check') return undefined;
-        const keys = [...prompt.matchAll(/<picture key="([^"]+)"/g)].map((match) => match[1] as string);
-        const pictures = keys.flatMap((key): Check[] => {
-          const change = options.check?.(key, prompt);
+        const shown = [...prompt.matchAll(/<picture key="([^"]+)" title="(?:Study (\d+))?/g)];
+        const pictures = shown.flatMap(([, key = '', art]): Check[] => {
+          const change = options.check?.(key, prompt, art === undefined ? null : Number(art));
           if (change === null) return [];
           return [
             {
               key,
               shows: 'subject_alone',
               fit: 5,
+              doubt: null,
               verdict: 'safe',
               description: 'A girl on a rock',
               chapters: ['ch-1'],
+              names: [],
               closeToReference: false,
               ...change,
             },
@@ -180,6 +184,7 @@ const setUp = (
   storeTinyNovel(db, ownerId, options.read ?? allOrds());
   services.config.pictures = {
     searxngUrl: web.address,
+    searchGapMs: 0,
     cloudflare: { accountId: 'account', token: 'test-token' },
     requestsPerDay: options.requestsPerDay ?? 20,
   };
@@ -451,8 +456,7 @@ describe('choosing', () => {
       imageIn(await post(`/api/pictures/candidates/${candidate?.id}/choose`, { as: 'hero' }));
     const image = await choose();
     expect(image).toMatchObject({ origin: 'fanart', artist: 'Painter 0', files: candidate?.files });
-    // The lines of Chapter 4 also name a card whose name comes from the prologue.
-    expect(new Set(image.deps)).toEqual(new Set([0, 1, 4].map(fixtureIds.chapter)));
+    expect(new Set(image.deps)).toEqual(new Set([1, 4].map(fixtureIds.chapter)));
     expect((await choose()).id).toBe(image.id);
     expect(visibleRow(db, ownerId, 'card', tessa)?.data.heroImageId).toBe(image.id);
 
@@ -589,8 +593,7 @@ describe('generation', () => {
     const { generate, services, db, ownerId } = setUp({
       facts,
       // The first picture of the search may be a spoiler, so it must not be a reference.
-      check: (key, prompt) =>
-        !prompt.includes('<reference') && key === 'picture-1' ? { verdict: 'doubtful' } : {},
+      check: (_key, _prompt, art) => (art === 0 ? { verdict: 'doubtful' } : {}),
     });
     const request = await generate(card);
     expect(request.state).toBe('done');
@@ -741,7 +744,7 @@ describe('pictures of a recap', () => {
 
   it('puts safe fan art below the point it explains', async () => {
     offer(2);
-    const test = setUp({ check: (key) => (key === 'picture-1' ? { verdict: 'spoiler' } : {}) });
+    const test = setUp({ check: (_key, _prompt, art) => (art === 0 ? { verdict: 'spoiler' } : {}) });
     const { wish, work, read } = withWish(test, null);
     await work();
     const recap = read();
@@ -975,7 +978,7 @@ describe('pictures of a recap', () => {
     expect(query()[1]).toContain('portrait');
   });
 
-  it('never gives two cards the same face, and tries other words before it draws', async () => {
+  it('never gives two cards the same face, and draws the second one when there is no other', async () => {
     const work = async (count: number) => {
       offer(count);
       const test = setUp({ requestsPerDay: 40 });
@@ -994,16 +997,99 @@ describe('pictures of a recap', () => {
     // The second picture stays free, because the first card shows the first.
     expect(await work(2)).toEqual({
       faces: [`${web.address}/page-0`, `${web.address}/page-1`],
-      words: 2,
+      words: 6,
     });
-    // One picture for both: the second card tries all three sets of words, and only then is it drawn.
-    expect(await work(1)).toEqual({ faces: [`${web.address}/page-0`, 'ai'], words: 4 });
+    // One picture for both: the second card finds no other, so it is drawn.
+    expect(await work(1)).toEqual({ faces: [`${web.address}/page-0`, 'ai'], words: 6 });
+  });
+
+  /** Every card loses its picture, and the one of `cardId` is looked for again. */
+  const illustrate = (test: ReturnType<typeof setUp>, cardId: Id) => {
+    test.db.prepare('UPDATE cards SET hero_image_id = NULL, user_hero_image_id = NULL').run();
+    return test.run(runRecapPicturesJob, { kind: 'recap_pictures', targetId: cardId });
+  };
+  const heroOf = ({ db, ownerId }: ReturnType<typeof setUp>, cardId: Id) => {
+    const id = visibleRow(db, ownerId, 'card', cardId)?.data.heroImageId;
+    return id ? visibleRow(db, ownerId, 'image', id)?.data : undefined;
+  };
+
+  it('lets the small model look at everything, and the main one only at the best three', async () => {
+    offer(6);
+    const test = setUp({ check: (_key, _prompt, art) => ({ fit: art === 5 ? 2 : 4 }) });
+    await illustrate(test, odile);
+    const calls = test.services.engine.calls.filter(({ task }) => task === 'picture_check');
+    expect(calls.map(({ tier, images }) => [tier, images?.length])).toEqual([
+      ['light', 6],
+      ['main', 3],
+    ]);
+  });
+
+  it('takes nothing that only the small model finds safe', async () => {
+    offer(1);
+    let calls = 0;
+    const test = setUp({
+      requestsPerDay: 40,
+      check: (_key, _prompt, art) => {
+        if (art === null) return {};
+        calls += 1;
+        return calls === 2 ? { verdict: 'spoiler' } : {};
+      },
+    });
+    await illustrate(test, odile);
+    expect(calls).toBe(2);
+    expect(heroOf(test, odile)?.origin).toBe('ai');
+  });
+
+  it('asks the AI nothing about results that do not name a minor character', async () => {
+    offer(3);
+    const body = web.search.body as { results: { title: string }[] };
+    for (const result of body.results) result.title = 'A keeper of the light';
+    const test = setUp({ requestsPerDay: 40 });
+    await illustrate(test, odile);
+    const calls = test.services.engine.calls.filter(({ task }) => task === 'picture_check');
+    // Only the drawing is checked.
+    expect(calls.map(({ prompt }) => prompt.includes('A keeper of the light'))).toEqual([false]);
+  });
+
+  it('judges a refused picture only once, and searches again when more is known', async () => {
+    offer(2);
+    let isFine = false;
+    const test = setUp({
+      requestsPerDay: 40,
+      check: (_key, _prompt, art) => {
+        if (art === 0) return { shows: 'somebody_else' };
+        return art === 1 && !isFine ? { verdict: 'doubtful' } : {};
+      },
+    });
+    const { db, ownerId, services } = test;
+    const asked = async (work: () => Promise<void>) => {
+      const before = services.engine.calls.length;
+      await work();
+      return services.engine.calls.slice(before).flatMap(({ prompt }) => prompt.match(/Study \d/g) ?? []);
+    };
+    expect(await asked(() => illustrate(test, pim))).toEqual(['Study 0', 'Study 1']);
+    expect(heroOf(test, pim)?.origin).toBe('ai');
+    expect(cardsWithoutPicture(db, ownerId, [pim])).toEqual([]);
+    expect(await asked(() => illustrate(test, pim))).toEqual([]);
+
+    // With four facts the drawing makes room. What shows somebody else stays refused.
+    const fact = db.prepare('SELECT * FROM card_facts WHERE card_id = ? LIMIT 1').get(pim) as object;
+    for (let n = 0; n < 4; n += 1) {
+      const id = newId();
+      insertRow(db, 'card_facts', { ...fact, id, text: `He carries lamp ${n}.` });
+      setDeps(db, 'card_fact', id, [fixtureIds.chapter(0)]);
+    }
+    isFine = true;
+    expect(cardsWithoutPicture(db, ownerId, [pim])).toEqual([pim]);
+    const again = () => test.run(runRecapPicturesJob, { kind: 'recap_pictures', targetId: pim });
+    expect(await asked(again)).toEqual(['Study 1', 'Study 1']);
+    expect(heroOf(test, pim)?.origin).toBe('fanart');
   });
 
   it('takes only pictures that surely show the character alone, and the best of them', async () => {
-    const faceWith = async (judge: (key: string) => Partial<Check>) => {
+    const faceWith = async (judge: (art: number) => Partial<Check>) => {
       // A drawing has no title.
-      const check = (key: string, prompt: string) => (prompt.includes('Study') ? judge(key) : {});
+      const check = (_key: string, _prompt: string, art: number | null) => (art === null ? {} : judge(art));
       offer(3);
       const test = setUp({ requestsPerDay: 40, check });
       test.db.prepare('DELETE FROM card_images').run();
@@ -1013,14 +1099,14 @@ describe('pictures of a recap', () => {
       const image = hero && visibleRow(test.db, test.ownerId, 'image', hero)?.data;
       return image && (image.sourceUrl ?? image.origin);
     };
-    const best = { 'picture-1': { fit: 3 }, 'picture-2': { fit: 5 }, 'picture-3': { fit: 4 } };
-    expect(await faceWith((key) => best[key as keyof typeof best])).toBe(`${web.address}/page-1`);
-    const wrong = {
-      'picture-1': { shows: 'somebody_else' as const },
-      'picture-2': { shows: 'subject_with_others' as const },
-      'picture-3': { fit: 2 },
-    };
-    expect(await faceWith((key) => wrong[key as keyof typeof wrong])).toBe('ai');
+    const best = [{ fit: 3 }, { fit: 5 }, { fit: 4 }];
+    expect(await faceWith((art) => best[art] ?? {})).toBe(`${web.address}/page-1`);
+    const wrong: Partial<Check>[] = [
+      { shows: 'somebody_else' },
+      { shows: 'subject_with_others' },
+      { fit: 2 },
+    ];
+    expect(await faceWith((art) => wrong[art] ?? {})).toBe('ai');
   });
 
   it('judges the fan art of earlier versions again, and replaces what is wrong', async () => {

@@ -220,13 +220,19 @@ export const subjectOf = (db: Db, ownerId: Id, target: PictureTarget): Subject =
   });
 };
 
-const MAX_KNOWN_CHARS = 24_000;
+/** Characters for the subject itself, and for everybody else. The whole book would cost ten times as much. */
+const ROOM_FOR_SUBJECT = 8_000;
+const ROOM_FOR_OTHERS = 3_000;
 
 export interface Known {
-  /** Facts of the read chapters as `<chapter>` elements, those of the subject first when space is short. */
+  /** Facts that matter for the subject as `<chapter>` elements, and the names of everything the reader has met. */
   text: string;
-  /** By the key of a chapter in `text`: every chapter that its lines need, because of a fact or a name. */
+  /** All that the reader knows, for `namesSomethingUnknown`. It is not in the prompt. */
+  words: string;
+  /** By the key of a chapter in `text`: every chapter that its facts need, because of a fact or a name. */
   chapters: Map<string, Id[]>;
+  /** Every chapter behind `text`, also behind the names alone. All must be ticked when it is sent. */
+  chapterIds: Id[];
   /** The chapters behind the names in a text that `chapterIds` do not explain. */
   depsOfNames(text: string, chapterIds: Id[]): Id[];
 }
@@ -236,42 +242,76 @@ export const inElement = (text: string): string =>
 export const inAttribute = (text: string): string =>
   inElement(text.replace(/\s+/g, ' ')).replaceAll('"', '&quot;');
 
-/** What the reader knows, for a check against it. */
+/**
+ * What the reader knows, for a check against it: the facts of the subject, of the cards that those name, and how
+ * the main characters look, so that one is not taken for another. Of all others only the names.
+ */
 export const knownFacts = (db: Db, ownerId: Id, subject: Subject): Known => {
   const context: PromptContext = promptContext(db, ownerId, subject.bookId);
   const read = readChaptersOf(db, ownerId, subject.bookId);
-  const isOwn = (card: Card) =>
-    card.id === subject.cardId ||
-    ` ${normalizeText(subject.name)} `.includes(` ${normalizeText(card.name)} `);
-  const cards = [...context.cards].sort((a, b) => Number(isOwn(b)) - Number(isOwn(a)));
+  const place = new Map(read.map(({ id }, index) => [id, index]));
   const lines = new Map<Id, string[]>();
   const needed = new Map<Id, Set<Id>>();
-  let room = MAX_KNOWN_CHARS;
+  const sent = new Set<Id>();
+  let room = ROOM_FOR_SUBJECT;
   const add = (chapterId: Id, line: string, deps: Id[]) => {
     if (line.length > room) return;
     room -= line.length;
     lines.set(chapterId, [...(lines.get(chapterId) ?? []), inElement(line)]);
     needed.set(chapterId, new Set([...(needed.get(chapterId) ?? []), ...deps]));
+    for (const id of [chapterId, ...deps]) sent.add(id);
+  };
+  const addFacts = (card: Card, facts: Card['facts']) => {
+    for (const fact of facts) {
+      add(fact.chapterId, `${card.name}: ${fact.text}`, [...fact.deps, ...card.textDeps.name]);
+    }
   };
   // The chapters of the subject are always there, so that a picture always has a chapter to depend on.
   for (const id of subject.chapterIds) lines.set(id, []);
-  for (const recap of context.recaps) {
-    if (subject.chapterIds.includes(recap.chapterId) && recap.body) {
-      add(recap.chapterId, recap.body.summary, recap.deps);
-      // A moment is judged by what the recap tells about its chapter. All of that was checked before.
-      if (subject.cardId === null) {
-        for (const block of recap.body.blocks) {
-          if (block.type === 'text') add(recap.chapterId, block.body.text, recap.deps);
-        }
-      }
-    }
+
+  const recapTexts = context.recaps.flatMap(({ chapterId, body, deps }) => {
+    if (!subject.chapterIds.includes(chapterId) || !body) return [];
+    const blocks = body.blocks.flatMap((block) => (block.type === 'text' ? [block.body.text] : []));
+    return [body.summary, ...blocks].map((text) => ({ chapterId, text, deps }));
+  });
+  // A moment is judged by what the recap tells about its chapter. All of that was checked before.
+  if (subject.cardId === null) for (const { chapterId, text, deps } of recapTexts) add(chapterId, text, deps);
+
+  const looks = new Set(
+    db.prepare<[Id], Id>('SELECT id FROM card_facts WHERE owner_id = ? AND visual = 1').pluck().all(ownerId),
+  );
+  const looksFirst = (facts: Card['facts']) =>
+    [...facts].sort((a, b) => Number(looks.has(b.id)) - Number(looks.has(a.id)));
+  const isOwn = (card: Card) => card.id === subject.cardId || holdsName(subject.name, card.name);
+  const own = context.cards.filter(isOwn);
+  for (const card of own) addFacts(card, looksFirst(card.facts));
+
+  room = ROOM_FOR_OTHERS;
+  const others = context.cards.filter((card) => !isOwn(card));
+  const told = [...lines.values()].flat().join(' ');
+  const related = others.filter((card) => holdsName(told, card.name));
+  for (const card of others) {
+    if (card.kind !== 'character' || card.facts.length < MAIN_FACTS) continue;
+    addFacts(card, card.facts.filter((fact) => looks.has(fact.id)).slice(0, 4));
   }
-  for (const card of cards) {
-    for (const fact of card.facts) {
-      add(fact.chapterId, `${card.name}: ${fact.text}`, [...fact.deps, ...card.textDeps.name]);
-    }
+  for (const card of related) {
+    const isMain = card.kind === 'character' && card.facts.length >= MAIN_FACTS;
+    addFacts(card, isMain ? [] : looksFirst(card.facts).slice(0, 3));
   }
-  const shown = read.filter((chapter) => lines.has(chapter.id));
+
+  // A name tells no story, but without it a picture of a known friend looks like a spoiler.
+  const names = new Map<Id, string[]>();
+  for (const card of context.cards) {
+    const [first] = [...card.facts].sort(
+      (a, b) => (place.get(a.chapterId) ?? 0) - (place.get(b.chapterId) ?? 0),
+    );
+    if (!first) continue;
+    const text = [card.name, ...card.aliases].map(inElement).join(' = ');
+    names.set(first.chapterId, [...(names.get(first.chapterId) ?? []), text]);
+    for (const id of [first.chapterId, ...card.textDeps.name, ...card.textDeps.aliases]) sent.add(id);
+  }
+
+  const shown = read.filter(({ id }) => lines.has(id) || names.has(id));
   const sourcesOfNames = createNameSources(
     readChapterTexts(
       db,
@@ -283,14 +323,20 @@ export const knownFacts = (db: Db, ownerId: Id, subject: Subject): Known => {
   return {
     text: shown
       .map(({ id, key, label }) => {
-        const facts = (lines.get(id) ?? []).map((line) => `- ${line}`).join('\n');
-        return `<chapter key="${key}" label="${label}">\n${facts}\n</chapter>`;
+        const met = names.get(id);
+        const facts = [...(lines.get(id) ?? []), ...(met ? [`Names: ${met.join('; ')}`] : [])];
+        return `<chapter key="${key}" label="${label}">\n${facts.map((line) => `- ${line}`).join('\n')}\n</chapter>`;
       })
       .join('\n'),
+    words: [
+      ...recapTexts.map(({ text }) => text),
+      ...context.cards.flatMap((card) => [card.name, ...card.aliases, ...card.facts.map(({ text }) => text)]),
+    ].join(' '),
     chapters: new Map(shown.map(({ id, key }) => [key, [id, ...(needed.get(id) ?? [])]])),
+    chapterIds: [...sent],
     depsOfNames: (text, chapterIds) => [
       ...sourcesOfNames(text, chapterIds),
-      ...cards.flatMap((card) => [
+      ...context.cards.flatMap((card) => [
         ...(holdsName(text, card.name) ? card.textDeps.name : []),
         ...(card.aliases.some((alias) => holdsName(text, alias)) ? card.textDeps.aliases : []),
       ]),

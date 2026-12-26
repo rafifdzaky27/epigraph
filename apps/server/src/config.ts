@@ -59,6 +59,8 @@ export interface Config {
   };
   pictures: {
     searxngUrl: string | null;
+    /** Between two searches, so that the engines behind SearXNG do not block the server. */
+    searchGapMs: number;
     cloudflare: { accountId: string; token: string } | null;
     requestsPerDay: number;
   };
@@ -95,6 +97,7 @@ export const loadConfig = (source: Record<string, string | undefined> = process.
     },
     pictures: {
       searxngUrl: env.SEARXNG_URL ?? null,
+      searchGapMs: 2_000,
       cloudflare:
         env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_AI_TOKEN
           ? { accountId: env.CLOUDFLARE_ACCOUNT_ID, token: env.CLOUDFLARE_AI_TOKEN }

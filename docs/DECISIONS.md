@@ -109,6 +109,11 @@ These win over the design specification and the research notes when they disagre
 
 - From 80% of the session limit recaps and their pictures wait for the reset, so that questions keep some room. At the full limit questions wait as well.
 - The weekly limit has two such lines. From 88% old recaps are not written again and cards get no new pictures. From 95% new recaps wait too.
+- Pictures from the web are checked in two steps. The small model looks at all of them, and the main model only at the best three that would be shown. A picture needs a clear "safe" from both. The results of a search that the reader started go to the main model alone, because the reader sees every one of them.
+- The check gets only the facts that matter for the subject, how the main characters look, and the names of everybody else.
+- A look that the facts leave open is the choice of the artist. A power, a glow, a sign on the skin, a special weapon, or a uniform on somebody without that rank is a doubt, and then the picture is not shown.
+- For a character with fewer than ten facts only results that name the character reach the AI. A name that is also an ordinary word counts only beside the title, the series or the author.
+- The AI looks at a picture only once for the same card. What it only doubted is looked at again when the card has more facts. A card is searched again at four and ten facts or with a new name, at most three times, also when it shows a drawing.
 - Every place that shows waiting work says so and names the time. Work goes on by itself at the reset, and the notice disappears without news from the server.
 
 ## Removing a book
