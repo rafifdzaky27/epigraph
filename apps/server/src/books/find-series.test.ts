@@ -68,6 +68,17 @@ describe('looking up a series', () => {
     expect(await find()).toBeNull();
   });
 
+  it('does not take the collection of a publisher for the series', async () => {
+    const collections = [
+      { ...RIGHT, series: 'Blue Paperbacks', place: '580' },
+      { ...RIGHT, series: 'Tales of Tomorrow', place: '67' },
+    ];
+    const both = await setUp([...collections, { ...RIGHT, place: '1' }]);
+    expect(await both.find()).toEqual({ name: 'Harrow Quay', number: 1 });
+    const alone = await setUp(collections);
+    expect(await alone.find()).toBeNull();
+  });
+
   it('asks the web for a number that the catalogue does not have', async () => {
     const { find, asked } = await setUp([RIGHT], ['Harbour Light (Harrow Quay, #3.5) by Mara Lind']);
     expect(await find()).toEqual({ name: 'Harrow Quay', number: 3.5 });

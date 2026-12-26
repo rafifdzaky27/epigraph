@@ -41,21 +41,27 @@ const askJson = async (url: URL): Promise<unknown> => {
   return response.json();
 };
 
+/** The longest series of novels by one author have about 50 books. */
+const LONGEST_SERIES = 60;
+
 /** Free and open. It knows most series, but often not the place of a novella. */
 const askWikidata = async (address: string, { title, author }: Book): Promise<SuggestedSeries | null> => {
   const url = new URL(address);
   url.searchParams.set('format', 'json');
   url.searchParams.set(
     'query',
+    // Without the hint a title with many hits takes longer than the reader waits.
     `SELECT ?title ?series ?place ?author WHERE {
+      hint:Query hint:optimizer "None".
       SERVICE wikibase:mwapi {
         bd:serviceParam wikibase:endpoint "www.wikidata.org"; wikibase:api "EntitySearch";
           mwapi:search ${JSON.stringify(plainTitle(title))}; mwapi:language "en".
         ?book wikibase:apiOutputItem mwapi:item.
       }
       ?book p:P179 ?part. ?part ps:P179 ?of. ?book wdt:P50 ?by.
-      ?book rdfs:label ?title. ?of rdfs:label ?series. ?by rdfs:label ?author.
-      FILTER(LANG(?title) = "en" && LANG(?series) = "en" && LANG(?author) = "en")
+      ?book rdfs:label ?title. FILTER(LANG(?title) = "en")
+      ?of rdfs:label ?series. FILTER(LANG(?series) = "en")
+      ?by rdfs:label ?author. FILTER(LANG(?author) = "en")
       OPTIONAL { ?part pq:P1545 ?place }
     } LIMIT 20`,
   );
@@ -64,8 +70,12 @@ const askWikidata = async (address: string, { title, author }: Book): Promise<Su
       isSameTitle(row.title?.value ?? '', title) &&
       (author === null || isSameAuthor(row.author?.value ?? '', author)),
   );
-  const best = found.find((row) => placeOf(row.place?.value) !== null) ?? found[0];
-  return best?.series ? { name: best.series.value, number: placeOf(best.place?.value) } : null;
+  // Collections of publishers are series there too, in which a novel is number 82 or 580.
+  const [best] = found
+    .flatMap(({ series, place }) => (series ? [{ name: series.value, number: placeOf(place?.value) }] : []))
+    .filter(({ number }) => number === null || number <= LONGEST_SERIES)
+    .sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || 0);
+  return best ?? null;
 };
 
 const Page = z.object({ title: z.string().nullish().catch(null), content: z.string().nullish().catch(null) });

@@ -137,6 +137,13 @@ describe('upload', () => {
     expect(readdirSync(join(services.config.dataDir, 'files')).filter((n) => n.endsWith('.tmp'))).toEqual([]);
   });
 
+  it('hides the titles of a new book also when the reader sees those of the others', async () => {
+    const { upload, db } = setUp();
+    db.prepare('UPDATE settings SET show_unread_titles = 1').run();
+    expect(db.prepare('SELECT count(*) FROM settings').pluck().get()).toBe(1);
+    expect(leaked(BookDraft.parse(await (await upload()).json()))).toEqual([]);
+  });
+
   it('answers the same book for the same file', async () => {
     const { draft, upload, confirm, errorOf, count } = setUp();
     const first = await draft();

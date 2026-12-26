@@ -76,9 +76,10 @@ const chaptersOf = (db: Db, ownerId: Id, bookId: Id): ChapterRow[] =>
     )
     .all(bookId, ownerId);
 
-const showsUnreadTitles = (db: Db, ownerId: Id): boolean =>
-  db.prepare('SELECT show_unread_titles FROM settings WHERE owner_id = ?').pluck().get(ownerId) === 1;
-
+/**
+ * A book that is being added, with hidden titles. The switch in Settings is about the books that the reader knows, so
+ * it does not open the titles of a sequel.
+ */
 export const getDraft = (
   services: Services,
   ownerId: Id,
@@ -89,7 +90,6 @@ export const getDraft = (
   const { db } = services;
   const book = findDraft(db, ownerId, bookId);
   const rows = chaptersOf(db, ownerId, bookId);
-  const showAll = showsUnreadTitles(db, ownerId);
   // Asking for one title of a part also shows the name of that part.
   const isOpen = (row: ChapterRow) => row.title_revealed === 1 || read.has(row.ord);
   const openParts = new Set(rows.filter(isOpen).map((row) => row.part_ord));
@@ -133,8 +133,8 @@ export const getDraft = (
         ? null
         : { name: book.suggested_series, number: book.suggested_series_place },
     chapters: rows.map((row) => {
-      const showTitle = showAll || isOpen(row);
-      const showPart = row.part_ord === null || showAll || openParts.has(row.part_ord);
+      const showTitle = isOpen(row);
+      const showPart = row.part_ord === null || openParts.has(row.part_ord);
       return {
         id: row.id,
         ord: row.ord,
