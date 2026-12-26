@@ -13,6 +13,7 @@ import {
   type JobInput,
   type JobQueue,
   type JobRun,
+  leaveRoomThisWeek,
 } from './index';
 
 const MINUTE = 60_000;
@@ -303,6 +304,44 @@ describe('job queue', () => {
     s.engine.now = { ...s.engine.now, loginChangedAt: now() };
     await pass(2 * MINUTE);
     expect(ran).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves room in the week: first old work waits, then new recaps, and never a question', async () => {
+    const s = setup();
+    const reset = later(60 * MINUTE);
+    const week = (used: number) => ({
+      state: 'ok' as const,
+      resetsAt: null,
+      windows: [{ name: 'week' as const, used, resetsAt: reset }],
+    });
+    s.engine.now = week(0.9);
+    // The first call teaches the queue how much is used.
+    s.queue.enqueue(s.ownerId, s.recap(0));
+    const ran: JobKind[] = [];
+    s.queue.start(
+      s.all(async (run, given) => {
+        if (run.kind === 'recap_pictures') leaveRoomThisWeek(s.base);
+        ran.push(run.kind);
+        await s.calling(run, given);
+      }),
+    );
+    await pass();
+    s.queue.enqueue(s.ownerId, { kind: 'recap_pictures', bookId: s.recap(0).bookId, dedupeKey: 'old-work' });
+    s.queue.enqueue(s.ownerId, s.recap(1));
+    await pass();
+    expect(ran).toEqual(['recap', 'recap']);
+    expect(s.queue.list(s.ownerId)).toMatchObject([{ kind: 'recap_pictures', state: 'queued' }]);
+
+    s.engine.now = week(0.96);
+    s.queue.enqueue(s.ownerId, s.askQuestion());
+    await pass();
+    s.queue.enqueue(s.ownerId, s.recap(2));
+    await pass();
+    expect(ran).toEqual(['recap', 'recap', 'question']);
+
+    s.engine.now = { state: 'ok', resetsAt: null, windows: [] };
+    await pass(61 * MINUTE);
+    expect([...ran.slice(3)].sort()).toEqual(['recap', 'recap_pictures']);
   });
 
   it('keeps the last part of the session limit for questions', async () => {

@@ -1,12 +1,14 @@
 import {
   type AiFailureReason,
   AiStatus,
+  improvementsWaitUntil,
   type JobKind,
   now,
   recapsWaitUntil,
   type Timestamp,
 } from '@epigraph/shared';
 import type { Services } from '../services';
+import { JobError } from './types';
 
 type EngineServices = Pick<Services, 'db' | 'engine'>;
 export type PauseReason = Extract<AiFailureReason, 'usage_limit' | 'login_required' | 'access_denied'>;
@@ -68,6 +70,13 @@ export const aiStatus = (services: EngineServices): AiStatus => {
     windows: saved.windows.filter((window) => !isPast(window.resetsAt)),
     loginExpiresAt,
   };
+};
+
+/** Puts off work that only improves what is there, when the week has little left. Call it before the first AI call. */
+export const leaveRoomThisWeek = (services: EngineServices): void => {
+  const waitUntil = improvementsWaitUntil(aiStatus(services));
+  // Not `ai_usage_limit`: that would pause questions too.
+  if (waitUntil) throw new JobError('ai_cancelled', { waitUntil });
 };
 
 /** Decides when AI jobs may run, and keeps that in the database. */

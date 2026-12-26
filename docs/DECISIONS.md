@@ -108,6 +108,7 @@ These win over the design specification and the research notes when they disagre
 ## When the Claude limit is near or reached
 
 - From 80% of the session limit recaps and their pictures wait for the reset, so that questions keep some room. At the full limit questions wait as well.
+- The weekly limit has two such lines. From 88% old recaps are not written again and cards get no new pictures. From 95% new recaps wait too.
 - Every place that shows waiting work says so and names the time. Work goes on by itself at the reset, and the notice disappears without news from the server.
 
 ## Removing a book

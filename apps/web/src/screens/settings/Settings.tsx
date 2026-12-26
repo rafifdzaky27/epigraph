@@ -1,9 +1,9 @@
 import {
   type AiStatus,
   ERRORS,
+  holdsRecaps,
   type Job,
   type JobKind,
-  recapsWaitUntil,
   type ServerStatus,
 } from '@epigraph/shared';
 import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
@@ -88,7 +88,7 @@ const Usage = ({ ai }: { ai: AiStatus }) => {
       detail={
         (index === 0 && limit) ||
         (window.resetsAt
-          ? `${window.name === 'session' && recapsWaitUntil(ai) ? 'Recaps wait, so that Ask still works. ' : ''}Resets at ${formatMoment(window.resetsAt)}`
+          ? `${holdsRecaps(window) ? 'Recaps wait, so that Ask still works. ' : ''}Resets at ${formatMoment(window.resetsAt)}`
           : 'Reset time not known')
       }
       trailing={`${Math.round(window.used * 100)}%`}

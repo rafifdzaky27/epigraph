@@ -2,7 +2,7 @@ import { AiQuote, AiRecap, AiRecapParts, ApiError, chapterLabel, type Id } from 
 import { z } from 'zod';
 import type { AiRequest, AiResult } from '../ai/index';
 import { type Db, nextRev, transact } from '../db/index';
-import { aiJobError, JobError, type JobHandler } from '../jobs/index';
+import { aiJobError, JobError, type JobHandler, leaveRoomThisWeek } from '../jobs/index';
 import type { Services } from '../services';
 import { type AuditItem, auditContent } from './audit';
 import { checkQuotes, itemsWithUnknownNames, tidy } from './check';
@@ -248,6 +248,7 @@ const writePartsAgain: JobHandler = async ({ ownerId, targetId, signal }, servic
     .get(targetId, ownerId);
   const scope = recap && readScope(db, ownerId, recap.chapterId);
   if (!scope || !isOutdated(db, recap.id)) return;
+  leaveRoomThisWeek(services);
   const task = prepare(services, scope);
   const parts = unwrap(
     await engine.run({

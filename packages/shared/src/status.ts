@@ -101,12 +101,30 @@ export const ServerStatus = z.object({
 });
 export type ServerStatus = z.infer<typeof ServerStatus>;
 
-/** Recaps and what follows them wait from this share of the session limit, so that questions keep some room. */
-const SHARE_FOR_BACKGROUND = 0.8;
+type LimitWindow = AiStatus['windows'][number];
+
+/** Recaps and what follows them wait from these shares of a limit, so that questions keep some room. */
+const SHARE_FOR_BACKGROUND: Partial<Record<LimitWindow['name'], number>> = { session: 0.8, week: 0.95 };
+/** Work on what is there already stops earlier in the week, so that new chapters keep some room too. */
+const WEEK_FOR_IMPROVEMENTS = 0.88;
+
+const isRunning = ({ resetsAt }: LimitWindow): boolean =>
+  resetsAt !== null && Date.parse(resetsAt) > Date.now();
+
+/** True when recaps wait because of this limit. */
+export const holdsRecaps = (window: LimitWindow): boolean =>
+  isRunning(window) && window.used >= (SHARE_FOR_BACKGROUND[window.name] ?? Number.POSITIVE_INFINITY);
 
 /** When recaps continue that wait for the sake of questions, or null when they may run. */
-export const recapsWaitUntil = ({ windows }: Pick<AiStatus, 'windows'>): Timestamp | null => {
-  const session = windows.find(({ name }) => name === 'session');
-  if (!session?.resetsAt || session.used < SHARE_FOR_BACKGROUND) return null;
-  return Date.parse(session.resetsAt) > Date.now() ? session.resetsAt : null;
-};
+export const recapsWaitUntil = ({ windows }: Pick<AiStatus, 'windows'>): Timestamp | null =>
+  windows
+    .filter(holdsRecaps)
+    .flatMap(({ resetsAt }) => resetsAt ?? [])
+    .sort()
+    .at(-1) ?? null;
+
+/** When old recaps are written again and cards get pictures, or null when that may happen now. */
+export const improvementsWaitUntil = ({ windows }: Pick<AiStatus, 'windows'>): Timestamp | null =>
+  windows.find(
+    (window) => window.name === 'week' && isRunning(window) && window.used >= WEEK_FOR_IMPROVEMENTS,
+  )?.resetsAt ?? null;
