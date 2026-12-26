@@ -23,7 +23,7 @@ export const ERRORS = {
   epub_invalid: { status: 422, message: 'This file is damaged or is not an EPUB.' },
   epub_no_chapters: { status: 422, message: 'No chapters were found in this file.' },
   image_unavailable: { status: 422, message: 'The picture could not be loaded from that link.' },
-  picture_quota: { status: 429, message: 'The free pictures are used up for now.' },
+  picture_quota: { status: 429, message: 'No more pictures can be drawn for now.' },
   ai_usage_limit: { status: 503, message: 'The Claude limit is reached. Waiting for the reset.' },
   ai_login_required: { status: 503, message: 'The Claude account needs to log in again.' },
   ai_access_denied: { status: 503, message: 'The Claude account may not be used for this.' },

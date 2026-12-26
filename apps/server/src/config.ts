@@ -18,6 +18,9 @@ const Env = z
     ACCESS_SYNC_AUDIENCE: optional,
     PUBLIC_URL: z.preprocess(empty, z.url().optional()),
     SEARXNG_URL: z.preprocess(empty, z.url().optional()),
+    PICTURE_ENGINE: z.preprocess(empty, z.enum(['cloudflare', 'codex']).default('cloudflare')),
+    CODEX_HOME: optional,
+    CODEX_MODEL: z.preprocess(empty, z.string().default('gpt-6-luna')),
     CLOUDFLARE_ACCOUNT_ID: optional,
     CLOUDFLARE_AI_TOKEN: optional,
     PICTURE_REQUESTS_PER_DAY: z.coerce.number().int().min(0).default(20),
@@ -40,6 +43,7 @@ const Env = z
     if (env.AUTH_MODE === 'access' && env.AI_ENGINE === 'fake') {
       context.addIssue({ code: 'custom', path: ['AI_ENGINE'], message: 'fake is only for AUTH_MODE=dev' });
     }
+    if (env.PICTURE_ENGINE === 'codex') need('CODEX_HOME', 'PICTURE_ENGINE=codex');
     if (env.AI_ENGINE === 'cli') need('CLAUDE_CONFIG_DIR', 'AI_ENGINE=cli');
   });
 
@@ -61,6 +65,8 @@ export interface Config {
     searxngUrl: string | null;
     /** Between two searches, so that the engines behind SearXNG do not block the server. */
     searchGapMs: number;
+    /** Set when Codex draws. `home` is the folder with its login. */
+    codex: { home: string; model: string } | null;
     cloudflare: { accountId: string; token: string } | null;
     requestsPerDay: number;
   };
@@ -98,6 +104,10 @@ export const loadConfig = (source: Record<string, string | undefined> = process.
     pictures: {
       searxngUrl: env.SEARXNG_URL ?? null,
       searchGapMs: 2_000,
+      codex:
+        env.PICTURE_ENGINE === 'codex'
+          ? { home: resolve(env.CODEX_HOME as string), model: env.CODEX_MODEL }
+          : null,
       cloudflare:
         env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_AI_TOKEN
           ? { accountId: env.CLOUDFLARE_ACCOUNT_ID, token: env.CLOUDFLARE_AI_TOKEN }

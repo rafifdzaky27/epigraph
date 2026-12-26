@@ -103,3 +103,23 @@ it('shows how many pictures can still be made, and gives the number 0 its place'
     screen.getByText('Waiting jobs').closest('div')?.parentElement?.className,
   );
 });
+
+it('shows the limits of the service that draws apart from those of Claude', () => {
+  const resetsAt = new Date(Date.now() + 3_600_000).toISOString();
+  const painter = { name: 'Codex', state: 'ok' as const, resetsAt: null, checkedAt: resetsAt };
+  const windows = [
+    { name: 'session' as const, used: 0.83, resetsAt },
+    { name: 'week' as const, used: 0.03, resetsAt },
+  ];
+  status.pictures = { used: 0, limit: 20, resetsAt, painter: { ...painter, windows } };
+  const { unmount } = open();
+  expect(screen.getByRole('heading', { name: 'Codex' })).toBeInTheDocument();
+  expect(screen.getByText('83%')).toBeInTheDocument();
+  expect(screen.getByText(/Drawings wait, so that some is left for you\. Resets at/)).toBeInTheDocument();
+  // The count of the free service would say nothing true here.
+  expect(screen.queryByText('Generated pictures')).toBeNull();
+  unmount();
+  status.pictures = { ...status.pictures, painter: { ...painter, state: 'login_required', windows: [] } };
+  open();
+  expect(screen.getByText(/Codex needs a login on the server/)).toBeInTheDocument();
+});

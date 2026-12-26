@@ -1,6 +1,7 @@
 import type { Id, PictureQuota, Timestamp } from '@epigraph/shared';
 import { type Db, transact } from '../db/index';
 import type { Services } from '../services';
+import { accountHeldUntil, painterOf, SHARE_FOR_READER } from './painter';
 
 /** Requests of this process that are in `picture_uses` already, although their job still runs. */
 const counted = new Set<Id>();
@@ -30,8 +31,24 @@ const recentUses = (db: Db, ownerId: Id): Timestamp[] =>
     .pluck()
     .all(ownerId, iso(Date.now() - WINDOW_MS));
 
-/** Counts what was sent to the image service in 24 hours, and the requests that still wait for it. */
-export const pictureQuota = ({ config, db }: Services, ownerId: Id): PictureQuota => {
+/**
+ * Counts what was sent to the image service in 24 hours, and the requests that still wait for it. A service with
+ * an account of its own counts for itself.
+ */
+export const pictureQuota = (services: Services, ownerId: Id): PictureQuota => {
+  const { config, db } = services;
+  const painter = painterOf(services);
+  const account = painter?.account();
+  if (painter && account) {
+    const limit = Math.max(1, config.pictures.requestsPerDay);
+    const heldUntil = accountHeldUntil(account, SHARE_FOR_READER);
+    return {
+      used: heldUntil ? limit : 0,
+      limit,
+      resetsAt: heldUntil ?? iso(Date.now()),
+      painter: { name: painter.title, ...account },
+    };
+  }
   const waiting = db
     .prepare<[Id], Id>(
       `SELECT id FROM picture_requests

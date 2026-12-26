@@ -3,12 +3,13 @@ import type { Id, RecapBody } from '@epigraph/shared';
 import { type Db, nextRev, transact } from '../db/index';
 import { type PictureWish, SEARCH_VERSION } from '../pipeline/wishes';
 import type { Services } from '../services';
-import { cardJobKey, mainCardsFirst, recapPicturesOrd } from './card-wishes';
+import { cardJobKey, hasPoorDrawing, mainCardsFirst, recapPicturesOrd } from './card-wishes';
 import { withoutRemark } from './check';
 import { removeMistaken } from './jobs';
 import { oldFinds } from './judge-again';
 import { oldDrawings } from './old-drawings';
 import { removeOrnaments } from './ornaments';
+import { painterOf } from './painter';
 import { paletteOfCopy } from './prepare';
 import { ENOUGH, spreadPictures } from './recap-pictures';
 
@@ -84,7 +85,9 @@ const openForSearch = (db: Db): void => {
 };
 
 /** Opens recaps that show a drawing of an earlier `DRAWING_VERSION`, or fan art of an earlier `JUDGE_VERSION`. */
-const openForReview = (db: Db): void => {
+const openForReview = (services: Services): void => {
+  const { db } = services;
+  const painter = painterOf(services);
   const recaps = db
     .prepare<[], { id: Id; body: string; wishes: string }>(
       `SELECT id, body, wishes FROM recaps
@@ -95,7 +98,7 @@ const openForReview = (db: Db): void => {
   transact(db, () => {
     for (const { id, body, wishes } of recaps) {
       const recap = [db, id, JSON.parse(body), JSON.parse(wishes)] as const;
-      if (oldDrawings(...recap).length > 0 || oldFinds(...recap).length > 0) open.run(id);
+      if (oldDrawings(...recap, painter).length > 0 || oldFinds(...recap).length > 0) open.run(id);
     }
   });
 };
@@ -184,6 +187,27 @@ const judgeAgain = ({ db, jobs }: { db: Db; jobs: Services['jobs'] }): void => {
   });
 };
 
+/** Cards that a poorer service drew. They come before the recaps, whose drawings show the same people. */
+const drawCardsAgain = (services: Services): void => {
+  const { db, jobs } = services;
+  const painter = painterOf(services);
+  const cards = db
+    .prepare<[], { id: Id; ownerId: Id; bookId: Id; chapterId: Id }>(
+      `SELECT c.id, c.owner_id AS ownerId, ch.book_id AS bookId, ch.id AS chapterId, min(ch.ord) FROM cards c
+       JOIN images i ON i.id = c.hero_image_id AND i.origin = 'ai'
+       JOIN card_facts f ON f.card_id = c.id
+       JOIN chapters ch ON ch.id = f.chapter_id
+       JOIN reads r ON r.owner_id = c.owner_id AND r.chapter_id = ch.id
+       GROUP BY c.id`,
+    )
+    .all();
+  for (const { id, ownerId, bookId, chapterId } of cards) {
+    if (!hasPoorDrawing(db, id, painter)) continue;
+    const dedupeKey = cardJobKey(id);
+    jobs.enqueue(ownerId, { kind: 'recap_pictures', bookId, chapterId, targetId: id, dedupeKey });
+  }
+};
+
 /** Recaps of earlier versions repeat pictures, and most were made before the main characters had one. */
 const spreadAgain = (db: Db): void => {
   const owners = db.prepare<[], Id>('SELECT DISTINCT owner_id FROM recaps').pluck().all();
@@ -196,10 +220,11 @@ export const resumePictureWork = async (services: Services): Promise<void> => {
   tidyCaptions(services.db);
   await fillPalettes(services);
   openForSearch(services.db);
-  openForReview(services.db);
+  openForReview(services);
   searchAgain(services);
   releaseWaiting(services.db);
   judgeAgain(services);
+  drawCardsAgain(services);
   spreadAgain(services.db);
   mainCardsFirst(services.db);
 };

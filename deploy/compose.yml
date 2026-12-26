@@ -23,11 +23,14 @@ services:
       AI_ENGINE: ${AI_ENGINE:-cli}
       DATA_DIR: /data
       CLAUDE_CONFIG_DIR: /claude
+      PICTURE_ENGINE: ${PICTURE_ENGINE:-cloudflare}
+      CODEX_HOME: /codex
       HOME: /tmp
       SEARXNG_URL: http://searxng:8080
     volumes:
       - data:/data
       - claude:/claude
+      - codex:/codex
     networks: [edge, search, app_egress]
     mem_limit: 2048m
     pids_limit: 512
@@ -76,6 +79,9 @@ volumes:
   claude:
     driver: local
     driver_opts: { type: none, o: bind, device: "${DATA_ROOT:-/srv/epigraph}/claude" }
+  codex:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${DATA_ROOT:-/srv/epigraph}/codex" }
 
 # Nothing is published. Each service has its own way out, so only the app can reach SearXNG.
 networks:

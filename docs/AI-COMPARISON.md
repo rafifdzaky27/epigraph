@@ -1,8 +1,8 @@
 # AI services compared
 
-Measured on 26 December 2026 with small samples: one recap per model, and ten Codex pictures. Use the numbers to choose, not as a promise. Limits and prices change.
+Measured on 26 December 2026 with small samples: one recap per model, and about 20 Codex pictures. Use the numbers to choose, not as a promise. Limits and prices change.
 
-**Built today:** Claude Code for text and Cloudflare for pictures. Everything about Codex and the packages below is tested by hand or planned, and not in the app yet.
+**Built today:** Claude Code for text, and Cloudflare or Codex for pictures (`PICTURE_ENGINE`). Codex for text and the packages below are tested by hand or planned, and not in the app yet.
 
 ## One recap
 
@@ -23,13 +23,14 @@ The same request for every model: one long chapter with everything known so far,
 | | Cloudflare Workers AI, `flux-2-klein-4b` | Codex with a paid ChatGPT plan |
 | --- | --- | --- |
 | Cost | Free quota | Part of the plan's allowance |
-| Allowance | The app stops at 20 requests (80 pictures) in 24 hours | 0.5 to 1% of the 5-hour window per picture on ChatGPT Business |
-| Time per picture | Not measured in this test | 50 to 140 s, three at a time |
+| Allowance | The app stops at 20 requests (80 pictures) in 24 hours | Less than 0.5% of the 5-hour window per picture on ChatGPT Business, when GPT-6 Luna passes on the order. 0.5 to 1% with the default model |
+| Time per picture | Not measured in this test | 38 to 46 s with GPT-6 Luna and two portraits, also three at a time. 50 to 140 s with the default model |
 | Three scenes, same text | Clothes and lamps of a later age, stiff poses, one extra person | Better in all three |
 | Known people | Not tried with portraits in scenes | Faces stay recognisable when the pictures of their cards are sent along |
 
 - A mistake in a reference picture is copied too, so the check after drawing stays necessary.
 - Codex must be told not to crop, pad or edit. Once it filled a wrong shape with blurred borders.
+- About one run in five gave no usable picture in a small test, so the app tries again.
 - Codex with a free ChatGPT account cannot make pictures.
 
 ## Limits

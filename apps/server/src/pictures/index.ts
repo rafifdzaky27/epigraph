@@ -13,6 +13,7 @@ import {
 
 export { runGenerateJob } from './generate';
 export { runBookImagesJob, runRecapPicturesJob, runSearchJob } from './jobs';
+export { painterOf } from './painter';
 export { describePicture } from './prepare';
 export { pictureQuota } from './quota';
 export {

@@ -8,6 +8,7 @@ import { migrate, openDb } from './db/index';
 import { createEventBus } from './events/index';
 import { createFileStore } from './files/index';
 import { createJobQueue, type JobHandler } from './jobs/index';
+import { CodexPainter } from './pictures/codex';
 import {
   resumePictureWork,
   runBookImagesJob,
@@ -37,6 +38,7 @@ const base = {
   config,
   db,
   engine: createEngine(config.ai),
+  painter: config.pictures.codex && new CodexPainter(config.pictures.codex),
   events: createEventBus(),
   files: createFileStore(config.dataDir),
 };

@@ -1,4 +1,5 @@
 import { GENERATED_PER_REQUEST, type PictureQuota } from '@epigraph/shared';
+import { formatMoment } from '../../ui';
 
 const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
 
@@ -25,4 +26,17 @@ export const picturesLeft = (quota: PictureQuota, now = new Date()): PicturesLef
     resets: used > 0 ? TIME.format(Date.parse(quota.resetsAt)) : null,
     refused: isRefused ? TIME.format(refusedUntil) : null,
   };
+};
+
+/** Why the subscription that draws cannot be asked now. */
+export const painterProblem = ({
+  name,
+  state,
+  windows,
+  resetsAt,
+}: NonNullable<PictureQuota['painter']>): string => {
+  if (state === 'login_required') return `${name} needs a login on the server before it can draw.`;
+  if (state === 'unavailable') return `${name} is not available right now.`;
+  const full = windows.toSorted((a, b) => b.used - a.used)[0]?.resetsAt ?? resetsAt;
+  return `${name} has reached its limit.${full ? ` It resets at ${formatMoment(full)}.` : ''}`;
 };

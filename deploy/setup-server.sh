@@ -18,7 +18,7 @@ fi
 apt-get update
 apt-get install -y restic sqlite3 rclone curl openssl
 
-install -d -o epigraph -g epigraph -m 700 /srv/epigraph /srv/epigraph/{data,claude,backup,backup/stage} \
+install -d -o epigraph -g epigraph -m 700 /srv/epigraph /srv/epigraph/{data,claude,codex,backup,backup/stage} \
   /etc/epigraph-backup
 install -d -o "$operator" -g "$(id -gn "$operator")" -m 755 /opt/epigraph /opt/epigraph/searxng
 cd /opt/epigraph

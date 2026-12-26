@@ -1,8 +1,10 @@
 import { AiDrawingBrief, type Id } from '@epigraph/shared';
 import { aiJobError, type JobRun } from '../jobs/index';
 import type { Services } from '../services';
+import type { Portrait } from './portraits';
 import {
   chaptersOf,
+  inAttribute,
   inElement,
   knownFacts,
   namesSomethingUnknown,
@@ -26,11 +28,17 @@ You get facts from the chapters that the reader has read, inside <chapter>, and 
 - At most 130 words in short plain sentences. Say what is there and not what is missing.
 - chapters: the keys of all chapters whose facts you used.`;
 
+const WITH_PORTRAITS = `The program also gets portraits of some people, listed in <portrait>. Write "(reference 1)", with the number of the portrait, directly after the first words for that person, such as "a young man (reference 1) with black hair". Use a number only for exactly that person, and only when the picture shows them. Never write the name. Tell the face, hair and skin of such a person briefly and as the portrait shows them, and their clothes as the facts and the first text tell them.`;
+
 export interface Brief {
   text: string;
   /** Every chapter behind the facts in it. */
   deps: Id[];
+  /** People whom the text calls reference 1, reference 2 and so on, in this order. */
+  portraits: Portrait[];
 }
+
+const REFERENCE = /\(reference (\d+)\)/gi;
 
 /** `lines` with the looks and the world that the reader knows. The lines alone when the answer cannot be used. */
 export const writeBrief = async (
@@ -38,11 +46,14 @@ export const writeBrief = async (
   run: Pick<JobRun, 'ownerId' | 'signal'>,
   subject: Subject,
   lines: string[],
+  portraits: Portrait[] = [],
 ): Promise<Brief> => {
   const { db, engine } = services;
   const plain = lines.map((line) => (/[.!?]$/.test(line) ? line : `${line}.`)).join(' ');
+  const withoutBrief: Brief = { text: plain, deps: [], portraits: [] };
   const known = knownFacts(db, run.ownerId, subject);
-  requireTicked(db, run.ownerId, [...chaptersOf(subject), ...known.chapterIds]);
+  const ofPortraits = portraits.flatMap(({ deps }) => deps);
+  requireTicked(db, run.ownerId, [...chaptersOf(subject), ...known.chapterIds, ...ofPortraits]);
   const result = await engine.run({
     task: 'drawing_brief',
     subject: subject.name,
@@ -50,7 +61,12 @@ export const writeBrief = async (
     prompt: [
       known.text,
       `The picture (${subject.kind}): ${inElement(subject.name)}`,
+      ...portraits.map(
+        ({ name, description }, index) =>
+          `<portrait number="${index + 1}" name="${inAttribute(name)}" shows="${inAttribute(description ?? '')}"/>`,
+      ),
       `<drawing>${inElement(plain)}</drawing>`,
+      ...(portraits.length > 0 ? [WITH_PORTRAITS] : []),
     ].join('\n\n'),
     schema: AiDrawingBrief,
     tier: 'main',
@@ -58,15 +74,28 @@ export const writeBrief = async (
     signal: run.signal,
   });
   if (!result.ok) {
-    if (result.reason === 'bad_output') return { text: plain, deps: [] };
+    if (result.reason === 'bad_output') return withoutBrief;
     throw aiJobError(result);
   }
   const text = result.data.text.trim();
   const isUsable =
     text !== '' && text.length <= MAX_BRIEF && !namesSomethingUnknown(text, `${known.words} ${plain}`);
-  if (!isUsable) return { text: plain, deps: [] };
+  if (!isUsable) return withoutBrief;
+  // Only people who are really in the text go along, and the numbers follow the order in which they are sent.
+  const numbers = [...new Set([...text.matchAll(REFERENCE)].map((match) => Number(match[1])))];
+  const used = numbers.filter((number) => portraits[number - 1]);
+  const shown = used.map((number) => portraits[number - 1] as Portrait);
   return {
-    text,
-    deps: [...new Set(result.data.chapters.flatMap((key) => known.chapters.get(key.trim()) ?? []))],
+    text: text.replace(REFERENCE, (_, number) => {
+      const place = used.indexOf(Number(number));
+      return place < 0 ? '' : `(reference ${place + 1})`;
+    }),
+    deps: [
+      ...new Set([
+        ...result.data.chapters.flatMap((key) => known.chapters.get(key.trim()) ?? []),
+        ...shown.flatMap(({ deps }) => deps),
+      ]),
+    ],
+    portraits: shown,
   };
 };

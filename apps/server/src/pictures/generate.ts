@@ -4,6 +4,7 @@ import {
   AiVisualFacts,
   type CardFact,
   createQuoteFinder,
+  DRAWINGS_WAIT_FROM,
   GENERATED_PER_REQUEST,
   type Id,
   type Image,
@@ -15,6 +16,8 @@ import { aiJobError, JobError, type JobHandler, type JobRun } from '../jobs/inde
 import type { Services } from '../services';
 import { writeBrief } from './brief';
 import { checkPictures, USABLE_FIT, type Verdict } from './check';
+import { accountHeldUntil, type Painter, painterOf, SHARE_FOR_READER } from './painter';
+import { type Portrait, portraitsIn } from './portraits';
 import { distance, type Prepared, preparePicture, smallJpeg } from './prepare';
 import {
   countRequest,
@@ -44,7 +47,6 @@ import {
   type Subject,
   subjectOf,
 } from './subject';
-import { generatePicture } from './workers-ai';
 
 const MAX_CHAPTERS = 5;
 const MAX_TEXT = 120_000;
@@ -53,6 +55,10 @@ const MAX_FACTS = 10;
 const FACTS_TIMEOUT_MS = 170_000;
 const REFERENCES = 2;
 const REFERENCE_SIZE = 500;
+/** For the face of somebody in a scene. */
+const PORTRAIT_SIZE = 768;
+/** The limits of an account may be this old before something is drawn. */
+const LIMITS_MAX_AGE_MS = 3 * 60_000;
 /** References that look alike make the result a copy of them. */
 const DIFFERENT = 14;
 const VERY_CLOSE = 10;
@@ -136,7 +142,7 @@ const MOMENTS = new Set<Subject['kind']>(['scene', 'place', 'group']);
 export const imagePrompt = (
   subject: Pick<Subject, 'kind'>,
   facts: string[],
-  options: { references: number; anotherAngle: boolean },
+  options: { references: number; anotherAngle: boolean; arePortraits?: boolean },
 ): string =>
   [
     `${OPENING[subject.kind]}.`,
@@ -148,7 +154,9 @@ export const imagePrompt = (
     ...(options.anotherAngle ? ['Seen from a different side, with a different pose and light.'] : []),
     ...(options.references > 0
       ? [
-          'The reference images show the right shape and proportions of the subject. Keep those, but make a new composition and do not copy a reference.',
+          options.arePortraits
+            ? 'The reference images only show how people look, in the order of their numbers in this text. Keep each face, hair, skin tone and build clearly recognisable, but give everybody a new pose, the clothes of this text and the same painterly style.'
+            : 'The reference images show the right shape and proportions of the subject. Keep those, but make a new composition and do not copy a reference.',
         ]
       : []),
     'Painterly book illustration, detailed, natural light. No text, no watermark, no signature.',
@@ -234,15 +242,15 @@ const generateAll = async (
   needs: Id[],
   count: number = GENERATED_PER_REQUEST,
 ): Promise<Prepared[]> => {
-  const { cloudflare } = services.config.pictures;
-  if (!cloudflare) throw new JobError('generation_unavailable');
+  const painter = painterOf(services);
+  if (!painter) throw new JobError('generation_unavailable');
   const pictures: Prepared[] = [];
   let quotaReached = false;
   const make = async () => {
     for (let attempt = 0; attempt < 2 && !quotaReached; attempt++) {
       requireTicked(services.db, run.ownerId, needs);
       const seed = randomInt(2 ** 31);
-      const answer = await generatePicture(cloudflare, { ...request, seed }, run.signal);
+      const answer = await painter.draw({ ...request, seed }, run.signal);
       if (!answer.ok) {
         quotaReached ||= answer.reason === 'quota';
         continue;
@@ -256,7 +264,8 @@ const generateAll = async (
   for (let left = count; left > 0; left -= 2) {
     await Promise.all(Array.from({ length: Math.min(left, 2) }, make));
   }
-  if (quotaReached) noteRefusal(services);
+  // An account knows by itself until when it is used up.
+  if (quotaReached && !painter.account()) noteRefusal(services);
   if (pictures.length === 0) {
     throw quotaReached
       ? new JobError('picture_quota')
@@ -290,6 +299,7 @@ interface Drawn {
   picture: Prepared;
   chapterIds: Id[];
   description: string | null;
+  drawnBy: string;
 }
 
 interface Order {
@@ -298,6 +308,14 @@ interface Order {
   width: number;
   height: number;
 }
+
+/** Throws picture_quota while the account that draws is used up as far as this kind of picture may use it. */
+const requireAccount = async (painter: Painter, share: number): Promise<void> => {
+  await painter.refresh(LIMITS_MAX_AGE_MS);
+  const account = painter.account();
+  const waitUntil = account && accountHeldUntil(account, share);
+  if (waitUntil) throw new JobError('picture_quota', { waitUntil });
+};
 
 const noQuotaFor = (services: Services, ownerId: Id): JobError => {
   const share = Math.floor(pictureQuota(services, ownerId).limit * (1 - KEPT_FOR_READER));
@@ -319,14 +337,27 @@ const drawPaid = async (
   run: JobRun,
   subject: Subject,
   { lines, needs, width, height }: Order,
+  painter: Painter,
+  references: Uint8Array[],
 ): Promise<Prepared | undefined> => {
+  const options = { references: references.length, anotherAngle: false, arePortraits: true };
+  const request = { prompt: imagePrompt(subject, lines, options), width, height, references };
+  if (painter.account()) {
+    try {
+      return (await generateAll(services, run, request, needs, 1))[0];
+    } catch (error) {
+      if (!(error instanceof JobError) || error.code !== 'picture_quota') throw error;
+      // The account has just said that it is used up, so this throws the time of the next try.
+      await requireAccount(painter, DRAWINGS_WAIT_FROM);
+      throw error;
+    }
+  }
   const paid = requireQuota(services, run.ownerId);
   const token = `${run.id}:${subject.cardId ?? subject.name}`;
   if (paid === 0 && !countRequest(services, run.ownerId, token)) throw noQuotaFor(services, run.ownerId);
   paidDrawings.set(run.ownerId, (paid || GENERATED_PER_REQUEST) - 1);
   try {
-    const prompt = imagePrompt(subject, lines, { references: 0, anotherAngle: false });
-    return (await generateAll(services, run, { prompt, width, height, references: [] }, needs, 1))[0];
+    return (await generateAll(services, run, request, needs, 1))[0];
   } catch (error) {
     if (error instanceof JobError && error.code === 'picture_quota') {
       if (paid === 0) uncountRequest(services, run.ownerId);
@@ -349,22 +380,33 @@ const drawOne = async (
   run: JobRun,
   subject: Subject,
   order: Order,
+  portraits: Portrait[] = [],
 ): Promise<Drawn | null> => {
-  if (!services.config.pictures.cloudflare || order.lines.length === 0) return null;
+  const painter = painterOf(services);
+  if (!painter || order.lines.length === 0) return null;
   // The words cost a call too, so they wait until something can be drawn.
-  requireQuota(services, run.ownerId);
-  const brief = await writeBrief(services, run, subject, order.lines);
+  if (painter.account()) await requireAccount(painter, DRAWINGS_WAIT_FROM);
+  else requireQuota(services, run.ownerId);
+  const brief = await writeBrief(services, run, subject, order.lines, portraits);
+  const references = await Promise.all(
+    brief.portraits.flatMap(({ imageId }) => {
+      const image = visibleRow(services.db, run.ownerId, 'image', imageId)?.data;
+      return image ? [screenOf(services, image).then((data) => smallJpeg(data, PORTRAIT_SIZE))] : [];
+    }),
+  );
+  // A portrait that was hidden meanwhile would shift the numbers of the others.
+  if (references.length < brief.portraits.length) return null;
   const needs = [...new Set([...order.needs, ...brief.deps])];
   const told = { ...order, lines: [brief.text], needs };
   for (let attempt = 0; attempt < DRAWING_TRIES; attempt++) {
-    const picture = await drawPaid(services, run, subject, told);
+    const picture = await drawPaid(services, run, subject, told, painter, references);
     if (!picture) return null;
     requireTicked(services.db, run.ownerId, needs);
     const [verdict] = await checkGenerated(services, run, subject, [picture], [], needs, true);
     if (!verdict) return null;
     if (verdict.verdict !== 'safe' || verdict.fit < USABLE_FIT) continue;
     const chapterIds = [...new Set([...needs, ...verdict.chapterIds])];
-    return { picture, chapterIds, description: verdict.description };
+    return { picture, chapterIds, description: verdict.description, drawnBy: painter.name };
   }
   return null;
 };
@@ -389,14 +431,23 @@ export const drawCard = async (
   });
 };
 
-/** A moment of a recap that no artist has painted. `drawing` comes from the recap and was checked with it. */
+/**
+ * A moment of a recap that no artist has painted. `drawing` comes from the recap and was checked with it. People
+ * look like the pictures of their cards, when the service can do that.
+ */
 export const drawMoment = (
   services: Services,
   run: JobRun,
   subject: Subject,
   drawing: string,
-): Promise<Drawn | null> =>
-  drawOne(services, run, subject, { lines: [drawing], needs: chaptersOf(subject), width: 1344, height: 768 });
+): Promise<Drawn | null> => {
+  const painter = painterOf(services);
+  const portraits = painter?.drawsFromPortraits
+    ? portraitsIn(services.db, run.ownerId, subject, painter.name)
+    : [];
+  const order = { lines: [drawing], needs: chaptersOf(subject), width: 1344, height: 768 };
+  return drawOne(services, run, subject, order, portraits);
+};
 
 /** Handles `picture_generate`: visual facts, up to two safe references, four pictures. */
 export const runGenerateJob: JobHandler = async (run, services) => {
@@ -405,6 +456,9 @@ export const runGenerateJob: JobHandler = async (run, services) => {
   if (!request) return;
   let isCounted = false;
   try {
+    const painter = painterOf(services);
+    const hasAccount = painter?.account() != null;
+    if (painter && hasAccount) await requireAccount(painter, SHARE_FOR_READER);
     const subject = subjectOf(db, run.ownerId, request.target);
     const facts = await visualFacts(services, run, subject);
     const earlier = request.anotherAngleOf
@@ -423,8 +477,10 @@ export const runGenerateJob: JobHandler = async (run, services) => {
     );
     const screens = await Promise.all(references.map((image) => screenOf(services, image)));
 
-    if (!countRequest(services, run.ownerId, request.id)) throw new JobError('picture_quota');
-    isCounted = true;
+    if (!hasAccount) {
+      if (!countRequest(services, run.ownerId, request.id)) throw new JobError('picture_quota');
+      isCounted = true;
+    }
     services.events.publish(run.ownerId, { type: 'status' });
     const prompt = imagePrompt(
       subject,
@@ -471,6 +527,7 @@ export const runGenerateJob: JobHandler = async (run, services) => {
         source_name: null,
         source_url: null,
         chapterIds: [...new Set([...sources, ...(verdict?.chapterIds ?? [])])],
+        ...(painter && { drawnBy: painter.name }),
       };
     });
     await finishRequest(services, run.ownerId, request.id, candidates);

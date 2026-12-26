@@ -48,7 +48,7 @@ import { Options, References } from './Generated';
 import styles from './image-picker.module.css';
 import { PasteLinkDialog } from './PasteLinkDialog';
 import { problemText } from './problem';
-import { picturesLeft } from './quota';
+import { painterProblem, picturesLeft } from './quota';
 import { StoredPictures } from './StoredPictures';
 
 export const ImagePicker = () => {
@@ -221,13 +221,15 @@ const Picker = ({ bookId, target, isOutdated }: PickerProps) => {
   );
   const limitMessage = left && (
     <StatusMessage icon={ClockIcon}>
-      {left.refused
-        ? `The free image service takes no more pictures right now. Epigraph asks again at ${left.refused}.`
-        : `No generated pictures left. You get ${left.limit} more by ${left.resets}.`}{' '}
+      {quota?.painter
+        ? painterProblem(quota.painter)
+        : left.refused
+          ? `The free image service takes no more pictures right now. Epigraph asks again at ${left.refused}.`
+          : `No generated pictures left. You get ${left.limit} more by ${left.resets}.`}{' '}
       Fan art and image links still work.
     </StatusMessage>
   );
-  const quotaLine = canGenerate && left && !usedUp && (
+  const quotaLine = canGenerate && left && !quota?.painter && !usedUp && (
     <p className="t-small">
       {left.left} of {left.limit} generated pictures left.
       {left.resets && ` All are back at ${left.resets}.`}

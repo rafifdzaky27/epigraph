@@ -9,6 +9,7 @@ import {
   Image,
   newId,
   now,
+  type PainterAccount,
   PictureCandidate,
   PictureRequest,
   type PictureTarget,
@@ -41,6 +42,7 @@ import {
   runSearchJob,
 } from './index';
 import { removeOrnaments } from './ornaments';
+import type { DrawingRequest, Painter } from './painter';
 import { resumePictureWork } from './resume';
 import { storeImage } from './store';
 import { subjectOf } from './subject';
@@ -188,6 +190,7 @@ const setUp = (
   services.config.pictures = {
     searxngUrl: web.address,
     searchGapMs: 0,
+    codex: null,
     cloudflare: { accountId: 'account', token: 'test-token' },
     requestsPerDay: options.requestsPerDay ?? 20,
   };
@@ -961,6 +964,114 @@ describe('pictures of a recap', () => {
     expect(pictures()).not.toEqual([first]);
     await resumePictureWork(test.services);
     expect(recap.read()?.picturesState).toBe('done');
+  });
+
+  /** A service like Codex: it has limits of its own and draws people from their portraits. */
+  const withPainter = (test: ReturnType<typeof setUp>) => {
+    const orders: DrawingRequest[] = [];
+    const account: PainterAccount = { state: 'ok', resetsAt: null, windows: [], checkedAt: null };
+    const painter: Painter = {
+      name: 'codex',
+      title: 'Codex',
+      drawsFromPortraits: true,
+      account: () => account,
+      refresh: async () => false,
+      draw: async (order) => {
+        orders.push(order);
+        return { ok: true, data: Buffer.from(art(20 + orders.length)) };
+      },
+    };
+    test.services.painter = painter;
+    return { orders, account };
+  };
+  const drawnBy = (db: ReturnType<typeof setUp>['db'], imageId: Id | null | undefined) =>
+    db.prepare('SELECT drawn_by FROM images WHERE id = ?').pluck().get(imageId);
+
+  /** A recap with a moment that shows somebody with a card but without a picture. */
+  const withPerson = (test: ReturnType<typeof setUp>) => {
+    const { db, ownerId } = test;
+    db.prepare('UPDATE cards SET hero_image_id = NULL, user_hero_image_id = NULL').run();
+    const person = odile;
+    const name = visibleRow(db, ownerId, 'card', person)?.data.name;
+    const recap = withWish(test, null);
+    const wish = { ...recap.wish, caption: `${name} reads a ledger`, drawing: 'A woman reads at a desk.' };
+    db.prepare('UPDATE recaps SET wishes = ? WHERE id = ?').run(JSON.stringify([wish]), recap.read()?.id);
+    const card = () => visibleRow(db, ownerId, 'card', person)?.data;
+    const scene = () => {
+      const block = recap.read()?.body?.blocks.find((item) => item.type === 'picture');
+      return block?.type === 'picture' ? visibleRow(db, ownerId, 'image', block.imageId)?.data : undefined;
+    };
+    return { recap, card, scene, name: name ?? '' };
+  };
+  const BRIEF = { chapters: ['ch-1'], text: 'A stone room. A woman (reference 1) in a wool coat reads.' };
+
+  it('gives somebody a portrait first, and then draws the moment from it', async () => {
+    const test = setUp({ brief: BRIEF });
+    const { orders } = withPainter(test);
+    const { recap, card, scene, name } = withPerson(test);
+    await recap.work();
+    expect(orders).toHaveLength(2);
+    const [portrait, moment] = orders;
+    expect(portrait).toMatchObject({ width: 1024, height: 1024, references: [] });
+    expect(portrait?.prompt).not.toContain('reference');
+    expect(moment?.references).toHaveLength(1);
+    expect(moment?.prompt).toContain('A woman (reference 1) in a wool coat');
+    expect(moment?.prompt).not.toContain(name);
+    expect(drawnBy(test.db, card()?.heroImageId)).toBe('codex');
+    expect(drawnBy(test.db, scene()?.id)).toBe('codex');
+    // The moment is hidden together with the face that it shows.
+    const face = visibleRow(test.db, test.ownerId, 'image', card()?.heroImageId as Id)?.data;
+    expect(scene()?.deps).toEqual(expect.arrayContaining(face?.deps ?? ['missing']));
+  });
+
+  it('sends no portrait of somebody whom the text leaves out', async () => {
+    const test = setUp({ brief: { chapters: ['ch-1'], text: 'A stone room with a ledger on a desk.' } });
+    const { orders } = withPainter(test);
+    await withPerson(test).recap.work();
+    expect(orders.at(-1)).toMatchObject({ width: 1344, references: [] });
+    expect(orders.at(-1)?.prompt).not.toContain('reference');
+  });
+
+  it('draws again what a service without portraits drew, once', async () => {
+    const test = setUp({ brief: BRIEF, requestsPerDay: 40 });
+    const { recap, card, scene } = withPerson(test);
+    await recap.work();
+    await test.run(runRecapPicturesJob, { kind: 'recap_pictures', targetId: card()?.id as Id });
+    const before = [card()?.heroImageId, scene()?.id];
+    expect(before.map((id) => drawnBy(test.db, id))).toEqual(['cloudflare', 'cloudflare']);
+    await resumePictureWork(test.services);
+    expect(recap.read()?.picturesState).toBe('done');
+
+    const { orders } = withPainter(test);
+    test.services.jobs.added.length = 0;
+    await resumePictureWork(test.services);
+    expect(test.services.jobs.added.map(({ targetId }) => targetId)).toEqual(
+      expect.arrayContaining([card()?.id, recap.read()?.id]),
+    );
+    await test.run(runRecapPicturesJob, { kind: 'recap_pictures', targetId: card()?.id as Id });
+    await recap.work();
+    const after = [card()?.heroImageId, scene()?.id];
+    expect(after.map((id) => drawnBy(test.db, id))).toEqual(['codex', 'codex']);
+    expect(card()?.images.map(({ imageId }) => imageId)).not.toContain(before[0]);
+    const drawn = orders.length;
+    await resumePictureWork(test.services);
+    await recap.work();
+    expect(orders).toHaveLength(drawn);
+  });
+
+  it('leaves the last part of the limits of the account to the reader', async () => {
+    const test = setUp({ brief: BRIEF });
+    const { orders, account } = withPainter(test);
+    const resetsAt = new Date(Date.now() + 3_600_000).toISOString();
+    account.windows = [{ name: 'session', used: 0.85, resetsAt }];
+    const { recap } = withPerson(test);
+    await expect(recap.work()).rejects.toMatchObject({ code: 'picture_quota', waitUntil: resetsAt });
+    expect(orders).toHaveLength(0);
+    expect(pictureQuota(test.services, test.ownerId)).toMatchObject({ used: 0, painter: { name: 'Codex' } });
+
+    account.windows = [{ name: 'session', used: 0.99, resetsAt }];
+    const quota = pictureQuota(test.services, test.ownerId);
+    expect(quota).toMatchObject({ used: quota.limit, resetsAt });
   });
 
   it('judges old fan art again, and takes away only what is poor twice', async () => {

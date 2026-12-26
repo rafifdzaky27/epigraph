@@ -34,13 +34,18 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends "claude-code=${CLAUDE_VERSION}" \
  && apt-get purge -y --auto-remove gnupg \
  && rm -rf /var/lib/apt/lists/* \
- && install -d -o 10001 -g 10001 -m 0700 /data /claude
+ && install -d -o 10001 -g 10001 -m 0700 /data /claude /codex
+# Draws pictures when PICTURE_ENGINE=codex. The official package, pinned like the CLI above.
+ARG CODEX_VERSION=0.180.0
+RUN npm install -g --ignore-scripts --no-audit --no-fund "@openai/codex@${CODEX_VERSION}" \
+ && npm cache clean --force \
+ && codex --version
 WORKDIR /app
 COPY --from=production /src/node_modules node_modules
 COPY --from=build /src/apps/server/dist dist
 COPY apps/server/migrations migrations
 ARG GIT_SHA=dev
-ENV NODE_ENV=production DISABLE_AUTOUPDATER=1 GIT_SHA=${GIT_SHA} DATA_DIR=/data CLAUDE_CONFIG_DIR=/claude HOME=/tmp
+ENV NODE_ENV=production DISABLE_AUTOUPDATER=1 GIT_SHA=${GIT_SHA} DATA_DIR=/data CLAUDE_CONFIG_DIR=/claude CODEX_HOME=/codex HOME=/tmp
 USER 10001:10001
 EXPOSE 8080
 CMD ["node", "--enable-source-maps", "dist/main.js"]

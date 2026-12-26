@@ -82,6 +82,13 @@ export const OwnUsage = z.object({
 });
 export type OwnUsage = z.infer<typeof OwnUsage>;
 
+/** Limits and login of the account that draws the pictures, when that is a subscription of its own. */
+export const PainterAccount = AiStatus.omit({ loginExpiresAt: true });
+export type PainterAccount = z.infer<typeof PainterAccount>;
+
+/** Drawings that nobody waits for leave the rest of each limit to the owner of the account. */
+export const DRAWINGS_WAIT_FROM = 0.8;
+
 export const PictureQuota = z.object({
   /** Requests of the last 24 hours, not pictures. One request makes four pictures. */
   used: z.int().min(0),
@@ -90,6 +97,11 @@ export const PictureQuota = z.object({
   resetsAt: Timestamp,
   /** Set while the image service refuses, whatever `used` says. Then it is asked again. */
   refusedUntil: Timestamp.nullable().optional(),
+  /**
+   * Set when a subscription draws. Then its own limits count, and `used` only says whether a picture can be
+   * made now: 0, or as much as `limit`.
+   */
+  painter: PainterAccount.extend({ name: z.string() }).optional(),
 });
 export type PictureQuota = z.infer<typeof PictureQuota>;
 

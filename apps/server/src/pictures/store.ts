@@ -17,6 +17,7 @@ export interface NewImage {
   artist: string | null;
   sourceName: string | null;
   sourceUrl: string | null;
+  drawnBy?: string;
 }
 
 /** Columns that `images` and `picture_candidates` share. */
@@ -35,6 +36,8 @@ export interface PictureColumns {
   screen_file_id: Id;
   original_file_id: Id;
   close_to_reference: 0 | 1;
+  /** Name of the service that drew it. Null for what the app did not draw. */
+  drawn_by: string | null;
 }
 
 export const PICTURE_COLUMNS = [
@@ -52,6 +55,7 @@ export const PICTURE_COLUMNS = [
   'screen_file_id',
   'original_file_id',
   'close_to_reference',
+  'drawn_by',
 ] as const satisfies (keyof PictureColumns)[];
 
 export const columnList = PICTURE_COLUMNS.join(', ');
@@ -139,6 +143,7 @@ export const storePrepared = async (
       source_url: image.sourceUrl,
       palette: JSON.stringify(picture.palette),
       close_to_reference: 0,
+      drawn_by: image.drawnBy ?? null,
       deps: image.deps,
     };
     return { id: insertImage(db, ownerId, row, rev), rev };

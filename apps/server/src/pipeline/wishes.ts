@@ -30,6 +30,8 @@ export interface PictureWish extends Pick<AiPictureWish, 'subject' | 'caption' |
   found?: Id;
   /** The `DRAWING_VERSION` of the picture, when the app drew it. */
   drawn?: number;
+  /** The service that drew it, or that tried to and got nothing right. */
+  drawnBy?: string;
   /** The `JUDGE_VERSION` by which the fan art was judged. */
   judged?: number;
   /** Fan art that was taken away from this moment, and must not come back. */

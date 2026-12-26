@@ -1,5 +1,6 @@
 import {
   type AiStatus,
+  DRAWINGS_WAIT_FROM,
   ERRORS,
   endsSoon,
   holdsRecaps,
@@ -160,6 +161,54 @@ const Claude = ({ ai, own }: { ai: AiStatus; own: OwnUsage | undefined }) => {
   );
 };
 
+/** The subscription that draws. It has limits of its own, which other work with it uses too. */
+const PainterLimits = ({ painter }: { painter: NonNullable<ServerStatus['pictures']['painter']> }) => {
+  const { name, state, windows, checkedAt, resetsAt } = painter;
+  if (state === 'login_required') {
+    return (
+      <StatusMessage icon={UserCircleIcon}>
+        {name} needs a login on the server before it can draw. Until then, only pictures by artists appear.
+      </StatusMessage>
+    );
+  }
+  if (state === 'unavailable') {
+    return (
+      <StatusMessage icon={WarningCircleIcon}>
+        {name} is not available right now. Drawings continue on their own.
+      </StatusMessage>
+    );
+  }
+  return (
+    <>
+      {windows.length === 0 && (
+        <Setting
+          name="Usage"
+          detail={
+            resetsAt ? `Limit reached. Resets at ${formatMoment(resetsAt)}` : 'Shown after the next check'
+          }
+          trailing={resetsAt ? undefined : 'Not known'}
+        />
+      )}
+      {windows.map((window) => (
+        <Setting
+          key={window.name}
+          name={WINDOW_NAMES[window.name]}
+          detail={
+            window.resetsAt
+              ? `${window.used >= DRAWINGS_WAIT_FROM ? 'Drawings wait, so that some is left for you. ' : ''}Resets at ${formatMoment(window.resetsAt)}`
+              : undefined
+          }
+          trailing={`${Math.round(window.used * 100)}%`}
+        />
+      ))}
+      <p className={`t-small ${styles.note}`}>
+        Draws what no artist has painted. Everything that uses this {name} account counts.
+        {checkedAt && ` Read from ${name} at ${formatMoment(checkedAt)}.`}
+      </p>
+    </>
+  );
+};
+
 const formatDay = (iso: string): string =>
   new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 
@@ -261,7 +310,7 @@ const Readest = ({ kosync }: { kosync: ServerStatus['kosync'] }) => {
 };
 
 const Images = ({ pictures }: { pictures: ServerStatus['pictures'] | undefined }) => {
-  const quota = pictures && picturesLeft(pictures);
+  const quota = pictures && !pictures.painter && picturesLeft(pictures);
   const used = quota && `${quota.used} of ${quota.limit} used in 24 hours.`;
   return (
     <>
@@ -375,6 +424,11 @@ export const Settings = () => {
         )}
         <Queue ai={status?.ai} />
       </Section>
+      {status?.pictures.painter && (
+        <Section title={status.pictures.painter.name} gap={2} space={32}>
+          <PainterLimits painter={status.pictures.painter} />
+        </Section>
+      )}
       {status && (
         <Section title="Readest" gap={2} space={32}>
           <Readest kosync={status.kosync} />

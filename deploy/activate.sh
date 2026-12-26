@@ -27,6 +27,8 @@ if [ -n "$prev" ]; then
     # Several deployments in a row would otherwise reach the start limit of the unit.
     sudo systemctl reset-failed epigraph-backup.service 2>/dev/null || true
     sudo systemctl start epigraph-backup.service || { echo "backup failed, nothing was changed" >&2; exit 1; }
+    # Servers that were set up before Codex could draw have no folder for its login, and Compose needs one.
+    sudo install -d -o 10001 -g 10001 -m 700 /srv/epigraph/codex
   else
     echo "WARNING: backup is not installed, deploying without one" >&2
   fi

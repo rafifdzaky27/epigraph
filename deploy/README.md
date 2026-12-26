@@ -13,6 +13,7 @@ One Ubuntu 24.04 server with Docker and Compose. It needs outbound internet acce
 | `/opt/epigraph` | Compose file, scripts and settings |
 | `/srv/epigraph/data` | Database, books and pictures (volume `data`) |
 | `/srv/epigraph/claude` | Claude login of Epigraph (volume `claude`) |
+| `/srv/epigraph/codex` | Codex login, when Codex draws (volume `codex`) |
 | `/srv/epigraph/backup` | Local backup repository |
 | `/etc/epigraph-backup` | Backup settings and password |
 
@@ -59,6 +60,12 @@ Only when a reading app cannot send headers: give the second application a Bypas
 ```bash
 deploy/deploy.sh SERVER
 ssh -t SERVER 'cd /opt/epigraph && docker compose exec app claude auth login'
+```
+
+**Pictures by Codex (optional).** With a ChatGPT plan that includes Codex, drawings can come from there instead of Cloudflare. They are better, and people look like the pictures of their cards. Add `PICTURE_ENGINE=codex` to `/opt/epigraph/.env`, run `docker compose up -d` there, and sign in. The command shows an address and a code for the browser:
+
+```bash
+ssh -t SERVER 'cd /opt/epigraph && docker compose exec app codex login --device-auth'
 ```
 
 **6. Check.** `docker compose ps` in `/opt/epigraph` shows all three containers healthy. Opening the hostname in a private window shows the Cloudflare login and never the app.
@@ -122,6 +129,7 @@ On a new server: **before** `setup-server.sh`, put the saved password into the f
 | --- | --- |
 | The site does not answer | `docker compose ps`, `docker compose logs --tail 50 cloudflared` |
 | The app restarts | `docker compose logs --tail 50 app` |
+| "Codex needs a login" in the app | `docker compose exec app codex login --device-auth` |
 | "Claude login required" in the app | `docker compose exec app claude auth login` |
 | No picture search results | `docker compose logs --tail 50 searxng` |
 

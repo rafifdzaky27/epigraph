@@ -2,6 +2,7 @@ import {
   api,
   buildUrl,
   type Id,
+  type PainterAccount,
   type PictureRequest,
   type PictureTarget,
   type ServerStatus,
@@ -33,7 +34,11 @@ const useCurrentStatus = (status: ServerStatus | undefined): ServerStatus | unde
   const [time, setTime] = useState(Date.now);
   const ends = useMemo(
     () =>
-      [status?.ai.resetsAt, ...(status?.ai.windows ?? []).map(({ resetsAt }) => resetsAt)]
+      [status?.ai, status?.pictures.painter]
+        .flatMap((account) => [
+          account?.resetsAt,
+          ...(account?.windows ?? []).map(({ resetsAt }) => resetsAt),
+        ])
         .flatMap((at) => (at ? [Date.parse(at)] : []))
         .sort((a, b) => a - b),
     [status],
@@ -47,15 +52,15 @@ const useCurrentStatus = (status: ServerStatus | undefined): ServerStatus | unde
   return useMemo(() => {
     const isOver = (at: string | null) => at !== null && Date.parse(at) <= time;
     if (!status || !ends.some((at) => at <= time)) return status;
-    const { ai } = status;
-    return {
-      ...status,
-      ai: {
-        ...ai,
-        ...(ai.state === 'usage_limit' && isOver(ai.resetsAt) && { state: 'ok' as const, resetsAt: null }),
-        windows: ai.windows.filter(({ resetsAt }) => !isOver(resetsAt)),
-      },
-    };
+    const current = <T extends PainterAccount>(account: T): T => ({
+      ...account,
+      ...(account.state === 'usage_limit' &&
+        isOver(account.resetsAt) && { state: 'ok' as const, resetsAt: null }),
+      windows: account.windows.filter(({ resetsAt }) => !isOver(resetsAt)),
+    });
+    const { ai, pictures } = status;
+    const painter = pictures.painter && current(pictures.painter);
+    return { ...status, ai: current(ai), pictures: { ...pictures, ...(painter && { painter }) } };
   }, [status, ends, time]);
 };
 

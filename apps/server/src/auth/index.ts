@@ -4,6 +4,7 @@ import { createMiddleware } from 'hono/factory';
 import type { Config } from '../config';
 import { type Db, nextRev, transact } from '../db/index';
 import { type App, type AppEnv, route, type User } from '../http/route';
+import { painterOf } from '../pictures/painter';
 import type { Services } from '../services';
 import { ACCESS_HEADER, accessVerifier } from './access';
 
@@ -96,8 +97,7 @@ export const authRoutes = (app: App, services: Services): void => {
       features: {
         ask: true,
         upload: true,
-        generatePictures:
-          services.config.pictures.cloudflare !== null || services.config.ai.engine === 'fake',
+        generatePictures: painterOf(services) !== null || services.config.ai.engine === 'fake',
       },
       version: services.config.version,
     };

@@ -26,14 +26,15 @@ import {
   SEARCH_VERSION,
 } from '../pipeline/wishes';
 import type { Services } from '../services';
-import { cardJobKey, cardsWithoutPicture, mainCardsFirst } from './card-wishes';
+import { cardJobKey, cardsWithoutPicture, hasPoorDrawing, mainCardsFirst } from './card-wishes';
 import { checkPictures, USABLE_FIT } from './check';
 import { drawCard, drawMoment } from './generate';
 import { judgeFinds } from './judge-again';
 import { createNamedTest } from './named';
 import { oldDrawings } from './old-drawings';
 import { removeOrnaments } from './ornaments';
-import { ENOUGH, recapsOf, spreadPictures } from './recap-pictures';
+import { painterOf } from './painter';
+import { ENOUGH, nameIn, recapsOf, spreadPictures } from './recap-pictures';
 import { beginRequest, finishRequest, isRepeated } from './requests';
 import { isAmong, paintingOf, paintingsNear } from './same';
 import { type FoundPicture, findFanArt, storeFanArt } from './search';
@@ -171,8 +172,7 @@ const giveToCard = (db: Db, ownerId: Id, cardId: Id, given: readonly Given[]): n
        WHERE id = :cardId AND owner_id = :ownerId AND user_hero_removed = 0
          AND (hero_image_id IS NULL OR :fit > (SELECT x.fit FROM card_images x
            WHERE x.card_id = cards.id AND x.image_id = cards.hero_image_id)
-           OR (:fit IS NOT NULL AND EXISTS (SELECT 1 FROM images i
-             WHERE i.id = cards.hero_image_id AND i.origin = 'ai')))`,
+           OR EXISTS (SELECT 1 FROM images i WHERE i.id = cards.hero_image_id AND i.origin = 'ai'))`,
     ).run({ imageId: given[0]?.imageId ?? null, fit: given[0]?.fit ?? null, cardId, ownerId });
     return rev;
   });
@@ -397,6 +397,7 @@ const judgeKept = async (run: JobRun, services: Services, subject: Subject, card
  */
 const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Promise<void> => {
   const { db, events, config } = services;
+  const painter = painterOf(services);
   const find = () => visibleRow(db, run.ownerId, 'card', cardId)?.data;
   if (!find()) return;
   const subject = subjectOf(db, run.ownerId, { type: 'card', cardId });
@@ -409,7 +410,14 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
   // Fan art that is good enough stays, and so does a picture of the book or the choice of the reader. A drawing
   // makes room for fan art.
   const isReplaced = cardsWithoutPicture(db, run.ownerId, [cardId]).length > 0;
-  if (card.heroImageId && !isReplaced && (!hero || (hero.fit ?? 0) >= goalOf(card.facts.length))) return;
+  const isPoorlyDrawn = () => hasPoorDrawing(db, cardId, painter);
+  if (
+    card.heroImageId &&
+    !isReplaced &&
+    !isPoorlyDrawn() &&
+    (!hero || (hero.fit ?? 0) >= goalOf(card.facts.length))
+  )
+    return;
   leaveRoomThisWeek(services, { extra: card.facts.length < MAIN_FACTS });
 
   // A card that only waits for its drawing was searched before.
@@ -428,7 +436,8 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
   if (poor.length > 0) {
     events.publish(run.ownerId, { type: 'sync', rev: takeFromCard(db, run.ownerId, cardId, poor) });
   }
-  if (find()?.heroImageId) return;
+  const old = find()?.heroImageId;
+  if (old && !isPoorlyDrawn()) return;
 
   const drawn = await drawCard(services, run, subject, card.facts);
   if (!drawn) return;
@@ -443,10 +452,39 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
     artist: null,
     sourceName: null,
     sourceUrl: null,
+    drawnBy: drawn.drawnBy,
   };
   const imageId = await storePrepared(services, run.ownerId, image, drawn.picture);
-  const rev = giveToCard(db, run.ownerId, cardId, [{ imageId, fit: null }]);
+  const given = giveToCard(db, run.ownerId, cardId, [{ imageId, fit: null }]);
+  const rev = old ? takeFromCard(db, run.ownerId, cardId, [old]) : given;
   events.publish(run.ownerId, { type: 'sync', rev: spreadPictures(db, run.ownerId) ?? rev });
+};
+
+/** Cards whose picture was tried for a scene. Without this, each scene with them would try again. */
+const triedFaces = new Set<Id>();
+
+/**
+ * Gives the people in a scene their pictures before the scene is drawn, because it shows them as they look there.
+ */
+const facesFirst = async (run: JobRun, services: Services, subject: Subject): Promise<void> => {
+  const { db } = services;
+  const painter = painterOf(services);
+  if (!painter?.drawsFromPortraits) return;
+  for (const cardId of visibleIds(db, run.ownerId, subject.bookId).card ?? []) {
+    const card = visibleRow(db, run.ownerId, 'card', cardId)?.data;
+    if (card?.kind !== 'character' || triedFaces.has(cardId) || !nameIn(card, subject.name)) continue;
+    if (card.heroImageId && !hasPoorDrawing(db, cardId, painter)) continue;
+    try {
+      await illustrateCard(run, services, cardId);
+      triedFaces.add(cardId);
+    } catch (error) {
+      run.signal.throwIfAborted();
+      const isHeld =
+        error instanceof JobError && (error.code === 'picture_quota' || isWorthWaiting(error, run));
+      if (!(error instanceof JobError) || isHeld) throw error;
+      // The scene can be drawn without this portrait too. The words tell how people look.
+    }
+  }
 };
 
 /** Ornaments above chapters are small, or come back in other chapters. */
@@ -485,7 +523,17 @@ const drawingFor = async (
   drawing: string,
 ): Promise<Found> => {
   const subject = wishSubject(services.db, run.ownerId, recap, wish);
-  const drawn = await drawMoment(services, run, subject, drawing);
+  let drawn: Awaited<ReturnType<typeof drawMoment>>;
+  try {
+    await facesFirst(run, services, subject);
+    drawn = await drawMoment(services, run, subject, drawing);
+  } catch (error) {
+    // The fan art of this recap is worth more than a second try now. After a restart the drawing is due again.
+    const isBroken = error instanceof JobError && error.code === 'generation_unavailable';
+    if (isBroken) return { imageId: null, left: 0 };
+    throw error;
+  }
+  wish.drawnBy = painterOf(services)?.name;
   if (!drawn) return { imageId: null, left: 0 };
   const image = {
     bookId: recap.bookId,
@@ -498,6 +546,7 @@ const drawingFor = async (
     artist: null,
     sourceName: null,
     sourceUrl: null,
+    drawnBy: drawn.drawnBy,
   };
   const imageId = await storePrepared(services, run.ownerId, image, drawn.picture);
   wish.drawn = DRAWING_VERSION;
@@ -669,7 +718,7 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
     }
   }
   // A new drawing takes the place of an old one. When none comes out right, the old one stays.
-  for (const wish of body ? oldDrawings(db, recap.id, body, wishes) : []) {
+  for (const wish of body ? oldDrawings(db, recap.id, body, wishes, painterOf(services)) : []) {
     const { drawing } = wish;
     if (noQuota || !drawing) break;
     try {

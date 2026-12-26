@@ -14,6 +14,7 @@ import { visibleRow } from '../db/visible';
 import { applyOps } from '../ops/index';
 import type { Services } from '../services';
 import { download } from './download';
+import { painterOf } from './painter';
 import { type Prepared, preparePicture } from './prepare';
 import { nextRequestAt, pictureQuota } from './quota';
 import {
@@ -226,7 +227,7 @@ export const startGeneration = (
   ownerId: Id,
   { target, anotherAngleOf }: { target: PictureTarget; anotherAngleOf: Id | null },
 ): PictureRequest => {
-  const { db, config } = services;
+  const { db } = services;
   const { bookId } = subjectOf(db, ownerId, target);
   if (anotherAngleOf) {
     const earlier = findRequest(db, ownerId, anotherAngleOf);
@@ -236,10 +237,10 @@ export const startGeneration = (
   }
   const last = newest(db, ownerId, target, 'generate');
   if (last && isOpen(last)) return toRequest(services, ownerId, last);
-  if (!config.pictures.cloudflare) throw new ApiError('generation_unavailable');
+  if (!painterOf(services)) throw new ApiError('generation_unavailable');
   const quota = pictureQuota(services, ownerId);
   if (quota.refusedUntil || quota.used >= quota.limit) {
-    const resetsAt = nextRequestAt(services, ownerId, quota.limit);
+    const resetsAt = quota.painter ? quota.resetsAt : nextRequestAt(services, ownerId, quota.limit);
     throw new ApiError('picture_quota', undefined, { resetsAt });
   }
   return create(services, ownerId, { target, bookId, kind: 'generate', anotherAngleOf });
@@ -395,6 +396,7 @@ export interface NewCandidate
   doubtful: boolean;
   closeToReference: boolean;
   chapterIds: Id[];
+  drawnBy?: string;
 }
 
 /** Stores what a job found and closes its request in one transaction. A second run replaces the first. */
@@ -407,7 +409,7 @@ export const finishRequest = async (
   const { db, events } = services;
   const rows: { columns: PictureColumns; chapterIds: Id[] }[] = [];
   for (const candidate of candidates) {
-    const { picture, doubtful, closeToReference, chapterIds, ...rest } = candidate;
+    const { picture, doubtful, closeToReference, chapterIds, drawnBy, ...rest } = candidate;
     const stored = await storeFiles(services, ownerId, picture);
     rows.push({
       columns: {
@@ -415,6 +417,7 @@ export const finishRequest = async (
         ...stored,
         doubtful: doubtful ? 1 : 0,
         close_to_reference: closeToReference ? 1 : 0,
+        drawn_by: drawnBy ?? null,
       },
       chapterIds,
     });
