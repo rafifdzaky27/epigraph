@@ -159,6 +159,7 @@ export const imagePrompt = (
             : 'The reference images show the right shape and proportions of the subject. Keep those, but make a new composition and do not copy a reference.',
         ]
       : []),
+    ...(subject.kind === 'character' || MOMENTS.has(subject.kind) ? ['Everybody is dressed.'] : []),
     'Painterly book illustration, detailed, natural light. No text, no watermark, no signature.',
   ].join(' ');
 
