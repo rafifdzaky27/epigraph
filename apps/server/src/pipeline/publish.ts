@@ -426,7 +426,8 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
   if (blocks.length === 0) throw new JobError('ai_cancelled', { reason: 'cancelled', retry: true });
 
   const body = RecapBody.parse({
-    version: RECAP_VERSION,
+    // Without a wish no picture ever comes, so such a recap counts as outdated and its parts are written once more.
+    version: wishes.length > 0 ? RECAP_VERSION : RECAP_VERSION - 1,
     summary: clip(output.summary, MAX_SUMMARY),
     blocks,
     explained,

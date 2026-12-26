@@ -805,6 +805,37 @@ describe('recaps of an earlier version', () => {
     expect(services.engine.calls).toHaveLength(calls);
   });
 
+  it('include one that asked for no picture, but only once', async () => {
+    const plain = () => partsOf(1).points.map((point) => ({ ...point, visual: null }));
+    const isPlain = { on: false };
+    const { services, db, row, again } = await setUpOld({
+      answer: ({ task }) => (task === 'recap' && isPlain.on ? { ...partsOf(1), points: plain() } : undefined),
+    });
+    const planned = () => {
+      services.jobs.added.length = 0;
+      planOutdated(services);
+      return services.jobs.added.map((job) => job.targetId);
+    };
+    isPlain.on = true;
+    await again(1);
+    expect(db.prepare('SELECT wishes FROM recaps WHERE id = ?').pluck().get(row(1)?.id)).toBe('[]');
+    // Written again without a wish too, so it stays as it is.
+    expect(planned()).toEqual([row(0)?.id]);
+  });
+
+  it('include a new recap without a picture wish', async () => {
+    const test = setup([0], {
+      answer: ({ task }) =>
+        task === 'recap'
+          ? { ...base(0), points: base(0).points.map((point) => ({ ...point, visual: null })) }
+          : undefined,
+    });
+    await recap(test.services, test.ownerId, 0);
+    test.services.jobs.added.length = 0;
+    planOutdated(test.services);
+    expect(test.services.jobs.added).toHaveLength(1);
+  });
+
   it('stay as they are when the new parts are not safe', async () => {
     const isAgain = { on: false };
     const { again, row } = await setUpOld({
