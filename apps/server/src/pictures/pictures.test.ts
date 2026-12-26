@@ -1047,6 +1047,18 @@ describe('pictures of a recap', () => {
     // The moment is hidden together with the face that it shows.
     const face = visibleRow(test.db, test.ownerId, 'image', card()?.heroImageId as Id)?.data;
     expect(scene()?.deps).toEqual(expect.arrayContaining(face?.deps ?? ['missing']));
+
+    // A moment that does not name her gets her portrait too, because the recap of the chapter does.
+    const other = withWish(test, null);
+    expect(other.wish.caption).not.toContain('Odile');
+    expect(JSON.stringify(other.read()?.body)).toContain('Odile');
+    const wish = { ...other.wish, drawing: 'A woman reads at a desk.' };
+    test.db
+      .prepare('UPDATE recaps SET wishes = ? WHERE id = ?')
+      .run(JSON.stringify([wish]), other.read()?.id);
+    await other.work();
+    expect(orders).toHaveLength(3);
+    expect(orders[2]?.references).toHaveLength(1);
   });
 
   it('sends no portrait of somebody whom the text leaves out', async () => {

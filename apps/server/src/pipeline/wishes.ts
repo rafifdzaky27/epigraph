@@ -5,7 +5,7 @@ import type { Db } from '../db/index';
 export const SEARCH_VERSION = 2;
 
 /** A higher number has the drawings of recaps made again, because the drawings have become better. */
-export const DRAWING_VERSION = 3;
+export const DRAWING_VERSION = 4;
 
 /** A higher number has the fan art of recaps judged once more, because the rules have become stricter. */
 export const JUDGE_VERSION = 1;
