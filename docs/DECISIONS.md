@@ -114,7 +114,7 @@ These win over the design specification and the research notes when they disagre
 - The text for a drawing also gets how whole peoples and ranks look and dress, from the cards of groups and terms. No fact about a single person repeats such a custom, so without this the picture breaks it.
 - Codex is an agent, so it runs without a terminal, web, plugins and hooks, with an empty environment and in an empty folder. The text of a book must not be able to start anything on the server.
 - `drawn_by` says which service drew a picture. When Codex takes over, everything that another service drew is drawn again, cards first. The old picture stays until the new one is right. Nothing is drawn again the other way round.
-- Codex has limits of its own, which the owner uses for other work too. Drawings that nobody waits for stop at 80% of either window, and drawings that the reader asks for at 97%. Settings shows them apart from those of Claude.
+- Codex has limits of its own, which the owner uses for other work too. Drawings that nobody waits for stop at `DRAWINGS_WAIT_FROM` of either window (normally 80%, at 96% while the first drawings of a library are made), and drawings that the reader asks for at 97%. Settings shows them apart from those of Claude.
 - The app looks at its own drawings for mistakes (an extra head or arm, things of another age, another action) and draws up to three times. Without a good one the recap has no drawing.
 - `SEARCH_VERSION` in `pipeline/wishes.ts`: with a higher number, recaps with fewer than two pictures search once more at the next start, and lose their old drawings.
 - `DRAWING_VERSION` in `pipeline/wishes.ts`: with a higher number, the drawings of recaps are made again. The old one stays until a new one comes out right.

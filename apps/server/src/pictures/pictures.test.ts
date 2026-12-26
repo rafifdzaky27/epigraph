@@ -4,6 +4,7 @@ import {
   type AiDrawingBrief,
   type AiPictureCheck,
   type AiVisualFacts,
+  DRAWINGS_WAIT_FROM,
   ErrorBody,
   type Id,
   Image,
@@ -1118,7 +1119,7 @@ describe('pictures of a recap', () => {
     const test = setUp({ brief: BRIEF });
     const { orders, account } = withPainter(test);
     const resetsAt = new Date(Date.now() + 3_600_000).toISOString();
-    account.windows = [{ name: 'session', used: 0.85, resetsAt }];
+    account.windows = [{ name: 'session', used: DRAWINGS_WAIT_FROM, resetsAt }];
     const { recap } = withPerson(test);
     await expect(recap.work()).rejects.toMatchObject({ code: 'picture_quota', waitUntil: resetsAt });
     expect(orders).toHaveLength(0);

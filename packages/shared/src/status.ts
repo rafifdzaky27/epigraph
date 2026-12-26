@@ -87,7 +87,7 @@ export const PainterAccount = AiStatus.omit({ loginExpiresAt: true });
 export type PainterAccount = z.infer<typeof PainterAccount>;
 
 /** Drawings that nobody waits for leave the rest of each limit to the owner of the account. */
-export const DRAWINGS_WAIT_FROM = 0.8;
+export const DRAWINGS_WAIT_FROM = 0.96;
 
 export const PictureQuota = z.object({
   /** Requests of the last 24 hours, not pictures. One request makes four pictures. */
