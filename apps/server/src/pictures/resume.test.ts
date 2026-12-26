@@ -239,6 +239,46 @@ describe('pictures of cards in recaps', () => {
     ]);
   });
 
+  it('searches once more for a recap that an older search left with a drawing or nothing', async () => {
+    const { services, db, recaps, write, give, shown } = setUp('Tessa opens the door.');
+    const [drawing, painting] = [give(tessa), give(odile)];
+    db.prepare("UPDATE images SET origin = 'ai' WHERE id = ?").run(drawing);
+    const block = (imageId: Id) => ({ id: newId(), imageId, caption: 'The door', cardId: tessa });
+    const [poor, rich, edited] = recaps.map(({ id }) => id) as [Id, Id, Id];
+    const fill = (id: Id, blocks: ReturnType<typeof block>[]) => {
+      write(id, blocks);
+      renew(
+        db,
+        id,
+        blocks.map((item) => ({ blockId: item.id, cardId: null, searched: true, found: item.imageId })),
+      );
+    };
+    fill(poor, [block(drawing), block(painting)]);
+    fill(rich, [block(painting), block(painting)]);
+    const own = block(drawing);
+    fill(edited, [own]);
+    const at = '2026-01-01T00:00:00.000Z';
+    insertRow(db, 'recap_edits', { recap_id: edited, block_id: own.id, removed: 0, image_id: painting, at });
+    db.prepare("UPDATE recaps SET pictures_state = 'done'").run();
+    await resumePictureWork(services);
+    expect(shown().slice(0, 3)).toMatchObject([
+      [{ imageId: painting }],
+      [{ imageId: painting }, { imageId: painting }],
+      [{ imageId: painting }],
+    ]);
+    const searching = () =>
+      db.prepare<[], Id>("SELECT id FROM recaps WHERE pictures_state = 'searching'").pluck().all();
+    expect(searching()).toEqual([poor]);
+    expect(services.jobs.added.map((job) => job.targetId)).toContain(poor);
+
+    // The new search may end without a picture too. Then it is over.
+    db.prepare(
+      "UPDATE recaps SET pictures_state = 'done', wishes = json_set(wishes, '$[0].searched', 2) WHERE id = ?",
+    ).run(poor);
+    await resumePictureWork(services);
+    expect(searching()).toEqual([]);
+  });
+
   it('adds no face to a recap, because it explains nothing there', async () => {
     const { services, give, shown, addFacts } = setUp('Odile and Tessa open the door.', allOrds(4));
     addFacts(tessa);

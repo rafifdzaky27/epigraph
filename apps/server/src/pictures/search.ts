@@ -5,6 +5,7 @@ import { JobError } from '../jobs/index';
 import type { Services } from '../services';
 import { checkPictures, screenPictures, USABLE_FIT, type Verdict } from './check';
 import { download } from './download';
+import { createRanking } from './named';
 import { distance, type Prepared, preparePicture } from './prepare';
 import { storePrepared } from './store';
 import { chaptersOf, requireTicked, type Subject } from './subject';
@@ -197,7 +198,8 @@ export const findFanArt = async (
   const { keep = () => true, taken = [], onRefused, isOwnSearch = false } = options;
   const check = () => requireTicked(services.db, ownerId, chaptersOf(subject));
   const search = { fresh, check, ...(signal && { signal }) };
-  const hits = (await searchAll(services, queries, search)).filter(
+  const rank = createRanking(services.db, ownerId, subject.bookId, queries);
+  const hits = rank(await searchAll(services, queries, search)).filter(
     (hit) => !seen.has(hit.image) && keep(hit),
   );
   const waiting = [...new Map(hits.map((hit) => [hit.image, hit])).values()].slice(0, limit * 3);

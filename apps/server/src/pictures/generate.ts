@@ -13,7 +13,7 @@ import { nextRev, transact } from '../db/index';
 import { promptContext, readChapterTexts, visibleRow } from '../db/visible';
 import { aiJobError, JobError, type JobHandler, type JobRun } from '../jobs/index';
 import type { Services } from '../services';
-import { checkPictures, type Verdict } from './check';
+import { checkPictures, USABLE_FIT, type Verdict } from './check';
 import { distance, type Prepared, preparePicture, smallJpeg } from './prepare';
 import {
   countRequest,
@@ -55,6 +55,8 @@ const REFERENCE_SIZE = 500;
 /** References that look alike make the result a copy of them. */
 const DIFFERENT = 14;
 const VERY_CLOSE = 10;
+/** A small model often draws an extra arm or head. So many tries for one that is right. */
+const DRAWING_TRIES = 3;
 /** Of the daily requests, half are for pictures that the reader asks for. */
 const KEPT_FOR_READER = 0.5;
 
@@ -127,6 +129,8 @@ const OPENING: Record<Subject['kind'], string> = {
   map: 'A view from high above over a landscape',
 };
 
+const MOMENTS = new Set<Subject['kind']>(['scene', 'place', 'group']);
+
 /** Written in code, so that the image service gets only checked facts from the book. */
 export const imagePrompt = (
   subject: Pick<Subject, 'kind'>,
@@ -136,6 +140,10 @@ export const imagePrompt = (
   [
     `${OPENING[subject.kind]}.`,
     ...facts.map((fact) => (/[.!?]$/.test(fact) ? fact : `${fact}.`)),
+    // Without this, a small model dresses people of any world in clothes of our time.
+    ...(MOMENTS.has(subject.kind)
+      ? ['Clothes, buildings and things all belong to the same world and age as this text, nothing newer.']
+      : []),
     ...(options.anotherAngle ? ['Seen from a different side, with a different pose and light.'] : []),
     ...(options.references > 0
       ? [
@@ -264,10 +272,11 @@ const checkGenerated = async (
   pictures: Prepared[],
   references: Uint8Array[],
   needs: Id[],
+  isDrawing = false,
 ): Promise<(Verdict | null)[]> => {
   try {
     const toCheck = pictures.map(({ screen }) => ({ data: screen, title: null }));
-    const options = { references, needs, signal: run.signal };
+    const options = { references, needs, isDrawing, signal: run.signal };
     return await checkPictures(services, run.ownerId, subject, toCheck, options);
   } catch (error) {
     run.signal.throwIfAborted();
@@ -282,18 +291,21 @@ interface Drawn {
   description: string | null;
 }
 
-/**
- * One picture that nobody has painted, or null without the image service or when the check does not find it
- * clearly safe. Without quota it throws picture_quota with the time of the next one.
- */
-const drawOne = async (
+interface Order {
+  lines: string[];
+  needs: Id[];
+  width: number;
+  height: number;
+}
+
+/** One picture from the image service. Without quota it throws picture_quota with the time of the next one. */
+const drawPaid = async (
   services: Services,
   run: JobRun,
   subject: Subject,
-  { lines, needs, width, height }: { lines: string[]; needs: Id[]; width: number; height: number },
-): Promise<Drawn | null> => {
-  const { db, config } = services;
-  if (!config.pictures.cloudflare || lines.length === 0) return null;
+  { lines, needs, width, height }: Order,
+): Promise<Prepared | undefined> => {
+  const { db } = services;
   const { used, limit } = pictureQuota(services, run.ownerId);
   const share = Math.floor(limit * (1 - KEPT_FOR_READER));
   const noQuota = () =>
@@ -306,24 +318,43 @@ const drawOne = async (
   paidDrawings.set(run.ownerId, (paid || GENERATED_PER_REQUEST) - 1);
   try {
     const prompt = imagePrompt(subject, lines, { references: 0, anotherAngle: false });
-    const [picture] = await generateAll(services, run, { prompt, width, height, references: [] }, needs, 1);
-    if (!picture) return null;
-    requireTicked(db, run.ownerId, needs);
-    const [verdict] = await checkGenerated(services, run, subject, [picture], [], needs);
-    if (verdict?.verdict !== 'safe') return null;
-    const chapterIds = [...new Set([...needs, ...verdict.chapterIds])];
-    return { picture, chapterIds, description: verdict.description };
+    return (await generateAll(services, run, { prompt, width, height, references: [] }, needs, 1))[0];
   } catch (error) {
     if (error instanceof JobError && error.code === 'picture_quota') {
       if (paid === 0) uncountRequest(services, run.ownerId);
       paidDrawings.delete(run.ownerId);
       throw noQuota();
     }
-    if (error instanceof JobError && error.code === 'generation_unavailable') return null;
+    if (error instanceof JobError && error.code === 'generation_unavailable') return undefined;
     throw error;
   } finally {
     forgetRequest(token);
   }
+};
+
+/**
+ * One picture that nobody has painted, or null without the image service or when no try is both clearly safe and
+ * drawn without a mistake. No picture is better than one that shows the wrong thing.
+ */
+const drawOne = async (
+  services: Services,
+  run: JobRun,
+  subject: Subject,
+  order: Order,
+): Promise<Drawn | null> => {
+  const { needs } = order;
+  if (!services.config.pictures.cloudflare || order.lines.length === 0) return null;
+  for (let attempt = 0; attempt < DRAWING_TRIES; attempt++) {
+    const picture = await drawPaid(services, run, subject, order);
+    if (!picture) return null;
+    requireTicked(services.db, run.ownerId, needs);
+    const [verdict] = await checkGenerated(services, run, subject, [picture], [], needs, true);
+    if (!verdict) return null;
+    if (verdict.verdict !== 'safe' || verdict.fit < USABLE_FIT) continue;
+    const chapterIds = [...new Set([...needs, ...verdict.chapterIds])];
+    return { picture, chapterIds, description: verdict.description };
+  }
+  return null;
 };
 
 /** A picture of a card for which nobody has drawn fan art, made from the facts that the card has already. */

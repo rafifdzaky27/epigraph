@@ -401,7 +401,7 @@ describe('search', () => {
       url: `${web.address}/somewhere`,
       img_src: img_src.startsWith('/') ? web.address + img_src : img_src,
       thumbnail_src,
-      title: null,
+      title: 'Tessa Venn',
     });
     offer(1, [
       hit('/page.png'),
@@ -911,6 +911,27 @@ describe('pictures of a recap', () => {
     expect(String(web.forms[0]?.get('prompt'))).toContain('A girl reads a thick book at a desk.');
     await recap.work();
     expect(web.forms).toHaveLength(1);
+  });
+
+  it('draws again when the drawing has a mistake, and shows none after three', async () => {
+    let fits = [2, 5];
+    const test = setUp({ check: () => ({ fit: fits.shift() ?? 2 }) });
+    const recap = withWish(test, null);
+    widen(test, recap);
+    await recap.work();
+    expect(web.forms).toHaveLength(2);
+    expect(recap.read()?.body?.blocks[1]).toMatchObject({ type: 'picture' });
+    const checks = test.services.engine.calls.filter((call) => call.task === 'picture_check');
+    expect(checks.every(({ prompt }) => prompt.includes('drawn by a program'))).toBe(true);
+    // The four pictures of one request are used up before the next one is counted.
+    expect(pictureQuota(test.services, test.ownerId).used).toBe(1);
+
+    fits = [];
+    const other = withWish(test, null);
+    widen(test, other);
+    await other.work();
+    expect(web.forms).toHaveLength(5);
+    expect(other.read()?.body?.blocks.some((block) => block.type === 'picture')).toBe(false);
   });
 
   it('takes no portrait and no poor picture for a moment', async () => {

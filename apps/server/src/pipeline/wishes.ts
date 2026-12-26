@@ -1,6 +1,9 @@
 import type { AiPictureWish, Id } from '@epigraph/shared';
 import type { Db } from '../db/index';
 
+/** A higher number lets recaps with too little to see search once more, because the search has become better. */
+export const SEARCH_VERSION = 2;
+
 /**
  * A picture that a recap would like to have. Stored with the recap until `recap_pictures` finds one. Then a
  * picture block with `blockId` goes directly after the block `afterBlockId`.
@@ -15,8 +18,8 @@ export interface PictureWish extends Pick<AiPictureWish, 'subject' | 'caption' |
   otherSearches?: string[];
   /** What to draw when nobody has painted the moment. Holds no names. */
   drawing?: string;
-  /** The search has ended without a picture. */
-  searched?: boolean;
+  /** The search has ended: the `SEARCH_VERSION` of that time, or true from before there was one. */
+  searched?: boolean | number;
   /** The picture that a search with these words found. Its caption is that of the wish. */
   found?: Id;
 }

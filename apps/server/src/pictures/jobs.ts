@@ -18,7 +18,7 @@ import { parseEpub } from '../epub/index';
 import { JobError, type JobHandler, type JobRun, leaveRoomThisWeek } from '../jobs/index';
 import { areTicked } from '../pipeline/evidence';
 import { planOutdated } from '../pipeline/outdated';
-import { type PictureWish, pictureWishes } from '../pipeline/wishes';
+import { type PictureWish, pictureWishes, SEARCH_VERSION } from '../pipeline/wishes';
 import type { Services } from '../services';
 import { cardJobKey, cardsWithoutPicture, mainCardsFirst } from './card-wishes';
 import { checkPictures, USABLE_FIT } from './check';
@@ -40,6 +40,8 @@ import { MAIN_FACTS, type Subject, subjectOf, wishSubject } from './subject';
 
 const SEARCH_LIMIT = 16;
 const WISH_LIMIT = 6;
+/** For each set of words. Few artists paint a moment, so it takes more pictures to find one than for a card. */
+const MOMENT_LIMIT = 16;
 /** As many as one call of the AI checks. */
 const CARD_BATCH = 8;
 /** More pictures of one card, so that not every recap shows the same. */
@@ -228,7 +230,7 @@ const fanArtFor = async (
   const usable: FoundPicture[] = [];
   let left = 0;
   for (const query of new Set([subject.query, ...(subject.otherQueries ?? [])])) {
-    const options = { limit: CARD_BATCH, signal: run.signal, queries: [query], seen };
+    const options = { limit: MOMENT_LIMIT, signal: run.signal, queries: [query], seen };
     const found = await findFanArt(services, run.ownerId, subject, options);
     left += found.filter((item) => item.verdict === 'doubtful').length;
     usable.push(...found.filter((item) => item.verdict === 'safe' && item.fit >= USABLE_FIT));
@@ -605,7 +607,7 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
       return { imageId: known.imageId, left: searched.left, ...(caption && { caption }) };
     });
     if (!result) return;
-    if (result.ended) wish.searched = true;
+    if (result.ended) wish.searched = SEARCH_VERSION;
     left += result.left;
   }
 

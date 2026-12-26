@@ -1,4 +1,4 @@
-import type { Card, Id } from '@epigraph/shared';
+import { type Card, type Id, normalizeText, sureNames } from '@epigraph/shared';
 import { holdsName } from '../db/holds-name';
 import type { Db } from '../db/index';
 import { promptContext, readChapterTexts } from '../db/visible';
@@ -57,5 +57,50 @@ export const createNamedTest = (
     const text = `${hit.title ?? ''} ${addressText(hit.page)}`.replaceAll('_', ' ');
     const holds = (name: string) => holdsName(text, name);
     return clear.some(holds) || (unclear.some(holds) && work.some(holds));
+  };
+};
+
+interface Result {
+  title: string | null;
+  page: string;
+}
+
+/** "spearman" and "spearmen", "fight" and "fighting". */
+const STEM = 5;
+const EVERYWHERE = new Set(['fan', 'art', 'the', 'and', 'with', 'from', 'for']);
+
+/**
+ * Puts search results in order before anybody looks at them. Some engines answer with recipes and spare parts,
+ * so what names neither the work nor anybody in it is left out, unless that would leave nothing. Those that share
+ * more words with the search come first.
+ */
+export const createRanking = (
+  db: Db,
+  ownerId: Id,
+  bookId: Id,
+  queries: readonly string[],
+): (<T extends Result>(hits: readonly T[]) => T[]) => {
+  const { title, series, author } = bookNames(db, ownerId, bookId);
+  const work = [title, series, author].filter((words): words is string => Boolean(words));
+  const names = [...new Set([...work, ...promptContext(db, ownerId, bookId).cards.flatMap(sureNames)])];
+  const common = new Set(work.flatMap((words) => normalizeText(words).split(' ')));
+  const stems = new Set(
+    queries
+      .flatMap((query) => normalizeText(query).split(' '))
+      .filter((word) => word.length > 2 && !EVERYWHERE.has(word) && !common.has(word))
+      .map((word) => word.slice(0, STEM)),
+  );
+  return (hits) => {
+    const rated = hits.map((hit) => {
+      const text = `${hit.title ?? ''} ${addressText(hit.page)}`.replace(/[_/-]+/g, ' ');
+      const words = normalizeText(text).split(' ');
+      return {
+        hit,
+        isNamed: names.some((name) => holdsName(text, name)),
+        shared: [...stems].filter((stem) => words.some((word) => word.startsWith(stem))).length,
+      };
+    });
+    const named = rated.filter(({ isNamed }) => isNamed);
+    return (named.length > 0 ? named : rated).sort((a, b) => b.shared - a.shared).map(({ hit }) => hit);
   };
 };

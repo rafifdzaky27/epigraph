@@ -1,12 +1,13 @@
 import { readFile } from 'node:fs/promises';
-import type { Id } from '@epigraph/shared';
+import type { Id, RecapBody } from '@epigraph/shared';
 import { type Db, nextRev, transact } from '../db/index';
+import { type PictureWish, SEARCH_VERSION } from '../pipeline/wishes';
 import type { Services } from '../services';
 import { cardJobKey, mainCardsFirst } from './card-wishes';
 import { removeMistaken } from './jobs';
 import { removeOrnaments } from './ornaments';
 import { paletteOfCopy } from './prepare';
-import { spreadPictures } from './recap-pictures';
+import { ENOUGH, spreadPictures } from './recap-pictures';
 
 /** Gives every picture without colours new ones, and passes them on to the books that show it. */
 const fillPalettes = async ({ db, files }: Services): Promise<void> => {
@@ -33,6 +34,50 @@ const fillPalettes = async ({ db, files }: Services): Promise<void> => {
       console.error(error);
     }
   }
+};
+
+/**
+ * Opens recaps for one more search that an earlier `SEARCH_VERSION` left with too little to see. The drawings of
+ * that time go, because nobody looked for mistakes in them. What the reader changed stays.
+ */
+const openForSearch = (db: Db): void => {
+  const recaps = db
+    .prepare<[], { id: Id; ownerId: Id; body: string; wishes: string }>(
+      `SELECT x.id, x.owner_id AS ownerId, x.body, x.wishes FROM recaps x
+       WHERE x.pictures_state IN ('done', 'searching') AND json_array_length(coalesce(x.wishes, '[]')) > 0`,
+    )
+    .all();
+  const isDrawn = db.prepare<[Id], 1>("SELECT 1 FROM images WHERE id = ? AND origin = 'ai'").pluck();
+  const isEdited = db
+    .prepare<[Id, Id], 1>('SELECT 1 FROM recap_edits WHERE recap_id = ? AND block_id = ?')
+    .pluck();
+  const save = db.prepare(
+    "UPDATE recaps SET body = ?, wishes = ?, pictures_state = 'searching', rev = ? WHERE id = ?",
+  );
+  transact(db, () => {
+    for (const recap of recaps) {
+      const body = JSON.parse(recap.body) as RecapBody;
+      const wishes = JSON.parse(recap.wishes) as PictureWish[];
+      const asked = new Set(wishes.map(({ blockId }) => blockId));
+      const blocks = body.blocks.filter(
+        (block) =>
+          block.type !== 'picture' ||
+          !asked.has(block.id) ||
+          isDrawn.get(block.imageId) === undefined ||
+          isEdited.get(recap.id, block.id) !== undefined,
+      );
+      const inPlace = new Set(blocks.map(({ id }) => id));
+      const open = wishes.filter(({ blockId }) => !inPlace.has(blockId));
+      const isOld = open.some(({ searched }) => searched && searched !== SEARCH_VERSION);
+      if (!isOld || wishes.length - open.length >= ENOUGH) continue;
+      for (const wish of open) {
+        delete wish.searched;
+        delete wish.found;
+      }
+      const rev = nextRev(db, recap.ownerId);
+      save.run(JSON.stringify({ ...body, blocks }), JSON.stringify(wishes), rev, recap.id);
+    }
+  });
 };
 
 const searchAgain = ({ db, jobs }: { db: Db; jobs: Services['jobs'] }): void => {
@@ -102,6 +147,7 @@ const spreadAgain = (db: Db): void => {
 export const resumePictureWork = async (services: Services): Promise<void> => {
   removeOrnaments(services.db);
   await fillPalettes(services);
+  openForSearch(services.db);
   searchAgain(services);
   releaseWaiting(services.db);
   judgeAgain(services);
