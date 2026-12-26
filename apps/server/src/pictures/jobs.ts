@@ -711,6 +711,14 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
     }
   }
 
+  /** Stores what there is so far. A drawing takes minutes, and a restart or an error must not lose it. */
+  const save = (state: 'done' | 'searching') => {
+    const rev = placePictures(db, run.ownerId, recap.id, placed, wishes, left, state);
+    if (rev === null) return;
+    events.publish(run.ownerId, { type: 'sync', rev: spreadPictures(db, run.ownerId) ?? rev });
+  };
+  if (placed.length > 0) save('searching');
+
   let noQuota: JobError | null = null;
   const explains = () => wishes.filter(({ blockId }) => inPlace.has(blockId)).length + fromWishes();
   const fromWishes = () => placed.filter(({ wish }) => wishes.includes(wish)).length;
@@ -721,6 +729,7 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
     try {
       const result = await fill(wish, () => drawingFor(services, run, recap, wish, drawing));
       if (!result) return;
+      save('searching');
     } catch (error) {
       if (!(error instanceof JobError) || error.code !== 'picture_quota') throw error;
       noQuota = error;
@@ -734,16 +743,13 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
       const result = await fill(wish, () => drawingFor(services, run, recap, wish, drawing));
       if (!result) return;
       if (result.ended) wish.drawn = DRAWING_VERSION;
+      save('searching');
     } catch (error) {
       if (!(error instanceof JobError) || error.code !== 'picture_quota') throw error;
       noQuota = error;
     }
   }
-  const state = noQuota ? 'searching' : 'done';
-  const rev = placePictures(db, run.ownerId, recap.id, placed, wishes, left, state);
-  if (rev !== null) {
-    events.publish(run.ownerId, { type: 'sync', rev: spreadPictures(db, run.ownerId) ?? rev });
-  }
+  save(noQuota ? 'searching' : 'done');
   transact(db, () => {
     for (const cardId of cardsWithoutPicture(db, run.ownerId, body?.cardIds ?? [])) {
       jobs.enqueue(run.ownerId, {

@@ -7,6 +7,7 @@ import {
   furthestRead,
   type Id,
   newId,
+  type RichText,
 } from '@epigraph/shared';
 import { ArrowCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ArrowCounterClockwise';
 import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
@@ -14,7 +15,7 @@ import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
 import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { useChapters, useMystery, useOps } from '../../data';
 import type { MysteryView } from '../../data/types';
@@ -29,6 +30,7 @@ import {
   IconButton,
   MyNotes,
   ReadingLine,
+  RichTextView,
   RowList,
   ScreenTitle,
   Section,
@@ -36,6 +38,7 @@ import {
   TextField,
   TextLink,
   useDraft,
+  useNamedTexts,
   useThumb,
 } from '../../ui';
 import { useViewParam } from '../mysteries/MysteryList';
@@ -66,23 +69,27 @@ const shortLabel = (chapter: Chapter) =>
     ? String(chapter.number)
     : `${chapterLabel(chapter).charAt(0)}${chapter.number ?? ''}`;
 
-const ClueRow = ({ clue, onDelete }: { clue: Clue; onDelete(): void }) => {
+const ClueRow = ({
+  bookId,
+  clue,
+  text,
+  onDelete,
+}: {
+  bookId: Id;
+  clue: Clue;
+  /** The text of the clue, with links to cards. */
+  text: RichText;
+  onDelete(): void;
+}) => {
   const chapter = useChapter(clue.chapterId);
   return (
     <div className={styles.clue}>
       <div className={styles.clueText}>
-        {clue.origin === 'user' ? (
-          <>
-            <p>{clue.text}</p>
-            {clue.quote && <blockquote className={styles.quote}>“{clue.quote}”</blockquote>}
-          </>
-        ) : (
-          <>
-            <p>{clue.text}</p>
-            {clue.quote && clue.quote !== clue.text && (
-              <blockquote className={styles.quote}>“{clue.quote}”</blockquote>
-            )}
-          </>
+        <p>
+          <RichTextView value={text} bookId={bookId} />
+        </p>
+        {clue.quote && (clue.origin === 'user' || clue.quote !== clue.text) && (
+          <blockquote className={styles.quote}>“{clue.quote}”</blockquote>
         )}
       </div>
       <div className={styles.clueSide}>
@@ -175,15 +182,21 @@ const ClueForm = ({
 };
 
 const Clues = ({
+  bookId,
   view,
   chapters,
   editor,
 }: {
+  bookId: Id;
   view: MysteryView;
   chapters: Chapter[];
   editor: Editor<ClueDraft>;
 }) => {
   const { mystery } = view;
+  const texts = useNamedTexts(
+    bookId,
+    useMemo(() => mystery.clues.map(({ text }) => ({ text, marks: [] })), [mystery.clues]),
+  );
   const { dispatch } = useOps();
   const [doomed, setDoomed] = useState<Id | null>(null);
   const byId = new Map(chapters.map((chapter) => [chapter.id, chapter]));
@@ -206,8 +219,14 @@ const Clues = ({
         <p className={styles.help}>No clues yet.</p>
       ) : (
         <RowList gap={10}>
-          {mystery.clues.map((clue) => (
-            <ClueRow key={clue.id} clue={clue} onDelete={() => setDoomed(clue.id)} />
+          {mystery.clues.map((clue, index) => (
+            <ClueRow
+              key={clue.id}
+              bookId={bookId}
+              clue={clue}
+              text={texts[index] ?? { text: clue.text, marks: [] }}
+              onDelete={() => setDoomed(clue.id)}
+            />
           ))}
         </RowList>
       )}
@@ -248,6 +267,11 @@ const Detail = ({ bookId, view }: { bookId: Id; view: MysteryView }) => {
   const solved = mystery.status === 'solved';
   const proposal = proposedAnswer(mystery);
   const accepted = acceptedAnswer(mystery);
+  const answerText = (accepted ?? proposal)?.text ?? '';
+  const [answer = { text: answerText, marks: [] }] = useNamedTexts(
+    bookId,
+    useMemo(() => [{ text: answerText, marks: [] }], [answerText]),
+  );
   const unseen = hasNewClue(mystery);
   const { id: mysteryId, theory } = mystery;
   const clueEditor = useEditor<ClueDraft>(`mystery.clue.${mysteryId}`);
@@ -271,7 +295,9 @@ const Detail = ({ bookId, view }: { bookId: Id; view: MysteryView }) => {
             <p className={styles.answer}>{mystery.readerAnswer}</p>
           ) : accepted ? (
             <>
-              <p className={styles.answer}>{accepted.text}</p>
+              <p className={styles.answer}>
+                <RichTextView value={answer} bookId={bookId} />
+              </p>
               <Sources chapterIds={accepted.sources.map((source) => source.chapterId)} />
             </>
           ) : (
@@ -280,7 +306,9 @@ const Detail = ({ bookId, view }: { bookId: Id; view: MysteryView }) => {
         </Section>
       ) : proposal ? (
         <Section title="Suggested answer" space={26} gap={6}>
-          <p className={styles.answer}>{proposal.text}</p>
+          <p className={styles.answer}>
+            <RichTextView value={answer} bookId={bookId} />
+          </p>
           <Sources chapterIds={proposal.sources.map((source) => source.chapterId)} />
           <StatusMessage
             icon={CheckCircleIcon}
@@ -301,7 +329,7 @@ const Detail = ({ bookId, view }: { bookId: Id; view: MysteryView }) => {
       ) : null}
       {/* An answer that arrives takes the place of the clues, but never of a clue that is being written. */}
       {chapters && ((!solved && !proposal) || clueEditor.isOpen) && (
-        <Clues view={view} chapters={chapters} editor={clueEditor} />
+        <Clues bookId={bookId} view={view} chapters={chapters} editor={clueEditor} />
       )}
 
       {cards.length > 0 && (

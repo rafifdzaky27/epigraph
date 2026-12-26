@@ -24,7 +24,9 @@
   content: "";
 }
 .card {
-  padding: 2px 4px;
+  /* The colour reaches past the word, and the full stop behind it stays where it belongs. */
+  margin: 0 -2px;
+  padding: 2px 3px;
   border-radius: var(--radius-mark);
   background: var(--color-highlight);
 }

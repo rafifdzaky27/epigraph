@@ -17,6 +17,8 @@ import {
   selectCardScenes,
   selectCards,
   selectChapters,
+  selectImage,
+  selectLeftBehind,
   selectLibrary,
   selectMysteries,
   selectMystery,
@@ -24,6 +26,7 @@ import {
   selectPreviously,
   selectRecap,
   selectRelationships,
+  selectStory,
   selectSuggestion,
   selectUpdatedCards,
 } from '../select';
@@ -135,6 +138,8 @@ export const fixtureHooks: DataHooks = {
   useBook: (bookId) => useRows((rows) => rows.book.get(bookId) ?? null, [bookId]),
   useChapters: (bookId) => useRows((rows) => selectChapters(rows, bookId), [bookId]),
   useRecap: (chapterId) => useRows((rows) => selectRecap(rows, chapterId), [chapterId]),
+  useLeftBehind: (bookId) => useRows((rows) => selectLeftBehind(rows, bookId), [bookId]),
+  useStory: (bookId, search) => useRows((rows) => selectStory(rows, bookId, search), [bookId, search]),
   usePreviously: (bookId) => useRows((rows) => selectPreviously(rows, bookId), [bookId]),
   useCards: (bookId, filter) =>
     useRows((rows) => selectCards(rows, bookId, filter), [bookId, filter?.kind, filter?.search]),
@@ -154,7 +159,7 @@ export const fixtureHooks: DataHooks = {
     return useMemo(() => ({ ...view, ask, cancel, retry }), [view, ask]);
   },
   useSuggestion: (bookId) => useRows((rows) => selectSuggestion(rows, bookId), [bookId]),
-  useImage: (imageId) => useRows((rows) => (imageId ? (rows.image.get(imageId) ?? null) : null), [imageId]),
+  useImage: (imageId) => useRows((rows) => selectImage(rows, imageId), [imageId]),
   useBookImages: (bookId) =>
     useRows((rows) => [...rows.image.values()].filter((image) => image.bookId === bookId), [bookId]),
   useSettings: () => useRows((rows) => [...rows.settings.values()][0], []),

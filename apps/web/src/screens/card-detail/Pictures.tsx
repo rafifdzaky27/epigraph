@@ -4,9 +4,8 @@ import { useState } from 'react';
 import { imageSource, useCardScenes, useConnection, useImage, useOps } from '../../data';
 import type { CardScene } from '../../data/types';
 import { paths } from '../../routes';
-import { AddPictureTile, Button, GalleryPicture, PictureViewer, Section } from '../../ui';
+import { AddPictureTile, Button, credit, GalleryPicture, PictureViewer, Section } from '../../ui';
 import styles from './CardDetail.module.css';
-import { pictureSource } from './words';
 
 /** The full-screen view of one clear picture of a card. */
 export const CardViewer = ({ card, image, onClose }: { card: Card; image: Image; onClose(): void }) => {
@@ -19,8 +18,9 @@ export const CardViewer = ({ card, image, onClose }: { card: Card; image: Image;
       height={image.height}
       alt={image.description ?? `Picture of ${card.name}`}
       caption={scene?.caption || card.name}
-      source={pictureSource(image)}
+      source={credit(image)}
       sourceUrl={image.sourceUrl}
+      detail={image.description}
       onClose={onClose}
     >
       {card.heroImageId !== image.id && (
@@ -67,7 +67,7 @@ const Tile = ({ imageId, name, onOpen }: { imageId: Id; name: string; onOpen(ima
         name={name}
         src={imageSource(image, 'thumb')}
         alt={image.description ?? `Picture of ${name}`}
-        source={pictureSource(image)}
+        source={credit(image)}
         hidden={image.blurOnly}
         onOpen={image.blurOnly ? reveal : () => onOpen(image)}
       />
@@ -100,7 +100,7 @@ const SceneTile = ({
         name={name}
         src={imageSource(image, 'thumb')}
         alt={caption || image.description || `Picture of ${name}`}
-        source={chapterLabel(chapter)}
+        source={image.origin === 'ai' ? `${chapterLabel(chapter)}, AI generated` : chapterLabel(chapter)}
         hidden={image.blurOnly}
         onOpen={image.blurOnly ? reveal : () => onOpen(image)}
       />

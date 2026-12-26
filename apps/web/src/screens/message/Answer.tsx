@@ -7,6 +7,7 @@ import { DiagramView } from '../../diagrams';
 import { paths } from '../../routes';
 import {
   ChapterSource,
+  credit,
   InlinePicture,
   PictureViewer,
   QuietLine,
@@ -23,10 +24,7 @@ const Picture = ({ block, bookId }: { block: PictureBlock; bookId: Id }) => {
   if (image.blurOnly) {
     return <QuietLine icon={EyeSlashIcon}>A picture is hidden because it may contain a spoiler.</QuietLine>;
   }
-  const source =
-    image.artist ??
-    image.sourceName ??
-    { book: 'From the book', ai: 'AI generated', fanart: 'Fan art', link: 'Added by link' }[image.origin];
+  const source = credit(image);
   const picture = {
     src: imageSource(image, 'screen'),
     width: image.width,

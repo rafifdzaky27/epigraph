@@ -111,7 +111,9 @@ it('says first that nothing can be saved, whatever else is wrong', () => {
   const connection = { state: 'offline', storage: 'memory', retry: nothing, signIn: nothing } as const;
   const { rerender } = show(<StatusBanner connection={connection} />);
   const banner = screen.getByRole('status');
-  expect(banner).toHaveTextContent('No internet, and this browser cannot save anything right now.');
+  expect(banner).toHaveTextContent(
+    'No connection to Epigraph, and this browser cannot save anything right now.',
+  );
   expect(banner).not.toHaveTextContent('stays readable');
   rerender(<StatusBanner connection={{ ...connection, state: 'login' }} />);
   expect(screen.getByRole('status')).toHaveTextContent(

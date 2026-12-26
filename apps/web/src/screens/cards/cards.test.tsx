@@ -30,7 +30,7 @@ it('finds a card by name and says when there is none', async () => {
   show(paths.cards(book));
   const [first] = cardsNow();
   if (!first) throw new Error('no fixture card');
-  const search = screen.getByRole('searchbox', { name: 'Search cards' });
+  const search = screen.getByRole('searchbox', { name: 'Search cards and recaps' });
   await userEvent.type(search, 'zzzz');
   expect(screen.getByText('No card for "zzzz" yet.')).toBeInTheDocument();
   const ask = screen.getByRole('link', { name: 'Ask about "zzzz"' });
@@ -44,7 +44,7 @@ it('says that a search looks at one kind only, and offers the others', async () 
   const person = cardsNow().find((card) => card.kind === 'character');
   if (!person) throw new Error('no fixture character');
   await userEvent.click(screen.getByRole('radio', { name: 'Places' }));
-  const search = screen.getByRole('searchbox', { name: 'Search cards' });
+  const search = screen.getByRole('searchbox', { name: 'Search cards and recaps' });
   await userEvent.type(search, person.name);
   expect(screen.getByText(new RegExp(`No card for "${person.name}" in Places`))).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Search all kinds' }));

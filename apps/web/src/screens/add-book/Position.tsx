@@ -49,8 +49,8 @@ export const Position = ({
       <h2 className="t-reading">Where are you now?</h2>
       <p className="t-body">
         {furthestRead(list) || !chapters.some((chapter) => chapter.titleHidden)
-          ? 'Tick your last chapter. Everything above it is ticked too.'
-          : 'Tick your last chapter. Everything above it is ticked too. Titles appear once a chapter is ticked.'}
+          ? 'Tick your last chapter. Everything above it is ticked too. Only ticked chapters are used, so nothing is spoiled.'
+          : 'Tick your last chapter. Everything above it is ticked too. Only ticked chapters are used, so nothing is spoiled. Titles appear once a chapter is ticked.'}
       </p>
       {ticked.size > 0 && (
         <QuietLine action={{ label: 'Untick all', onClick: () => onChange(new Set()) }}>

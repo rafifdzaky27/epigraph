@@ -29,6 +29,13 @@ it('asks before it shows unread titles, and keeps them hidden on the safe answer
   expect(toggle).toHaveAttribute('aria-checked', 'true');
 });
 
+it('changes which pictures are shown', () => {
+  open();
+  expect(screen.getByRole('radio', { name: /All pictures/ })).toBeChecked();
+  fireEvent.click(screen.getByRole('radio', { name: /Without AI drawings/ }));
+  expect(screen.getByRole('radio', { name: /Without AI drawings/ })).toBeChecked();
+});
+
 it('shows a new reading app key once and forgets it when the dialog closes', async () => {
   open();
   fireEvent.click(screen.getByRole('button', { name: 'Connect' }));

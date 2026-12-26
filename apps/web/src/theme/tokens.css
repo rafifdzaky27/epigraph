@@ -9,9 +9,9 @@
   --color-edge: #16110c;
   --color-text: #f5f0e8;
   --color-text-soft: #d0c6b9;
-  --color-accent: #b1cbe3;
+  --color-accent: #f0b76a;
   --color-on-accent: #16110c;
-  --color-highlight: #56616b;
+  --color-highlight: #6f522c;
   --color-glass: #33261b99;
   --color-glass-solid: #33261b;
 
@@ -133,4 +133,24 @@
     --column: 640px;
     --list-width: 300px;
   }
+}
+
+/* Chosen in Settings. Titles are large enough already, and the navigation keeps its size. */
+:root[data-text="large"] {
+  --text-name: 21px;
+  --text-recap: 21px;
+  --text-row: 20px;
+  --text-body: 19px;
+  --text-field: 18.5px;
+  --text-source: 18px;
+  --text-small: 17.5px;
+}
+:root[data-text="largest"] {
+  --text-name: 24px;
+  --text-recap: 24px;
+  --text-row: 23px;
+  --text-body: 21.5px;
+  --text-field: 21px;
+  --text-source: 20px;
+  --text-small: 19.5px;
 }

@@ -60,6 +60,7 @@ export const createFixtureStore = (
       tinyNovelRows({
         read: ticked.map((chapter) => chapter.ord),
         showUnreadTitles: settings?.showUnreadTitles ?? false,
+        pictures: settings?.pictures ?? 'all',
       }),
     );
     fresh.question = rows.question;

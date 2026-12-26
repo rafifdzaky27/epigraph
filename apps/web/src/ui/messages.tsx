@@ -123,7 +123,7 @@ export const StatusBanner = ({ connection, ai, settingsTo = paths.settings() }: 
       >
         {connection.state === 'online'
           ? 'This browser cannot save anything right now. Changes may be lost when you close the page.'
-          : `${signIn ? 'Your session has ended' : 'No internet'}, and this browser cannot save anything right now. What you write now is lost when you close the page.`}
+          : `${signIn ? 'Your session has ended' : 'No connection to Epigraph'}, and this browser cannot save anything right now. What you write now is lost when you close the page.`}
       </StatusMessage>
     );
   }
@@ -139,7 +139,7 @@ export const StatusBanner = ({ connection, ai, settingsTo = paths.settings() }: 
       // One line, because it stands above every screen and the app goes on without a connection.
       <div role="status">
         <QuietLine icon={WifiSlashIcon} action={{ label: 'Try again', onClick: connection.retry }}>
-          No internet. Saved pages still work.
+          No connection to Epigraph. Saved pages still work.
         </QuietLine>
       </div>
     );

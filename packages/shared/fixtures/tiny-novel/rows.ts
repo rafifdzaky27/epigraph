@@ -16,6 +16,7 @@ import {
   type MysteryAnswer,
   markText,
   type Palette,
+  type PicturesShown,
   parseChapterKey,
   type QuoteMatch,
   RECAP_VERSION,
@@ -135,6 +136,7 @@ export interface TinyNovelOptions {
   /** The `ord` of every ticked chapter. */
   read: Iterable<number>;
   showUnreadTitles?: boolean;
+  pictures?: PicturesShown;
   /** Accepts the proposed answer to the lamp mystery instead of leaving it for review. */
   acceptAnswer?: boolean;
 }
@@ -143,7 +145,7 @@ export const allOrds = (upTo = chapters.length - 1): number[] =>
   chapters.map((chapter) => chapter.ord).filter((ord) => ord <= upTo);
 
 export const tinyNovelRows = (options: TinyNovelOptions): SyncRow[] => {
-  const { showUnreadTitles = false, acceptAnswer = false } = options;
+  const { showUnreadTitles = false, pictures = 'all', acceptAnswer = false } = options;
   const read = new Set(options.read);
   const readOrds = allOrds().filter((ord) => read.has(ord));
   const rows: SyncRow[] = [];
@@ -173,7 +175,7 @@ export const tinyNovelRows = (options: TinyNovelOptions): SyncRow[] => {
       return targetId ? [{ phrase, target: kind, targetId }] : [];
     });
 
-  put('settings', { id: fixtureIds.settings, showUnreadTitles });
+  put('settings', { id: fixtureIds.settings, showUnreadTitles, pictures });
   put('series', { id: fixtureIds.series, name: SERIES_NAME });
   const furthest = readOrds.at(-1);
   put('book', {

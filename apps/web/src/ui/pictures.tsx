@@ -84,7 +84,7 @@ export const InlinePicture = ({
     <button
       type="button"
       onClick={onOpen}
-      aria-label={alt || caption ? `Open picture: ${alt || caption}` : 'Open picture'}
+      aria-label={alt || caption ? `Open picture: ${alt || caption}` : `Open picture, ${source}`}
       className={kind === 'book' ? styles.bookPicture : styles.scene}
       // An upright picture gets a taller frame, because people in it would lose their heads.
       style={

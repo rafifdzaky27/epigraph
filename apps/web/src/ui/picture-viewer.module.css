@@ -10,6 +10,8 @@
 }
 
 .bar {
+  display: flex;
+  justify-content: space-between;
   flex: none;
   padding: var(--safe-top) 16px 0 20px;
 }
@@ -29,11 +31,16 @@
 }
 .whole {
   display: grid;
+  place-content: center;
   place-items: center;
   overflow: hidden;
+  container-type: size;
 }
 .whole button {
-  display: contents;
+  display: grid;
+  place-items: center;
+  width: 100cqw;
+  height: 100cqh;
 }
 .whole img {
   width: auto;
@@ -42,6 +49,10 @@
   max-height: 100%;
   min-height: 0;
   cursor: zoom-in;
+}
+.whole .sideways {
+  max-width: 100cqh;
+  max-height: 100cqw;
 }
 .whole:has(:focus-visible) {
   outline: 2px solid var(--color-accent);
@@ -68,6 +79,9 @@
   margin: 0 auto;
   padding: 16px 20px max(28px, var(--safe-bottom));
   overflow-y: auto;
+}
+.detail {
+  padding-top: 4px;
 }
 .credit {
   display: flex;

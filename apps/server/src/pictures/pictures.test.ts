@@ -355,6 +355,22 @@ describe('search', () => {
     }
   });
 
+  it('does not take whoever saved a picture on Pinterest for its artist', async () => {
+    offer(3);
+    const body = web.search.body as { results: { author: string; engine?: string }[] };
+    const [saved, handle, plain] = body.results;
+    if (!saved || !handle || !plain) throw new Error('The search offers three pictures');
+    Object.assign(saved, {
+      author: 'Some Keeper (keeper7)',
+      engine: 'pinterest',
+      title: 'Study 0 of Tessa Venn',
+    });
+    Object.assign(handle, { author: 'jodoe (Jo Doe)', engine: 'artstation' });
+    Object.assign(plain, { author: 'JoDoe', engine: 'deviantart' });
+    const { candidates } = await setUp().search(card);
+    expect(candidates.map((item) => item.artist).sort()).toEqual(['Jo Doe', 'JoDoe', null]);
+  });
+
   it('takes the artist from the end of a title and holds it back with the picture', async () => {
     offer(2);
     const body = web.search.body as { results: { title: string }[] };

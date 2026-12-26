@@ -61,22 +61,34 @@
   z-index: -1;
   top: 0;
   left: 50%;
-  width: 100vw;
+  /* As wide as the picture is at this height. Filling the screen would cut a face at the eyes. */
+  width: max-content;
+  max-width: 100vw;
   height: var(--card-picture, 440px);
-  -webkit-mask-image: linear-gradient(
-    #000 68%,
-    rgb(0 0 0 / 0.844) 76%,
-    rgb(0 0 0 / 0.5) 84%,
-    rgb(0 0 0 / 0.156) 92%,
-    transparent
-  );
-  mask-image: linear-gradient(
-    #000 68%,
-    rgb(0 0 0 / 0.844) 76%,
-    rgb(0 0 0 / 0.5) 84%,
-    rgb(0 0 0 / 0.156) 92%,
-    transparent
-  );
+  -webkit-mask-image:
+    linear-gradient(to right, transparent, #000 14%, #000 86%, transparent),
+    linear-gradient(
+      #000 68%,
+      rgb(0 0 0 / 0.844) 76%,
+      rgb(0 0 0 / 0.5) 84%,
+      rgb(0 0 0 / 0.156) 92%,
+      transparent
+    );
+  mask-image:
+    linear-gradient(to right, transparent, #000 14%, #000 86%, transparent),
+    linear-gradient(
+      #000 68%,
+      rgb(0 0 0 / 0.844) 76%,
+      rgb(0 0 0 / 0.5) 84%,
+      rgb(0 0 0 / 0.156) 92%,
+      transparent
+    );
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+.cardPicture img {
+  width: auto;
+  max-width: 100%;
 }
 .cardPicture::after {
   bottom: auto;
@@ -115,9 +127,14 @@
 }
 
 @media (min-width: 768px) and (min-height: 500px) {
+  .homePicture {
+    width: calc(100vw - var(--content-x));
+  }
+  .cardPicture {
+    max-width: calc(100vw - var(--content-x));
+  }
   .homePicture,
   .cardPicture {
-    width: calc(100vw - var(--content-x));
     -webkit-mask-image:
       linear-gradient(to right, transparent, #000 16%, #000 84%, transparent),
       linear-gradient(#000 60%, transparent);
@@ -173,16 +190,25 @@
       linear-gradient(transparent 32%, color-mix(in srgb, var(--color-page) 80%, transparent) 62%);
   }
   .cardPicture {
-    inset: 0 0 0 auto;
+    inset: 0 0 auto auto;
+    max-height: 100%;
     /* Screens set where their text column ends, measured from the left edge of the window. */
     width: calc(100vw - var(--card-text-end, 798px) + 12px);
+    max-width: none;
     height: auto;
     -webkit-mask-image:
-      linear-gradient(to right, transparent, #000 42%), linear-gradient(to top, transparent, #000 30%);
+      linear-gradient(to right, transparent, #000 30%), linear-gradient(to top, transparent, #000 26%);
     mask-image:
-      linear-gradient(to right, transparent, #000 42%), linear-gradient(to top, transparent, #000 30%);
+      linear-gradient(to right, transparent, #000 30%), linear-gradient(to top, transparent, #000 26%);
     -webkit-mask-composite: source-in;
     mask-composite: intersect;
+  }
+  /* The whole picture in its own shape. Only a very wide one is cut at the sides. */
+  .cardPicture img {
+    width: 100%;
+    height: auto;
+    min-height: 46vh;
+    max-height: 100%;
   }
 }
 
@@ -283,7 +309,7 @@
   display: grid;
   place-items: center;
   width: 100%;
-  height: 130px;
+  aspect-ratio: 1.15;
   background: var(--color-fill-14);
   color: var(--color-text-soft);
 }

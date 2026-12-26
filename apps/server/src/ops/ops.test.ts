@@ -644,6 +644,8 @@ describe('small marks', () => {
     expect(send({ type: 'settings.update', payload: { showUnreadTitles: true } })).toBeNull();
     const title = chapters.find((chapter) => chapter.ord === 9)?.title;
     expect(row('chapter', chapterId(9))).toMatchObject({ title, titleHidden: false });
+    expect(send({ type: 'settings.update', payload: { pictures: 'no_ai' } })).toBeNull();
+    expect(row('chapter', chapterId(9))).toMatchObject({ title });
   });
 
   it('never lie in the future, because that would hide later updates', () => {

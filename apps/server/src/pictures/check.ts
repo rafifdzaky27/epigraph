@@ -54,8 +54,8 @@ ${VERDICTS}
 FIT, how well the picture would serve as the one small portrait by which the reader remembers the subject
 - 5: a finished colour illustration. For a person: the face is large and clear, seen from the front or turned a little, with both eyes visible.
 - 4: the same with a small weakness, such as a small face, a face in profile or a simple style.
-- 3: usable: a careful drawing without colour, a rough colour sketch, or a figure far away.
-- 2: poor: a 3D model without colour, a sculpture or figurine, a model or character sheet with several views, a map, a photo of somebody in costume, a joke or doll-like version, a scribble, a face that is hidden, cut off or turned away.
+- 3: usable: a careful drawing without colour, a rough colour sketch, a flat cartoon, or a figure far away.
+- 2: poor: a 3D model without colour, a sculpture or figurine, a model or character sheet with several views, a map, a photo of somebody in costume or of a real hand or thing, a screenshot of a web page, a picture with a logo of a program or shop across it, clothes of our own time, a joke or doll-like version, a scribble, a face that is hidden, cut off or turned away.
 - 1: useless for this.
 
 ${FIELDS}`;
@@ -78,7 +78,7 @@ FIT, how much the picture helps to imagine what the sentence says
 - 5: this very moment, place or thing, clearly visible and finished.
 - 4: the same with a weakness, or the right people in the right place doing something close to it.
 - 3: the right place, city, creature, armour or thing, or the same kind of action, so that the reader can imagine where they are or what they face.
-- 2: the right people, but at another time or doing something else, because that would mislead the reader; only a portrait or somebody posing; a pencil sketch, a photo of a sheet of paper, of somebody in costume or of a thing that a fan made, a figurine, a map without the place, a model sheet, a joke or doll-like version.
+- 2: the right people, but at another time or doing something else, because that would mislead the reader; only a portrait or somebody posing; a pencil sketch, a photo of a sheet of paper, of somebody in costume or of a thing that a fan made, a screenshot of a web page, a figurine or 3D model, a person, a creature or armour alone before an empty background, a mood that is the opposite of the text, such as a cheerful team in a hopeless chapter, a map without the place, a model sheet, a joke or doll-like version.
 - 1: useless for this.
 
 ${FIELDS}`;

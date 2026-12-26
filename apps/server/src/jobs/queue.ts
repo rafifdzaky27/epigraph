@@ -50,6 +50,11 @@ const SLOTS: readonly { kinds: readonly JobKind[] }[] = [{ kinds: ['question'] }
 const MINUTE = 60_000;
 /** Wait before the second and the third try. */
 const BACKOFF_MS = [MINUTE, 5 * MINUTE];
+/**
+ * A recap goes on for half a day while the server has no internet. Later recaps wait for it, because they need what
+ * it knows.
+ */
+const OUTAGE = { tries: 24, waitMs: 30 * MINUTE };
 /** The clock can jump after the machine slept, and a new login has no event. So look at least this often. */
 const LOOK_AGAIN_MS = MINUTE;
 /** The container gets 30 seconds to stop. The engine needs up to 5 of them to end its process. */
@@ -67,15 +72,17 @@ const reasonOf = (error: unknown): AiFailureReason | null => {
 
 /** Milliseconds until the next try, or null when there is none. */
 const retryDelay = (job: JobRow, error: unknown): number | null => {
-  if (!(error instanceof JobError) || job.attempts >= JOB_MAX_ATTEMPTS) return null;
+  if (!(error instanceof JobError)) return null;
   const reason = reasonOf(error);
+  const isOutage = job.kind === 'recap' && reason === 'temporary';
+  if (job.attempts >= (isOutage ? OUTAGE.tries : JOB_MAX_ATTEMPTS)) return null;
   if (reason === 'bad_output') return job.attempts === 1 ? 0 : null;
   // The ticks changed while it ran. Waiting would only hold up the later recaps of the book.
   if (reason === 'cancelled' && error.retry) return 0;
   const later = error.retry || reason === 'temporary' || reason === 'timed_out';
   if (!later || job.kind === 'question') return null;
   // Spread a little, so that jobs which failed together do not return together.
-  return (BACKOFF_MS[job.attempts - 1] ?? 0) * (1 + Math.random() * 0.2);
+  return (BACKOFF_MS[job.attempts - 1] ?? OUTAGE.waitMs) * (1 + Math.random() * 0.2);
 };
 
 export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {

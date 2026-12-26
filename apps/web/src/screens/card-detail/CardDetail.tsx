@@ -2,12 +2,14 @@ import type { Id, Image } from '@epigraph/shared';
 import { ArrowsOutIcon } from '@phosphor-icons/react/dist/csr/ArrowsOut';
 import { ImageIcon } from '@phosphor-icons/react/dist/csr/Image';
 import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
+import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash';
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { type CardView, imageSource, useCard, useChapters, useImage, useOps } from '../../data';
 import { paths } from '../../routes';
 import {
   Button,
+  credit,
   cx,
   DiscardButton,
   EmptyState,
@@ -33,7 +35,7 @@ import { EditCard } from './EditCard';
 import { addChange, type Changes, chaptersOf, draftOf, opsOf, type Problems, problemsOf } from './edit';
 import { CardViewer, Gallery, useReveal } from './Pictures';
 import { Timeline } from './Timeline';
-import { KIND_NAMES, pictureSource, relationsFrom, SUMMARY_HEADINGS } from './words';
+import { KIND_NAMES, relationsFrom, SUMMARY_HEADINGS } from './words';
 
 const HeroPicture = ({ image, name, onFailed }: { image: Image; name: string; onFailed(): void }) => {
   const { reveal, waiting } = useReveal(image.id);
@@ -161,7 +163,7 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
                 {picture && !picture.blurOnly && (
                   <span className={styles.source}>
                     <ImageIcon size={17} aria-hidden />
-                    {pictureSource(picture)}
+                    {credit(picture)}
                   </span>
                 )}
               </div>
@@ -234,11 +236,22 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
                 Edit
               </Button>
               <Button variant="outline" icon={ImageIcon} to={paths.imagePicker(bookId, { cardId: card.id })}>
-                {hero ? 'Change picture' : 'Add picture'}
+                {card.heroImageId ? 'Change picture' : 'Add picture'}
               </Button>
               {picture && !picture.blurOnly && (
                 <Button variant="outline" icon={ArrowsOutIcon} onClick={() => setViewing(picture.id)}>
                   View full screen
+                </Button>
+              )}
+              {picture && (
+                <Button
+                  variant="outline"
+                  icon={TrashIcon}
+                  onClick={() =>
+                    dispatch({ type: 'card.set_hero', payload: { cardId: card.id, imageId: null } })
+                  }
+                >
+                  Remove picture
                 </Button>
               )}
             </div>

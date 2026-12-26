@@ -9,6 +9,7 @@ import type {
   ImageFiles,
   Mystery,
   Palette,
+  PicturesShown,
   Question,
   RecapBody,
   Rev,
@@ -234,7 +235,7 @@ const latest = (times: string[]): string => times.sort().at(-1) ?? '';
 
 /** Columns of a table row. JSON columns are text and flags are 0 or 1. */
 interface RawRows {
-  settings: { id: Id; rev: Rev; show_unread_titles: number };
+  settings: { id: Id; rev: Rev; show_unread_titles: number; pictures: PicturesShown };
   series: { id: Id; rev: Rev; name: string };
   book: {
     id: Id;
@@ -836,7 +837,12 @@ const buildImages = (read: Reader, images: RawRows['image'][]): Image[] => {
 };
 
 const BUILDERS: { [T in SyncType]: (read: Reader, rows: RawRows[T][]) => EntityMap[T][] } = {
-  settings: (_, rows) => rows.map((row) => ({ id: row.id, showUnreadTitles: row.show_unread_titles === 1 })),
+  settings: (_, rows) =>
+    rows.map((row) => ({
+      id: row.id,
+      showUnreadTitles: row.show_unread_titles === 1,
+      pictures: row.pictures,
+    })),
   series: (_, rows) => rows.map(({ id, name }) => ({ id, name })),
   book: buildBooks,
   chapter: buildChapters,

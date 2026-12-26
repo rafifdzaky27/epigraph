@@ -12,12 +12,15 @@ export const rememberUndrawn = (db: Db, cardId: Id): void => {
   db.prepare('UPDATE picture_rounds SET undrawn = ? WHERE card_id = ?').run(CARD_DRAWING_VERSION, cardId);
 };
 
+/** Words for ideas have nothing to show. A storm or a piece of clothing has: then a fact says how it looks. */
+const CAN_BE_DRAWN = 'EXISTS (SELECT 1 FROM card_facts f WHERE f.card_id = c.id AND f.visual = 1)';
+
 /** True for a card without a picture that was searched, and whose drawings only earlier rules refused. */
 export const mayBeDrawnNow = (db: Db, cardId: Id): boolean =>
   db
     .prepare(
       `SELECT 1 FROM cards c JOIN picture_rounds p ON p.card_id = c.id
-       WHERE c.id = ? AND c.kind <> 'term' AND c.deleted_at IS NULL AND c.hero_image_id IS NULL
+       WHERE c.id = ? AND (c.kind <> 'term' OR ${CAN_BE_DRAWN}) AND c.deleted_at IS NULL AND c.hero_image_id IS NULL
          AND c.user_hero_image_id IS NULL AND c.user_hero_removed = 0 AND coalesce(p.undrawn, 0) < ?`,
     )
     .get(cardId, CARD_DRAWING_VERSION) !== undefined;
@@ -57,8 +60,7 @@ export const hasPoorDrawing = (db: Db, cardId: Id, painter: Painter | null): boo
     .get(cardId, painter.name) !== undefined;
 
 /**
- * Cards of a recap that need a picture: without any, or with a drawing for which fan art may be found now. Words
- * for ideas have nothing to show.
+ * Cards of a recap that need a picture: without any, or with a drawing for which fan art may be found now.
  */
 export const cardsWithoutPicture = (db: Db, ownerId: Id, cardIds: readonly Id[]): Id[] => {
   const chosen = db
@@ -66,9 +68,10 @@ export const cardsWithoutPicture = (db: Db, ownerId: Id, cardIds: readonly Id[])
       'SELECT user_hero_removed = 1 OR user_hero_image_id IS NOT NULL FROM cards WHERE id = ?',
     )
     .pluck();
+  const looks = db.prepare<[Id], number>(`SELECT 1 FROM cards c WHERE c.id = ? AND ${CAN_BE_DRAWN}`).pluck();
   return cardIds.filter((id) => {
     const card = visibleRow(db, ownerId, 'card', id)?.data;
-    if (!card || card.kind === 'term' || chosen.get(id) === 1) return false;
+    if (!card || (card.kind === 'term' && !looks.get(id)) || chosen.get(id) === 1) return false;
     return (!card.heroImageId || isDrawn(db, card.heroImageId)) && wantsSearch(db, card);
   });
 };

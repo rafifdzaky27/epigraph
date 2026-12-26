@@ -52,6 +52,7 @@ it('shows the whole recap with its picture, cards and mysteries', async () => {
     .getAllByRole('heading', { level: 2 })
     .map((heading) => heading.textContent);
   expect(headings).toEqual([
+    'In short',
     'What happens',
     'Who is in this chapter',
     'If something is unclear',

@@ -34,3 +34,15 @@
 .note {
   padding-block: var(--space-m) var(--space-s);
 }
+
+.choices {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 12px 0;
+  border: 0;
+}
+
+.choices legend {
+  padding: 0;
+}

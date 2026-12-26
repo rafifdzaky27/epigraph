@@ -1,4 +1,4 @@
-import { type Book, type Chapter, furthestRead, nextToRead } from '@epigraph/shared';
+import { type Book, type Chapter, chapterLabel, furthestRead, nextToRead } from '@epigraph/shared';
 import { ArrowUpIcon } from '@phosphor-icons/react/dist/csr/ArrowUp';
 import { BookBookmarkIcon } from '@phosphor-icons/react/dist/csr/BookBookmark';
 import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
@@ -7,7 +7,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { imageSource, useLibrary, useOps, useSession, useSuggestion } from '../../data';
 import { paths } from '../../routes';
-import { Button, CoverPicture, cx, openKeyboard, ReadingLine, StatusMessage } from '../../ui';
+import { Button, CoverPicture, cx, openKeyboard, QuietLine, ReadingLine, StatusMessage } from '../../ui';
 import { useQuestionDraft } from '../ask/storage';
 import styles from './book-home.module.css';
 import { ChangePicture } from './ChangePicture';
@@ -55,14 +55,39 @@ const AskLink = ({ book, chapters, label }: { book: Book; chapters: readonly Cha
   );
 };
 
+/** A second tap so soon was meant for the chapter that the button named before. */
+const SAME_TAP_MS = 1000;
+
 const NextStep = ({ book, chapters }: { book: Book; chapters: readonly Chapter[] }) => {
+  const [ticked, setTicked] = useState<{ list: readonly Chapter[]; at: number } | null>(null);
   const suggestion = useSuggestion(book.id);
   const { dispatch } = useOps();
-  const tick = (list: readonly Chapter[]) =>
+  const setRead = (list: readonly Chapter[], read: boolean) =>
     dispatch({
-      type: 'read.tick',
+      type: read ? 'read.tick' : 'read.untick',
       payload: { bookId: book.id, chapterIds: list.map((chapter) => chapter.id) },
     });
+  const tick = (list: readonly Chapter[]) => {
+    if (ticked && Date.now() - ticked.at < SAME_TAP_MS) return;
+    setRead(list, true);
+    setTicked({ list, at: Date.now() });
+  };
+  const [first] = ticked?.list ?? [];
+  const undo = ticked && first && (
+    <QuietLine
+      action={{
+        label: 'Undo',
+        onClick: () => {
+          setRead(ticked.list, false);
+          setTicked(null);
+        },
+      }}
+    >
+      {ticked.list.length === 1
+        ? `${chapterLabel(first)} is ticked.`
+        : `${ticked.list.length} chapters are ticked.`}
+    </QuietLine>
+  );
   if (suggestion && suggestion.toTick.length > 0) {
     const [first, ...others] = suggestion.toTick;
     return (
@@ -86,11 +111,14 @@ const NextStep = ({ book, chapters }: { book: Book; chapters: readonly Chapter[]
   }
   const next = nextToRead(chapters);
   return (
-    next && (
-      <Button variant="main" icon={CheckIcon} onClick={() => tick([next])}>
-        {`Mark ${chapterInSentence(next)} as read`}
-      </Button>
-    )
+    <>
+      {next && (
+        <Button variant="main" icon={CheckIcon} onClick={() => tick([next])}>
+          {`Mark ${chapterInSentence(next)} as read`}
+        </Button>
+      )}
+      {undo}
+    </>
   );
 };
 

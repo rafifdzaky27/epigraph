@@ -7,6 +7,7 @@ import {
   MysteryStatus,
   NoteTarget,
   Origin,
+  PICTURES_SHOWN,
   RelationshipType,
 } from './enums';
 import { ErrorCode } from './errors';
@@ -52,6 +53,8 @@ export const Settings = z.object({
   id: Id,
   /** Show titles of chapters and parts that are not read yet. */
   showUnreadTitles: z.boolean(),
+  /** Which pictures the screens show. A copy on a device from before this setting has none, which means all. */
+  pictures: z.enum(PICTURES_SHOWN),
 });
 export type Settings = z.infer<typeof Settings>;
 

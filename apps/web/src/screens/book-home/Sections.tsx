@@ -17,6 +17,7 @@ import {
   useBookImages,
   useCards,
   useImage,
+  useLeftBehind,
   useMysteries,
   usePreviously,
   useRecap,
@@ -40,6 +41,7 @@ import {
 } from '../../ui';
 import { FailedRecap } from '../chapter-recap/RecapStatus';
 import { MysteryRows, useWorkWaits } from '../chapter-recap/shared';
+import { proposedAnswer } from '../mysteries/summary';
 import styles from './book-home.module.css';
 import { chapterInSentence } from './position';
 
@@ -128,6 +130,25 @@ const Previously = ({ bookId, chapters }: SectionProps) => {
   );
 };
 
+/** The threads of the story that the latest chapters leave alone. */
+const LeftBehind = ({ bookId }: { bookId: Id }) => {
+  const people = useLeftBehind(bookId);
+  if (!people?.length) return null;
+  return (
+    <Section title="Where you left the others" space={26}>
+      {people.map(({ card, chapter, summary }) => (
+        <div key={card.id} className={styles.chapter}>
+          <ChapterSource
+            to={paths.chapterRecap(bookId, chapter.id)}
+            label={`${card.name}, last in ${chapterLabel(chapter)}`}
+          />
+          <p className="t-recap">{summary}</p>
+        </div>
+      ))}
+    </Section>
+  );
+};
+
 const SHOWN_NOW = 6;
 
 const NowCard = ({ bookId, card }: { bookId: Id; card: Card }) => (
@@ -145,7 +166,7 @@ const useNow = ({ bookId, chapters }: SectionProps): Card[] => {
       (kind === 'character' ? 0 : 2) + (heroImageId && visible.has(heroImageId) ? 0 : 1);
     return (ids ?? [])
       .flatMap((id) => cards?.find((card) => card.id === id) ?? [])
-      .sort((a, b) => place(a) - place(b))
+      .sort((a, b) => place(a) - place(b) || b.facts.length - a.facts.length)
       .slice(0, SHOWN_NOW);
   }, [ids, cards, images]);
 };
@@ -170,7 +191,8 @@ const WhoIsWho = ({ bookId, chapters, cards }: SectionProps & { cards: readonly 
 const OPEN_MYSTERIES = 3;
 
 const OpenMysteries = ({ bookId, chapters }: SectionProps) => {
-  const mysteries = useMysteries(bookId, { view: 'open' });
+  // One with a suggested answer waits in Mysteries for a yes or a no.
+  const mysteries = useMysteries(bookId, { view: 'open' })?.filter((mystery) => !proposedAnswer(mystery));
   if (!mysteries?.length) return null;
   return (
     <Section title="Open mysteries" space={26}>
@@ -221,6 +243,7 @@ export const Sections = ({ bookId, chapters }: SectionProps) => {
   return (
     <>
       <Previously bookId={bookId} chapters={chapters} />
+      <LeftBehind bookId={bookId} />
       <WhoIsWho bookId={bookId} chapters={chapters} cards={now} />
       <OpenMysteries bookId={bookId} chapters={chapters} />
       <UpdatedCards bookId={bookId} above={now} />

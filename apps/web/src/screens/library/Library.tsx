@@ -90,7 +90,7 @@ export const Library = () => {
           {books.length === 0 ? (
             <EmptyState
               title="No books yet."
-              detail="Add an EPUB. Epigraph finds its chapters and pictures."
+              detail="Add the EPUB of a novel and tick what you have read. Epigraph then explains the story so far, and nothing after it."
               action={
                 <div className={styles.add}>
                   <Button variant="main" icon={PlusIcon} to={paths.addBook()}>

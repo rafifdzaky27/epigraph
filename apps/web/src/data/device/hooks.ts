@@ -15,6 +15,8 @@ import {
   selectCardScenes,
   selectCards,
   selectChapters,
+  selectImage,
+  selectLeftBehind,
   selectLibrary,
   selectMysteries,
   selectMystery,
@@ -22,6 +24,7 @@ import {
   selectPreviously,
   selectRecap,
   selectRelationships,
+  selectStory,
   selectSuggestion,
   selectUpdatedCards,
 } from '../select';
@@ -220,6 +223,9 @@ export const deviceHooks: DataHooks = {
   useBook: (bookId) => useRows(null, (rows) => rows.book.get(bookId) ?? null, [bookId]),
   useChapters: (bookId) => useRows(bookId, (rows) => selectChapters(rows, bookId), [bookId]),
   useRecap: (chapterId) => useOpenRows((rows) => selectRecap(rows, chapterId), [chapterId]),
+  useLeftBehind: (bookId) => useRows(bookId, (rows) => selectLeftBehind(rows, bookId), [bookId]),
+  useStory: (bookId, search) =>
+    useRows(bookId, (rows) => selectStory(rows, bookId, search), [bookId, search]),
   usePreviously: (bookId) => useRows(bookId, (rows) => selectPreviously(rows, bookId), [bookId]),
   useCards: (bookId, filter) =>
     useRows(bookId, (rows) => selectCards(rows, bookId, filter), [bookId, filter?.kind, filter?.search]),
@@ -248,7 +254,7 @@ export const deviceHooks: DataHooks = {
   },
   useSuggestion: (bookId) => useRows(bookId, (rows) => selectSuggestion(rows, bookId), [bookId]),
   useImage: (imageId) => {
-    const image = useOpenRows((rows) => rows.image.get(imageId ?? '') ?? null, [imageId]);
+    const image = useOpenRows((rows) => selectImage(rows, imageId), [imageId]);
     return imageId ? image : null;
   },
   useBookImages: (bookId) =>

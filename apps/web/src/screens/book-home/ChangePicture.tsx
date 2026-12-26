@@ -3,14 +3,12 @@ import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { type ReactNode, useState } from 'react';
 import { imageSource, useBookImages, useChapters, useOps } from '../../data';
 import { paths } from '../../routes';
-import { Button, ConfirmSheet, PictureTile, Sheet, TileGrid } from '../../ui';
+import { Button, ConfirmSheet, credit, PictureTile, Sheet, TileGrid } from '../../ui';
 import { captionOf } from '../image-picker/labels';
 import styles from './book-home.module.css';
 
 const lineOf = (image: Image, chapters: readonly Chapter[]): string =>
-  image.origin === 'fanart' || image.origin === 'link'
-    ? (image.artist ?? image.sourceName ?? 'Unknown artist')
-    : captionOf(image, chapters);
+  image.origin === 'fanart' || image.origin === 'link' ? credit(image) : captionOf(image, chapters);
 
 const Group = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className={styles.group}>

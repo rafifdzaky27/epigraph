@@ -51,6 +51,17 @@ export interface PreviouslyItem {
   summary: string;
 }
 
+/** A leading character who is not in the latest chapters. */
+export interface LeftBehindItem extends PreviouslyItem {
+  card: Card;
+}
+
+/** A place in the recaps that holds the words of a search. */
+export interface StoryItem {
+  chapter: Chapter;
+  text: string;
+}
+
 export interface CardFilter {
   kind?: CardKind;
   /** Words in any order. Looks at names, aliases and summaries, and puts the best matches first. */
@@ -186,9 +197,12 @@ export interface DataHooks {
   useRecap(chapterId: Id): Loadable<RecapView | null>;
   /** The latest three read chapters with a recap, oldest first. */
   usePreviously(bookId: Id): Loadable<PreviouslyItem[]>;
+  useLeftBehind(bookId: Id): Loadable<LeftBehindItem[]>;
+  /** What the recaps tell about these words. */
+  useStory(bookId: Id, search: string): Loadable<StoryItem[]>;
   /** By name. */
   useCards(bookId: Id, filter?: CardFilter): Loadable<Card[]>;
-  /** Cards that changed since the reader last opened them, newest first. */
+  /** Cards that changed since the reader last opened them, those of the latest chapter first. */
   useUpdatedCards(bookId: Id, limit: number): Loadable<Card[]>;
   useCard(cardId: Id): Loadable<CardView | null>;
   /** The latest chapter comes first. Pictures of the card itself are not repeated. */

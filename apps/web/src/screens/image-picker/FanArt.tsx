@@ -4,9 +4,8 @@ import { EyeSlashIcon } from '@phosphor-icons/react/dist/csr/EyeSlash';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGlass';
 import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
 import { imageSource } from '../../data';
-import { formatMoment, PictureTile, QuietLine, StatusMessage, TileGrid } from '../../ui';
+import { credit, formatMoment, PictureTile, QuietLine, StatusMessage, TileGrid } from '../../ui';
 import styles from './image-picker.module.css';
-import { credit } from './labels';
 
 interface Props {
   /** Undefined or null until a search exists. */

@@ -582,9 +582,16 @@ const handlers: { [T in OpType]: (context: Context, payload: OpPayload<T>) => vo
       )
       .run(context.rev(), context.ownerId, bookId);
   },
-  'settings.update': (context, { showUnreadTitles }) => {
-    if (showUnreadTitles === undefined) return;
+  'settings.update': (context, { showUnreadTitles, pictures }) => {
     const { db, ownerId } = context;
+    if (pictures !== undefined) {
+      db.prepare('UPDATE settings SET pictures = ?, rev = ? WHERE owner_id = ?').run(
+        pictures,
+        context.rev(),
+        ownerId,
+      );
+    }
+    if (showUnreadTitles === undefined) return;
     db.prepare('UPDATE settings SET show_unread_titles = ?, rev = ? WHERE owner_id = ?').run(
       showUnreadTitles ? 1 : 0,
       context.rev(),

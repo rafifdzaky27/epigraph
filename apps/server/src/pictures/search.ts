@@ -31,7 +31,9 @@ export type Hit = z.infer<typeof Hit>;
 const text = z.string().nullish().catch(null);
 const Answer = z.object({
   results: z.array(
-    z.object({ url: text, img_src: text, thumbnail_src: text, title: text, author: text }).catch({}),
+    z
+      .object({ url: text, img_src: text, thumbnail_src: text, title: text, author: text, engine: text })
+      .catch({}),
   ),
   unresponsive_engines: z.array(z.unknown()).catch([]),
 });
@@ -44,11 +46,21 @@ const webAddress = (value: string | null | undefined): string | null => {
   return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
 };
 
-/** The artist as the engine gives it, or from a title like "Lighthouse by Name on DeviantArt". */
-const artistOf = (author: string | null | undefined, title: string | null | undefined): string | null => {
+/**
+ * The artist as the engine gives it, or from a title like "Lighthouse by Name on DeviantArt". On Pinterest the
+ * "author" is whoever saved the picture, and wrong credit is worse than none.
+ */
+const artistOf = (
+  { author, engine }: { author?: string | null; engine?: string | null },
+  title: string | null | undefined,
+): string | null => {
+  const maker = engine === 'pinterest' ? null : author?.trim();
   // The last "by" names the artist. An earlier one belongs to the title.
   const named =
-    author?.trim() || /.*\bby ([^|]{2,60}?) on (?:DeviantArt|ArtStation)\b/is.exec(title ?? '')?.[1];
+    // ArtStation: "handle (Full Name)".
+    /^\S+ \((.+ .+)\)$/.exec(maker ?? '')?.[1] ||
+    maker ||
+    /.*\bby ([^|]{2,60}?) on (?:DeviantArt|ArtStation)\b/is.exec(title ?? '')?.[1];
   return named?.trim().slice(0, 200) || null;
 };
 
@@ -89,7 +101,7 @@ const askSearxng = async (
         image,
         thumbnail: webAddress(result.thumbnail_src),
         title: result.title ?? null,
-        artist: artistOf(result.author, result.title),
+        artist: artistOf(result, result.title),
       },
     ];
   });

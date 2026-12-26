@@ -55,7 +55,7 @@ export const UnsentExchange = ({ text, sending, chapters, onSend, onEdit }: Unse
           primary={{ label: 'Try again', onClick: onSend }}
           secondary={onEdit && { label: 'Edit question', onClick: onEdit }}
         >
-          {offline ? 'No internet. This question was not sent.' : 'This question was not sent.'}
+          {offline ? 'No connection. This question was not sent.' : 'This question was not sent.'}
         </StatusMessage>
       )}
     </article>

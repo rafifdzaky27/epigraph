@@ -1,4 +1,4 @@
-import type { Card, CardKind, Id, Image, Relationship, RelationshipType } from '@epigraph/shared';
+import type { Card, CardKind, Id, Relationship, RelationshipType } from '@epigraph/shared';
 import { bareRole } from '../../diagrams/roles';
 
 export const KIND_NAMES: Record<CardKind, string> = {
@@ -17,12 +17,6 @@ export const SUMMARY_HEADINGS: Record<CardKind, string> = {
   creature: 'What is this creature?',
   object: 'What is this?',
   term: 'What does it mean?',
-};
-
-export const pictureSource = (image: Image): string => {
-  if (image.origin === 'ai') return 'AI generated';
-  if (image.origin === 'book') return 'From the book';
-  return image.artist ?? image.sourceName ?? 'Pasted picture';
 };
 
 /** Labels come from the AI or the book and start with a small letter most of the time. */
@@ -56,6 +50,10 @@ const OPPOSITE: [RegExp, string][] = [
   [/^(niece|nephew)$/i, 'Uncle or aunt'],
 ];
 
+const TAUGHT = /^(former )?(ward|pupil|apprentice|student)$/i;
+const OWNED = /^(former )?slave$/i;
+const OVER = /^former /i;
+
 type Tie = Pick<Relationship, 'type' | 'label'>;
 
 /** What the card of `from` is to the card of `to`. */
@@ -73,12 +71,15 @@ const roleOfTo = (tie: Tie, kind: CardKind): string => {
   if (type === 'relative' || type === 'ally' || type === 'enemy' || type === 'other') {
     if (MUTUAL.test(role)) return role;
   }
+  const over = OVER.test(role) ? (word: string) => `Former ${word.toLowerCase()}` : (word: string) => word;
+  if (TAUGHT.test(role)) return over('Teacher');
+  if (OWNED.test(role)) return over('Owner');
   if (type === 'relative') return OPPOSITE.find(([words]) => words.test(role))?.[1] ?? NEUTRAL.relative.to;
   if (['serves', 'leads', 'member', 'other'].includes(type)) {
     if (kind !== 'character' && kind !== 'creature') return KIND_NAMES[kind];
     if (type === 'member') return NEUTRAL.serves.to;
   }
-  return NEUTRAL[type].to;
+  return type === 'serves' || type === 'leads' ? over(NEUTRAL[type].to) : NEUTRAL[type].to;
 };
 
 const ORDER: RelationshipType[] = [

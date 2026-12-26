@@ -20,6 +20,8 @@ export const {
   useChapters,
   useRecap,
   usePreviously,
+  useLeftBehind,
+  useStory,
   useCards,
   useUpdatedCards,
   useCard,

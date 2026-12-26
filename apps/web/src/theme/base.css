@@ -162,7 +162,7 @@ button:disabled {
   color: var(--color-title);
 }
 .t-recap {
-  font: 400 var(--text-recap) / 29px var(--font-ui);
+  font: 400 var(--text-recap) / 1.57 var(--font-ui);
   color: var(--color-text);
 }
 .t-reading {

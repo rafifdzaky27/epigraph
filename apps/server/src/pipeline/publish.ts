@@ -293,15 +293,20 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
   for (const tie of output.relationships) {
     const [from, to] = [cardOf(tie.from), cardOf(tie.to)];
     if (!from || !to || from === to) continue;
-    const same = db
-      .prepare<[Id, Id, Id, string, string]>(
-        `SELECT 1 FROM relationships WHERE owner_id = ? AND from_card_id = ? AND to_card_id = ? AND type = ?
-           AND deleted_at IS NULL AND chapter_id IN (SELECT value FROM json_each(?))`,
-      )
-      .get(ownerId, from, to, tie.type, inScope);
     // One from a later chapter does not count. It is hidden again when only that chapter is unticked.
-    if (same) continue;
+    const known = db
+      .prepare<[Id, Id, Id, string, string], string>(
+        `SELECT r.label FROM relationships r JOIN chapters c ON c.id = r.chapter_id
+         WHERE r.owner_id = ? AND r.from_card_id = ? AND r.to_card_id = ? AND r.type = ?
+           AND r.deleted_at IS NULL AND r.chapter_id IN (SELECT value FROM json_each(?))
+         ORDER BY c.ord DESC, r.created_at DESC LIMIT 1`,
+      )
+      .pluck()
+      .get(ownerId, from, to, tie.type, inScope);
     const label = clip(tie.label, 60) || tie.type.replace('_', ' ');
+    // A family stays as it is, and another word for it is no news. Other ties change: a new row then says how.
+    const lasts = ['parent', 'sibling', 'spouse', 'relative', 'same_as'].includes(tie.type);
+    if (known !== undefined && (lasts || normalizeText(known) === normalizeText(label))) continue;
     const id = newId();
     db.prepare(
       `INSERT INTO relationships (id, owner_id, series_id, book_id, from_card_id, to_card_id, type, label,

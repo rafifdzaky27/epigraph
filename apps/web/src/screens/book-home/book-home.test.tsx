@@ -207,6 +207,8 @@ it('shows people first in Who is who, and none of them again under Updated cards
   const thing = cards.find(({ kind }) => kind !== 'character');
   if (!recap?.body || !person || !thing) throw new Error('The fixture lacks a person or a thing');
   rows.recap.set(recap.id, { ...recap, body: { ...recap.body, cardIds: [thing.id, person.id] } });
+  // Words are no news, so the other cards must be something else.
+  for (const card of cards) if (card.kind === 'term') rows.card.set(card.id, { ...card, kind: 'object' });
   fixtureStore.reset(rows);
   open();
   const linksOf = (title: RegExp) =>

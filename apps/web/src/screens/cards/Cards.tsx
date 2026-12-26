@@ -2,7 +2,7 @@ import { CARD_KINDS, type Card, type CardKind, type Chapter, chapterLabel, type 
 import { ChatCircleIcon } from '@phosphor-icons/react/dist/csr/ChatCircle';
 import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
 import { useParams } from 'react-router';
-import { useBook, useCards, useChapters, useOps } from '../../data';
+import { useBook, useCards, useChapters, useOps, useStory } from '../../data';
 import { matchedAlias } from '../../data/search';
 import { paths } from '../../routes';
 import {
@@ -10,10 +10,13 @@ import {
   CardGrid,
   CardTile,
   EmptyState,
+  ListRow,
   Page,
   QuietLine,
+  RowList,
   ScreenTitle,
   SearchField,
+  Section,
   Tabs,
   TextLink,
   useThumb,
@@ -94,6 +97,26 @@ const NoResults = ({ bookId, query }: { bookId: Id; query: string }) => (
   </div>
 );
 
+/** Cards hold only part of the story. The recaps know in which chapter something happened. */
+const InTheStory = ({ bookId, query }: { bookId: Id; query: string }) => {
+  const found = useStory(bookId, query);
+  if (!found?.length) return null;
+  return (
+    <Section title="In the recaps" space={30}>
+      <RowList>
+        {found.map(({ chapter, text }) => (
+          <ListRow
+            key={chapter.id}
+            title={chapterLabel(chapter)}
+            detail={text}
+            to={paths.chapterRecap(bookId, chapter.id)}
+          />
+        ))}
+      </RowList>
+    </Section>
+  );
+};
+
 const Grid = ({ bookId }: { bookId: Id }) => {
   const [view, change] = useCardsView(bookId);
   const query = view.search.trim();
@@ -149,7 +172,7 @@ const Grid = ({ bookId }: { bookId: Id }) => {
         </div>
         <div className={styles.search}>
           <SearchField
-            placeholder="Search cards"
+            placeholder="Search cards and recaps"
             value={view.search}
             onChange={(search) => change({ search })}
           />
@@ -201,6 +224,7 @@ const Grid = ({ bookId }: { bookId: Id }) => {
           </Button>
         </div>
       )}
+      {query && <InTheStory bookId={bookId} query={query} />}
     </>
   );
 };

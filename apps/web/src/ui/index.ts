@@ -18,5 +18,6 @@ export * from './route-frame';
 export * from './rows';
 export * from './sheet';
 export * from './shelf';
+export { credit } from './source-link';
 export * from './text';
 export { blurOnLeave, isTextField, openKeyboard } from './typing';

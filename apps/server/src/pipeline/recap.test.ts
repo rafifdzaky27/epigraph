@@ -1405,3 +1405,29 @@ describe('the look at all cards of a book', () => {
     expect(contentOf(rowsOf(db, ownerId))).toEqual(before);
   });
 });
+
+it('stores a tie again when a later chapter changes it, but not in other words for a family', async () => {
+  const [mother] = base(1).relationships;
+  const labels = ['asks to learn from', 'Asks to learn from', 'apprentice of'];
+  const { services, db, ownerId } = setup(allOrds(3), {
+    answer: ({ task, subject }) => {
+      const ord = Number(subject.replace('ch-', ''));
+      if (task !== 'recap' || !mother || !labels[ord - 1]) return undefined;
+      const quote = base(ord).points[0]?.quotes[0]?.quote ?? '';
+      return {
+        ...base(ord),
+        relationships: [
+          { ...mother, type: 'other', label: labels[ord - 1] as string, quote },
+          { ...mother, label: ord === 1 ? 'mother' : 'mum', quote },
+        ],
+      };
+    },
+  });
+  for (const ord of allOrds(3)) await recap(services, ownerId, ord);
+  const ties = dataOf(rowsOf(db, ownerId), 'relationship');
+  expect(ties.filter(({ type }) => type === 'other').map(({ label }) => label)).toEqual([
+    'asks to learn from',
+    'apprentice of',
+  ]);
+  expect(ties.filter(({ type }) => type === mother?.type).map(({ label }) => label)).toEqual(['mother']);
+});

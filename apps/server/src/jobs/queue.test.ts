@@ -469,7 +469,28 @@ describe('job queue', () => {
     expect(aiStatus(s.base).windows).toEqual([]);
   });
 
-  it('tries temporary failures three times, then waits for the reader', async () => {
+  it('goes on for hours while the server has no internet, and later recaps wait', async () => {
+    const s = setup();
+    const ran: (Id | null)[] = [];
+    let online = false;
+    s.queue.enqueue(s.ownerId, s.recap(0));
+    s.queue.enqueue(s.ownerId, s.recap(1));
+    s.queue.start(
+      s.all(async (run) => {
+        ran.push(run.chapterId);
+        if (!online) throw new JobError('ai_temporary');
+      }),
+    );
+    for (let hour = 0; hour < 5; hour += 1) await pass(60 * MINUTE);
+    expect(ran.length).toBeGreaterThan(3);
+    expect(new Set(ran)).toEqual(new Set([s.chapters[0]]));
+    online = true;
+    await pass(40 * MINUTE);
+    expect(ran.slice(-2)).toEqual([s.chapters[0], s.chapters[1]]);
+    expect(s.queue.list(s.ownerId)).toEqual([]);
+  });
+
+  it('tries what timed out three times, then waits for the reader', async () => {
     const s = setup();
     const attempts: number[] = [];
     let healthy = false;
@@ -478,12 +499,12 @@ describe('job queue', () => {
     s.queue.start(
       s.all(async (run) => {
         attempts.push(run.attempt);
-        if (!healthy && run.chapterId === s.chapters[0]) throw new JobError('ai_temporary');
+        if (!healthy && run.chapterId === s.chapters[0]) throw new JobError('ai_timed_out');
       }),
     );
     await pass();
     expect(attempts).toEqual([1]);
-    expect(s.queue.list(s.ownerId)[0]).toMatchObject({ state: 'queued', attempts: 1, error: 'ai_temporary' });
+    expect(s.queue.list(s.ownerId)[0]).toMatchObject({ state: 'queued', attempts: 1, error: 'ai_timed_out' });
     await pass(50_000);
     expect(attempts).toEqual([1]);
     await pass(2 * MINUTE);
@@ -492,8 +513,8 @@ describe('job queue', () => {
     await pass(8 * MINUTE);
     expect(attempts).toEqual([1, 2, 3, 1]);
     const [job] = s.queue.list(s.ownerId);
-    expect(job).toMatchObject({ state: 'failed', error: 'ai_temporary', attempts: 3 });
-    expect(s.chapterState(0)).toEqual({ recap_state: 'failed', recap_error: 'ai_temporary' });
+    expect(job).toMatchObject({ state: 'failed', error: 'ai_timed_out', attempts: 3 });
+    expect(s.chapterState(0)).toEqual({ recap_state: 'failed', recap_error: 'ai_timed_out' });
 
     healthy = true;
     expect(() => s.queue.retry(newId(), job?.id as Id)).toThrow('Not found');

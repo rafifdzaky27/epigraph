@@ -62,7 +62,7 @@ const GAP = { below: 3, right: 8 };
 
 /** What a line must not cross: the point and its name. */
 export const pointBoxes = (at: Point, name: string, style: PointStyle): Box[] => {
-  const { w: nameWidth, h } = textSize(name, style.size, style.maxWidth);
+  const { w: nameWidth, h } = textSize(name, style.size, style.maxWidth, 3);
   const w = Math.max(nameWidth, style.extraWidth ?? 0);
   const height = h + (style.extra ?? 0) * 18;
   const dot = centred(at, style.dot + 4, style.dot + 4);

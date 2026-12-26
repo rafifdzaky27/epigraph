@@ -7,6 +7,8 @@ import {
   type Job,
   type JobKind,
   type OwnUsage,
+  PICTURES_SHOWN,
+  type PicturesShown,
   type ServerStatus,
 } from '@epigraph/shared';
 import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
@@ -15,8 +17,10 @@ import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
 import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
 import { useEffect, useState } from 'react';
 import { useConnection, useJobs, useOps, useSession, useSettings, useStatus } from '../../data';
+import { setTextSize, type TextSize, textSize } from '../../theme/text-size';
 import {
   Button,
+  ChoiceRow,
   ConfirmSheet,
   formatMoment,
   Page,
@@ -300,7 +304,8 @@ const Readest = ({ kosync }: { kosync: ServerStatus['kosync'] }) => {
           icon={PlugsIcon}
           primary={offline ? undefined : { label: 'Connect', onClick: () => setDialog('new') }}
         >
-          Readest is not connected. Tick your chapters yourself, or connect it.
+          Readest is not connected. Readest is a free reading app. Once connected, it ticks chapters here
+          while you read there. Until then you tick them yourself.
         </StatusMessage>
       )}
       {/* Stays mounted when the status changes, or the new password would be gone before it was copied. */}
@@ -309,11 +314,39 @@ const Readest = ({ kosync }: { kosync: ServerStatus['kosync'] }) => {
   );
 };
 
+const PICTURE_CHOICES: Record<PicturesShown, { name: string; detail: string }> = {
+  all: { name: 'All pictures', detail: 'Fan art, the book, and drawings by AI where no fan art was found' },
+  no_ai: { name: 'Without AI drawings', detail: 'Only fan art and pictures of the book' },
+  none: { name: 'No pictures', detail: 'Only text, for those who see it in their own mind. Covers stay' },
+};
+
+const PictureChoice = () => {
+  const settings = useSettings();
+  const { dispatch } = useOps();
+  if (!settings) return null;
+  return (
+    <fieldset className={styles.choices}>
+      <legend className="t-name">Pictures to show</legend>
+      {PICTURES_SHOWN.map((pictures) => (
+        <ChoiceRow
+          key={pictures}
+          group="pictures"
+          {...PICTURE_CHOICES[pictures]}
+          checked={(settings.pictures ?? 'all') === pictures}
+          onSelect={() => dispatch({ type: 'settings.update', payload: { pictures } })}
+        />
+      ))}
+      <p className="t-small">Hidden pictures are not deleted.</p>
+    </fieldset>
+  );
+};
+
 const Images = ({ pictures }: { pictures: ServerStatus['pictures'] | undefined }) => {
   const quota = pictures && !pictures.painter && picturesLeft(pictures);
   const used = quota && `${quota.used} of ${quota.limit} used in 24 hours.`;
   return (
     <>
+      <PictureChoice />
       {quota && (
         <Setting
           name="Generated pictures"
@@ -369,6 +402,33 @@ const Spoilers = () => {
   );
 };
 
+const TEXT_SIZES: Record<TextSize, { name: string; detail: string }> = {
+  normal: { name: 'Normal', detail: 'As designed' },
+  large: { name: 'Large', detail: 'A little larger' },
+  largest: { name: 'Largest', detail: 'For reading without glasses' },
+};
+
+const TextSizeChoice = () => {
+  const [size, setSize] = useState(textSize);
+  return (
+    <fieldset className={styles.choices}>
+      <legend className="t-name">Text size</legend>
+      {(Object.keys(TEXT_SIZES) as TextSize[]).map((value) => (
+        <ChoiceRow
+          key={value}
+          group="text-size"
+          {...TEXT_SIZES[value]}
+          checked={size === value}
+          onSelect={() => {
+            setTextSize(value);
+            setSize(value);
+          }}
+        />
+      ))}
+    </fieldset>
+  );
+};
+
 const ThisDevice = () => {
   const session = useSession();
   const connection = useConnection();
@@ -377,6 +437,7 @@ const ThisDevice = () => {
   const signedOut = connection.state === 'login';
   return (
     <>
+      <TextSizeChoice />
       <Setting
         name="Account"
         detail={

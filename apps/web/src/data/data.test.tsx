@@ -1,4 +1,4 @@
-import { newId, now, type Op, type OpInput } from '@epigraph/shared';
+import { newId, now, type Op, type OpInput, type Relationship } from '@epigraph/shared';
 import {
   allOrds,
   fixtureCardId,
@@ -14,10 +14,13 @@ import { applyOp } from './apply-op';
 import { fixtureStore, rowsFrom } from './fixture';
 import * as data from './index';
 import {
+  currentTies,
   selectCard,
   selectCardScenes,
+  selectLeftBehind,
   selectPreviously,
   selectRelationships,
+  selectStory,
   selectSuggestion,
 } from './select';
 
@@ -176,6 +179,26 @@ describe('scenes of a card', () => {
     expect(selectCardScenes(captioned('Nobody at the bay'), corvin)).toEqual([]);
   });
 
+  it('leaves out the pictures that the reader does not want to see', () => {
+    const rows = captioned('Corvin waits at the bay');
+    const imageId = fixtureIds.image('map');
+    const map = rows.image.get(imageId);
+    const settings = rows.settings.get(fixtureIds.settings);
+    if (!map || !settings) throw new Error('The fixture has no map or settings');
+    rows.image.set(imageId, { ...map, origin: 'ai' });
+    for (const [pictures, count] of [
+      ['all', 1],
+      ['no_ai', 0],
+      ['none', 0],
+    ] as const) {
+      rows.settings.set(settings.id, { ...settings, pictures });
+      expect(selectCardScenes(rows, corvin)).toHaveLength(count);
+    }
+    rows.image.set(imageId, { ...map, origin: 'fanart' });
+    rows.settings.set(settings.id, { ...settings, pictures: 'no_ai' });
+    expect(selectCardScenes(rows, corvin)).toHaveLength(1);
+  });
+
   it('leaves out what the card shows already', () => {
     const rows = captioned('Corvin waits at the bay');
     const card = rows.card.get(corvin);
@@ -191,4 +214,54 @@ describe('scenes of a card', () => {
     );
     expect(selectCardScenes(after, corvin)).toEqual([]);
   });
+});
+
+describe('what stands now', () => {
+  const rows = rowsAt(9);
+  const [first] = [...rows.relationship.values()];
+  if (!first) throw new Error('no fixture relationship');
+  const tie = (id: string, type: Relationship['type'], label: string, ord: number) =>
+    rows.relationship.set(id, { ...first, id, type, label, chapterId: fixtureIds.chapter(ord) });
+
+  it('shows a changed tie only as it is after the latest chapter', () => {
+    tie('a', 'ally', 'friend of', 2);
+    tie('b', 'enemy', 'betrayed', 6);
+    tie('c', 'other', 'asks to learn from', 3);
+    tie('d', 'other', 'apprentice of', 7);
+    const labels = currentTies(rows).map(({ label }) => label);
+    expect(labels).toEqual(expect.arrayContaining(['betrayed', 'apprentice of', first.label]));
+    expect(labels).not.toContain('friend of');
+    expect(labels).not.toContain('asks to learn from');
+  });
+});
+
+it('tells where a leading character was left who is not in the latest chapters', () => {
+  const rows = rowsAt(9);
+  const people = [...rows.card.values()].filter(({ kind }) => kind === 'character');
+  const [away] = people.sort((a, b) => b.facts.length - a.facts.length);
+  if (!away) throw new Error('no fixture character');
+  for (const recap of rows.recap.values()) {
+    if (!recap.body) continue;
+    const isThere = recap.chapterId === fixtureIds.chapter(4);
+    const others = recap.body.cardIds.filter((id) => id !== away.id);
+    rows.recap.set(recap.id, {
+      ...recap,
+      body: { ...recap.body, cardIds: isThere ? [away.id, ...others] : others },
+    });
+  }
+  const left = selectLeftBehind(rows, book).find(({ card }) => card.id === away.id);
+  expect(left?.chapter.id).toBe(fixtureIds.chapter(4));
+  expect(left?.summary).toBe(rows.recap.get(fixtureIds.recap(4))?.body?.summary);
+});
+
+it('finds words in the recaps of ticked chapters, the latest first', () => {
+  const rows = rowsAt(9);
+  const found = selectStory(rows, book, 'lamp');
+  expect(found.length).toBeGreaterThan(1);
+  expect(found.map(({ chapter }) => chapter.ord)).toEqual(
+    found.map(({ chapter }) => chapter.ord).toSorted((a, b) => b - a),
+  );
+  for (const { text } of found) expect(text.toLowerCase()).toContain('lamp');
+  expect(selectStory(rows, book, 'la')).toEqual([]);
+  expect(selectStory(rowsAt(2), book, 'lamp').every(({ chapter }) => chapter.ord <= 2)).toBe(true);
 });

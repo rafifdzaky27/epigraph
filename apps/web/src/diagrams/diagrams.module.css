@@ -142,6 +142,7 @@
 }
 .name {
   max-width: var(--name-width);
+  -webkit-line-clamp: 3;
   color: var(--color-title);
   font-weight: 600;
   line-height: 1.2;

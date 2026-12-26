@@ -8,6 +8,7 @@ import { paths } from '../../routes';
 import {
   Button,
   ConfirmSheet,
+  credit,
   InlinePicture,
   PictureTile,
   PictureViewer,
@@ -34,12 +35,6 @@ export const useRecapPictures = (blocks: readonly Block[]): RecapPicture[] => {
   });
 };
 
-const creditOf = ({ origin, artist, sourceName }: Image): string => {
-  if (origin === 'book') return 'From the book';
-  if (origin === 'ai') return 'AI generated';
-  return artist ?? sourceName ?? 'Unknown artist';
-};
-
 /** What the server stores with a picture of the book that nobody has described. It says nothing to a reader. */
 const EMPTY_CAPTION = 'An illustration in this chapter';
 
@@ -59,7 +54,7 @@ export const Picture = ({ picture: { block, image }, bookId, recapId, onRemove }
     height: image.height,
     alt: image.description ?? '',
     caption: block.caption === EMPTY_CAPTION ? '' : block.caption,
-    source: creditOf(image),
+    source: credit(image),
   };
   return (
     <>
@@ -73,6 +68,7 @@ export const Picture = ({ picture: { block, image }, bookId, recapId, onRemove }
           {...shared}
           alt={shared.alt || shared.caption}
           sourceUrl={image.sourceUrl}
+          detail={image.description}
           onClose={() => setOpen(false)}
         >
           {card && (

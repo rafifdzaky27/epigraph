@@ -1,6 +1,8 @@
+import { ArrowCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ArrowCounterClockwise';
 import { XIcon } from '@phosphor-icons/react/dist/csr/X';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { TextLink } from './buttons';
+import { cx } from './helpers';
 import styles from './picture-viewer.module.css';
 import { Modal } from './sheet';
 import { safeSource } from './source-link';
@@ -11,6 +13,8 @@ export interface PictureViewerProps {
   height: number;
   alt: string;
   caption: string;
+  /** Says more than the caption, such as who stands where. */
+  detail?: string | null | undefined;
   /** For example "AI generated", or the name of the artist. */
   source: string;
   sourceUrl?: string | null | undefined;
@@ -28,6 +32,7 @@ export const PictureViewer = ({
   height,
   alt,
   caption,
+  detail,
   source,
   sourceUrl,
   children,
@@ -37,6 +42,8 @@ export const PictureViewer = ({
   const area = useRef<HTMLDivElement>(null);
   /** The point that was tapped, as a share of the picture. Null while the whole picture is shown. */
   const [zoom, setZoom] = useState<{ x: number; y: number } | null>(null);
+  /** Quarter turns to the left. Books print wide maps with their top at the right side of the page. */
+  const [turns, setTurns] = useState(0);
   const [frame, setFrame] = useState({ left: 0, top: 0, width: 1, height: 1 });
 
   useLayoutEffect(() => {
@@ -73,6 +80,12 @@ export const PictureViewer = ({
           <XIcon size={20} weight="bold" aria-hidden />
           Close
         </button>
+        {!zoom && (
+          <button type="button" onClick={() => setTurns((turns + 1) % 4)}>
+            <ArrowCounterClockwiseIcon size={20} weight="bold" aria-hidden />
+            Turn
+          </button>
+        )}
       </div>
       <div ref={area} className={zoom ? styles.zoomed : styles.whole}>
         <button
@@ -80,20 +93,31 @@ export const PictureViewer = ({
           aria-label={zoom ? 'Show the whole picture' : 'Show the largest size'}
           onClick={(event) => {
             if (zoom) return setZoom(null);
-            const box = event.currentTarget.getBoundingClientRect();
-            // A key press has no position. Then the middle is shown.
-            const pointed = event.detail > 0 && box.width > 0;
+            const box = (
+              event.currentTarget.firstElementChild ?? event.currentTarget
+            ).getBoundingClientRect();
+            // A key press has no position, and the largest size is not turned. Then the middle is shown.
+            const pointed = event.detail > 0 && box.width > 0 && turns === 0;
+            const within = (value: number) => Math.min(1, Math.max(0, value));
             setZoom({
-              x: pointed ? (event.clientX - box.left) / box.width : 0.5,
-              y: pointed ? (event.clientY - box.top) / box.height : 0.5,
+              x: pointed ? within((event.clientX - box.left) / box.width) : 0.5,
+              y: pointed ? within((event.clientY - box.top) / box.height) : 0.5,
             });
           }}
         >
-          <img src={src} alt={alt} width={width} height={height} />
+          <img
+            src={src}
+            alt={alt}
+            width={width}
+            height={height}
+            className={cx(!zoom && turns % 2 === 1 && styles.sideways)}
+            style={zoom ? undefined : { rotate: `${turns * -90}deg` }}
+          />
         </button>
       </div>
       <div className={styles.info}>
         {caption && <p className="t-name">{caption}</p>}
+        {!zoom && detail && detail !== caption && <p className={cx('t-small', styles.detail)}>{detail}</p>}
         {zoom ? (
           <div className={styles.overview}>
             <div style={{ width: OVERVIEW_WIDTH }}>

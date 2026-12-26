@@ -177,7 +177,7 @@ const Conversation = ({ bookId, view, chapters }: { bookId: Id; view: AskView; c
         )}
         {canAsk && suggestions.length > 0 && (
           <section aria-label="Suggested questions" className={cx(count > 0 && styles.more)}>
-            {count > 0 && <h2 className="t-heading">You could also ask</h2>}
+            <h2 className="t-heading">{count > 0 ? 'You could also ask' : 'You could ask'}</h2>
             <RowList gap={14}>
               {suggestions.map((suggestion) => (
                 <ListRow key={suggestion} title={suggestion} onClick={() => send(suggestion, source ?? [])} />

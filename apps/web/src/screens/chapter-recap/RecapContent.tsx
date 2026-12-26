@@ -1,4 +1,12 @@
-import type { Block, Id, Recap, RecapBody, RichText, TextBlock } from '@epigraph/shared';
+import {
+  type Block,
+  completeMarks,
+  type Id,
+  type Recap,
+  type RecapBody,
+  type RichText,
+  type TextBlock,
+} from '@epigraph/shared';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useCard, useCards, useChapters, useMysteries, useOps } from '../../data';
@@ -8,6 +16,7 @@ import {
   CardGrid,
   CardRow,
   CardTile,
+  Folded,
   QuietLine,
   RecapPart,
   RecapPoint,
@@ -25,7 +34,12 @@ import { HiddenPictures, Picture, PicturesToCome, useRecapPictures } from './Rec
 import { MysteryRows } from './shared';
 
 const FIRST_SCENES = 3;
+/** Enough to know who it is. The whole text is on the card. */
+const firstSentence = (text: string) => /^.{20,}?[.!?](?=\s+\p{Lu})/su.exec(text)?.[0] ?? text;
 const NO_TEXT: RichText = { text: '', marks: [] };
+
+/** Stands for the place of the pictures that the book itself prints. They belong to the whole chapter. */
+const PRINTED = 'printed';
 
 type Visual = Exclude<Block, TextBlock>;
 interface Point {
@@ -57,80 +71,102 @@ const MainPoints = ({ bookId, recap, body }: { bookId: Id; recap: Recap; body: R
   );
   /** The last removed picture and the point it stood under, so that it can be put back. */
   const [removed, setRemoved] = useState<{ blockId: Id; pointId: Id } | null>(null);
+  const isPrinted = (block: Visual) =>
+    pictures.some((item) => item.block.id === block.id && item.image.origin === 'book');
   const isShown = (block: Visual) =>
     block.type === 'diagram' || pictures.some((item) => item.block.id === block.id && !item.image.blurOnly);
+  const pictureOf = (block: Visual, pointId: Id) => {
+    const picture = pictures.find((item) => item.block.id === block.id);
+    if (!picture || picture.image.blurOnly) return null;
+    return (
+      <div key={block.id} className={styles.visual}>
+        <Picture
+          picture={picture}
+          bookId={bookId}
+          recapId={recap.id}
+          onRemove={() => {
+            dispatch({ type: 'recap.remove_picture', payload: { recapId: recap.id, blockId: block.id } });
+            setRemoved({ blockId: block.id, pointId });
+          }}
+        />
+      </div>
+    );
+  };
+  const undo = removed && (
+    <QuietLine
+      action={{
+        label: 'Undo',
+        onClick: () => {
+          const payload = { recapId: recap.id, blockId: removed.blockId };
+          dispatch({ type: 'recap.restore_picture', payload });
+          setRemoved(null);
+        },
+      }}
+    >
+      Picture removed.
+    </QuietLine>
+  );
+  const printed = points.flatMap(({ visuals }) =>
+    visuals.filter((block) => isPrinted(block) && isShown(block)),
+  );
   return (
-    <Section title={body.version ? 'What happens' : 'Main points'} gap={15} space={22}>
-      <PicturesToCome recap={recap} />
-      {points.map((point, index) => {
-        // Only pictures, and none of them can be shown: a dot without anything beside it says nothing.
-        if (!point.text && removed?.pointId !== point.id && !point.visuals.some(isShown)) return null;
-        const text = point.text && (
-          <p>
-            <RichTextView value={texts[index] ?? point.text.body} bookId={bookId} />
-          </p>
-        );
-        const title = point.text?.title;
-        const content = (
-          <>
-            {!title && text}
-            {point.visuals.map((block) => {
-              if (block.type === 'diagram') {
-                return (
-                  <div key={block.id} className={styles.visual}>
-                    <DiagramView
-                      diagram={block.diagram}
-                      caption={block.caption}
-                      onOpenCard={(cardId) => navigate(paths.cardDetail(bookId, cardId))}
-                    />
-                  </div>
-                );
-              }
-              const picture = pictures.find((item) => item.block.id === block.id);
-              if (!picture || picture.image.blurOnly) return null;
-              return (
-                <div key={block.id} className={styles.visual}>
-                  <Picture
-                    picture={picture}
-                    bookId={bookId}
-                    recapId={recap.id}
-                    onRemove={() => {
-                      const payload = { recapId: recap.id, blockId: block.id };
-                      dispatch({ type: 'recap.remove_picture', payload });
-                      setRemoved({ blockId: block.id, pointId: point.id });
-                    }}
-                  />
-                </div>
-              );
-            })}
-            {removed?.pointId === point.id && (
-              <QuietLine
-                action={{
-                  label: 'Undo',
-                  onClick: () => {
-                    const payload = { recapId: recap.id, blockId: removed.blockId };
-                    dispatch({ type: 'recap.restore_picture', payload });
-                    setRemoved(null);
-                  },
-                }}
-              >
-                Picture removed.
-              </QuietLine>
-            )}
-            {/* First what to imagine, then what happens there. */}
-            {title && text}
-          </>
-        );
-        return title ? (
-          <RecapPart key={point.id} title={title}>
-            {content}
-          </RecapPart>
-        ) : (
-          <RecapPoint key={point.id}>{content}</RecapPoint>
-        );
-      })}
-      <HiddenPictures hidden={pictures.filter(({ image }) => image.blurOnly)} />
-    </Section>
+    <>
+      <Section title={body.version ? 'What happens' : 'Main points'} gap={15} space={22}>
+        <PicturesToCome recap={recap} />
+        {points.map((point, index) => {
+          // Only pictures, and none of them can be shown: a dot without anything beside it says nothing.
+          if (
+            !point.text &&
+            removed?.pointId !== point.id &&
+            !point.visuals.some((block) => isShown(block) && !isPrinted(block))
+          )
+            return null;
+          const text = point.text && (
+            <p>
+              <RichTextView value={texts[index] ?? point.text.body} bookId={bookId} />
+            </p>
+          );
+          const title = point.text?.title;
+          const content = (
+            <>
+              {!title && text}
+              {point.visuals.map((block) => {
+                if (isPrinted(block)) return null;
+                if (block.type === 'diagram') {
+                  return (
+                    <div key={block.id} className={styles.visual}>
+                      <DiagramView
+                        diagram={block.diagram}
+                        caption={block.caption}
+                        onOpenCard={(cardId) => navigate(paths.cardDetail(bookId, cardId))}
+                      />
+                    </div>
+                  );
+                }
+                return pictureOf(block, point.id);
+              })}
+              {removed?.pointId === point.id && undo}
+              {/* First what to imagine, then what happens there. */}
+              {title && text}
+            </>
+          );
+          return title ? (
+            <RecapPart key={point.id} title={title}>
+              {content}
+            </RecapPart>
+          ) : (
+            <RecapPoint key={point.id}>{content}</RecapPoint>
+          );
+        })}
+        <HiddenPictures hidden={pictures.filter(({ image }) => image.blurOnly)} />
+      </Section>
+      {(printed.length > 0 || removed?.pointId === PRINTED) && (
+        <Section title="Pictures in the book" gap={15}>
+          {printed.map((block) => pictureOf(block, PRINTED))}
+          {removed?.pointId === PRINTED && undo}
+        </Section>
+      )}
+    </>
   );
 };
 
@@ -152,20 +188,25 @@ const Explained = ({ bookId, explained }: { bookId: Id; explained: TextBlock[] }
   );
 };
 
-const Missed = ({ bookId, missed }: { bookId: Id; missed: RecapBody['missed'] }) => {
+const Missed = ({ bookId, recapId, missed }: { bookId: Id; recapId: Id; missed: RecapBody['missed'] }) => {
   const texts = useNamedTexts(
     bookId,
     useMemo(() => missed.map(({ body }) => body), [missed]),
   );
   return (
     <Section title="You might have missed" gap={15}>
-      {missed.map((block, index) => (
-        <RecapPoint key={block.id}>
-          <p>
-            <RichTextView value={texts[index] ?? block.body} bookId={bookId} />
-          </p>
-        </RecapPoint>
-      ))}
+      <Folded
+        id={`${recapId}:missed`}
+        label={`${missed.length} small ${missed.length === 1 ? 'thing' : 'things'}`}
+      >
+        {missed.map((block, index) => (
+          <RecapPoint key={block.id}>
+            <p>
+              <RichTextView value={texts[index] ?? block.body} bookId={bookId} />
+            </p>
+          </RecapPoint>
+        ))}
+      </Folded>
     </Section>
   );
 };
@@ -215,9 +256,18 @@ export const RecapContent = ({ bookId, recap, body }: { bookId: Id; recap: Recap
   const people = here.filter((card) => card.kind === 'character');
   const others = here.filter((card) => card.kind !== 'character');
   const explained = body.explained ?? [];
+  const short = useMemo(
+    () => completeMarks({ text: body.summary, marks: [] }, cards ?? []),
+    [body.summary, cards],
+  );
   const open = body.mysteryIds.flatMap((id) => mysteries?.find((mystery) => mystery.id === id) ?? []);
   return (
     <>
+      <Section title="In short" gap={8} space={22}>
+        <p className="t-recap">
+          <RichTextView value={short} bookId={bookId} />
+        </p>
+      </Section>
       <MainPoints bookId={bookId} recap={recap} body={body} />
       {people.length > 0 && (
         <Section title="Who is in this chapter" gap={14} space={30}>
@@ -226,7 +276,7 @@ export const RecapContent = ({ bookId, recap, body }: { bookId: Id; recap: Recap
               <CardRow
                 key={card.id}
                 name={card.name}
-                sentence={card.summary}
+                sentence={firstSentence(card.summary)}
                 picture={<RowPortrait name={card.name} imageId={card.heroImageId} />}
                 to={paths.cardDetail(bookId, card.id)}
               />
@@ -235,7 +285,7 @@ export const RecapContent = ({ bookId, recap, body }: { bookId: Id; recap: Recap
         </Section>
       )}
       {explained.length > 0 && <Explained bookId={bookId} explained={explained} />}
-      {body.missed.length > 0 && <Missed bookId={bookId} missed={body.missed} />}
+      {body.missed.length > 0 && <Missed bookId={bookId} recapId={recap.id} missed={body.missed} />}
       {body.scenes.length > 0 && <Scenes bookId={bookId} scenes={body.scenes} />}
       {others.length > 0 && (
         <Section title="Places and things in this chapter" gap={14} space={30}>

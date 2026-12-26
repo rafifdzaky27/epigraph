@@ -36,6 +36,10 @@ export const IMAGE_ORIGINS = ['book', 'fanart', 'ai', 'link'] as const;
 export const ImageOrigin = z.enum(IMAGE_ORIGINS);
 export type ImageOrigin = z.infer<typeof ImageOrigin>;
 
+/** Pictures that the reader wants to see. Covers always stay. */
+export const PICTURES_SHOWN = ['all', 'no_ai', 'none'] as const;
+export type PicturesShown = (typeof PICTURES_SHOWN)[number];
+
 /** `thumb` is 400 px wide and `screen` 1600 px at most. `blur` is tiny and shows no detail. */
 export const IMAGE_VARIANTS = ['blur', 'thumb', 'screen', 'original'] as const;
 export const ImageVariant = z.enum(IMAGE_VARIANTS);

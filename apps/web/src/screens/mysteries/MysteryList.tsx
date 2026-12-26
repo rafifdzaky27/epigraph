@@ -1,10 +1,21 @@
 import { type Card, chapterLabel, type Id, type Mystery } from '@epigraph/shared';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useCards, useChapters, useMysteries } from '../../data';
 import type { MysteryFilter } from '../../data/types';
 import { paths } from '../../routes';
-import { Button, EmptyState, Folded, ListItem, ListRow, QuietLine, RowList, Tabs } from '../../ui';
+import {
+  Button,
+  EmptyState,
+  Folded,
+  ListItem,
+  ListRow,
+  QuietLine,
+  RowList,
+  SearchField,
+  Tabs,
+} from '../../ui';
 import styles from './mysteries.module.css';
 import { ChapterRef, MysteryPicture, MysterySummary, useChapter } from './parts';
 import { acceptedAnswer, hasNewClue, proposedAnswer, summaryChapterId, summaryLine } from './summary';
@@ -31,6 +42,9 @@ const EMPTY: Record<MysteryViewName, { title: string; detail: string }> = {
     detail: 'Save one from an answer in Ask, or write your own.',
   },
 };
+
+/** A shorter list is read faster than searched. */
+const SEARCH_FROM = 8;
 
 const queryOf = (view: MysteryViewName) => (view === 'open' ? '' : `?view=${view}`);
 
@@ -76,8 +90,20 @@ const Row = ({ mystery, cards, isNew, to }: RowProps) => (
   />
 );
 
+/** A suggested answer waits for a yes or a no, and that matters more than the number of clues. */
+const useColumnLine = (mystery: Mystery) => {
+  const line = useSummary(mystery);
+  return proposedAnswer(mystery) ? 'May be solved' : line;
+};
+
 const ColumnRow = ({ mystery, isNew, to, current }: Omit<RowProps, 'cards'> & { current: boolean }) => (
-  <ListItem title={mystery.question} detail={useSummary(mystery)} isNew={isNew} current={current} to={to} />
+  <ListItem
+    title={mystery.question}
+    detail={useColumnLine(mystery)}
+    isNew={isNew}
+    current={current}
+    to={to}
+  />
 );
 
 const Solved = ({ mystery, to }: { mystery: Mystery; to: string }) => {
@@ -121,13 +147,29 @@ const Empty = ({ bookId, view }: { bookId: Id; view: MysteryViewName }) => (
 );
 
 /** The whole list, for phones and the narrow layouts. */
+/** Finds mysteries by a word of the question or of the last clue, or by the name of a card. */
+const useSearch = (cards: readonly Card[] | undefined) => {
+  const [search, setSearch] = useState('');
+  const names = new Map(cards?.map((card) => [card.id, card.name]));
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const isFound = ({ question, cardIds, clues }: Mystery) => {
+    const text = [question, clues.at(-1)?.text, ...cardIds.map((id) => names.get(id))]
+      .join(' ')
+      .toLowerCase();
+    return words.every((word) => text.includes(word));
+  };
+  return { search, setSearch, isFound };
+};
+
 export const MysteryList = ({ bookId }: { bookId: Id }) => {
   const { view, query, setView } = useViewParam();
   const mysteries = useMysteries(bookId, { view });
   const to = (mystery: Mystery) => `${paths.mysteryDetail(bookId, mystery.id)}${query}`;
   const cards = useCards(bookId);
   const review = view === 'open' ? (mysteries ?? []).filter(proposedAnswer) : [];
-  const listed = (mysteries ?? []).filter((mystery) => !review.includes(mystery));
+  const { search, setSearch, isFound } = useSearch(cards);
+  const unsolved = (mysteries ?? []).filter((mystery) => !review.includes(mystery));
+  const listed = unsolved.filter(isFound);
   const marks = isTelling(listed);
   return (
     <>
@@ -137,7 +179,13 @@ export const MysteryList = ({ bookId }: { bookId: Id }) => {
       </header>
       <div className={styles.listBody}>
         <Working bookId={bookId} />
-        {review.length > 0 && (
+        {unsolved.length > SEARCH_FROM && (
+          <SearchField placeholder="Search by word or name" value={search} onChange={setSearch} />
+        )}
+        {unsolved.length > 0 && listed.length === 0 && (
+          <p className="t-reading" role="status">{`No mystery here for "${search.trim()}".`}</p>
+        )}
+        {review.length > 0 && !search.trim() && (
           <Folded id={`${bookId}:may-be-solved`} label={`${review.length} may be solved`}>
             <RowList>
               {review.map((mystery) => (
@@ -185,7 +233,10 @@ export const MysteryColumn = ({ bookId, currentId }: { bookId: Id; currentId?: I
     solved: useMysteries(bookId, { view: 'solved' }),
     mine: useMysteries(bookId, { view: 'mine' }),
   };
-  const marks = isTelling(lists[view] ?? []);
+  const { search, setSearch, isFound } = useSearch(useCards(bookId));
+  const all = lists[view] ?? [];
+  const listed = all.filter(isFound);
+  const marks = isTelling(all);
   // The open mystery always belongs to the filter. Without any, the page says that it is empty.
   const setView = (next: MysteryViewName) => {
     const list = lists[next] ?? [];
@@ -203,8 +254,12 @@ export const MysteryColumn = ({ bookId, currentId }: { bookId: Id; currentId?: I
             Add mystery
           </Button>
         </div>
+        {all.length > SEARCH_FROM && <SearchField placeholder="Search" value={search} onChange={setSearch} />}
+        {all.length > 0 && listed.length === 0 && (
+          <p className="t-body" role="status">{`No mystery here for "${search.trim()}".`}</p>
+        )}
       </div>
-      {lists[view]?.map((mystery) => (
+      {listed.map((mystery) => (
         <ColumnRow
           key={mystery.id}
           mystery={mystery}
