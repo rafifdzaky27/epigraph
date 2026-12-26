@@ -75,10 +75,15 @@
     to bottom,
     var(--color-page-0) 0%,
     color-mix(in srgb, var(--color-page) 70%, transparent) 30%,
-    color-mix(in srgb, var(--color-page) 94%, transparent) 60%,
-    var(--color-page) 100%
+    var(--color-page) 60%
   );
-  --fade-ask-dock: linear-gradient(to bottom, var(--color-page-0) 0%, var(--color-page-90) 28%);
+  /* Solid behind the navigation, so that no line of text shows between the bar and the edge of the screen. */
+  --fade-ask-dock: linear-gradient(
+    to bottom,
+    var(--color-page-0) 0%,
+    var(--color-page-90) 28%,
+    var(--color-page) 50%
+  );
   --fade-ask-wide: linear-gradient(
     to bottom,
     var(--color-page-0) 0%,

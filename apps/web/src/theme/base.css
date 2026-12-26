@@ -11,6 +11,22 @@ html {
   text-size-adjust: 100%;
 }
 
+/*
+ * iOS opens an installed app lower than the screen, by the height of the status bar, and leaves an empty strip
+ * at the bottom (https://bugs.webkit.org/show_bug.cgi?id=313800). A root as high as the large viewport makes it
+ * grow to the full screen within a second. Measured here: https://github.com/LivingSparks10/ios-pwa-status-bar-gap
+ * `missingStrip` stays for versions of iOS that do not grow. Only iOS knows `-webkit-touch-callout`.
+ */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone), (display-mode: fullscreen) {
+    html,
+    body {
+      height: 100vh;
+      overflow: hidden;
+    }
+  }
+}
+
 /* iOS keeps the inset of the home indicator while the keyboard covers it. */
 html[data-keyboard] {
   --safe-bottom: 0px;

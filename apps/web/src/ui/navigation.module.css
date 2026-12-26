@@ -88,6 +88,10 @@
   pointer-events: none;
   transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
 }
+/* The empty strip below the window already keeps the bar away from the edge of the screen. */
+:global(html[data-strip="bottom"]) .bottom {
+  padding-bottom: 4px;
+}
 /* A docked question field brings its own fade. */
 :global(body):has([data-dock]) .bottom {
   background: none;
