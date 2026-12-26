@@ -187,6 +187,8 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
               )}
             </Section>
 
+            <Gallery card={card} bookId={bookId} addTile={!!hero} onOpen={(image) => setViewing(image.id)} />
+
             {relationships.length > 0 && (
               <Section title="Relationships">
                 <FoldedRows id={`${card.id}:relationships`} shown={4} name="relationships">
@@ -224,8 +226,6 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
             )}
 
             <Timeline bookId={bookId} cardId={card.id} facts={card.facts} />
-
-            <Gallery card={card} bookId={bookId} addTile={!!hero} onOpen={(image) => setViewing(image.id)} />
 
             <CardNotes bookId={bookId} cardId={card.id} notes={notes} />
 

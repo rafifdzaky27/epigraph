@@ -190,12 +190,14 @@ export interface GalleryPictureProps {
   source: string;
   /** Blurred copy only. A tap asks first. */
   hidden?: boolean;
+  /** A scene is wide, a portrait is square. */
+  wide?: boolean;
   /** Opens the picture. For a hidden one it runs after the reader confirmed. */
   onOpen(): void;
 }
 
-export const GalleryPicture = ({ name, src, alt, source, hidden, onOpen }: GalleryPictureProps) => (
-  <div className={styles.gallery}>
+export const GalleryPicture = ({ name, src, alt, source, hidden, wide, onOpen }: GalleryPictureProps) => (
+  <div className={cx(styles.gallery, wide && styles.wideTile)}>
     {hidden ? (
       <SpoilerCover src={src} variant="gallery" onReveal={onOpen} />
     ) : (

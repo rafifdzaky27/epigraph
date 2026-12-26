@@ -365,6 +365,10 @@
   font-size: 34px;
 }
 
+.wideTile .galleryArea {
+  aspect-ratio: 3 / 2;
+}
+
 .addPicture {
   position: relative;
   display: flex;

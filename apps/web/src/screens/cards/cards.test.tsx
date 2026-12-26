@@ -1,3 +1,4 @@
+import { newId } from '@epigraph/shared';
 import { allOrds, fixtureCardId, fixtureIds, tinyNovelRows } from '@epigraph/shared/fixtures/tiny-novel';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -136,4 +137,26 @@ it('asks before it fetches a picture that may be a spoiler', async () => {
   await userEvent.click(hidden());
   await userEvent.click(screen.getByRole('button', { name: 'Show' }));
   expect(screen.getByText('Getting the picture')).toBeInTheDocument();
+});
+
+it('shows the scenes of a character, six at first, and opens one', async () => {
+  const rows = rowsFrom(tinyNovelRows({ read: allOrds(9) }));
+  const map = rows.image.get(fixtureIds.image('map'));
+  const recap = [...rows.recap.values()].find((row) => row.chapterId === fixtureIds.chapter(8));
+  if (!map || !recap?.body) throw new Error('no fixture picture');
+  const scenes = Array.from({ length: 8 }, (_, index) => ({
+    type: 'picture' as const,
+    id: newId(),
+    imageId: newId(),
+    caption: `Corvin at pier ${index + 1}`,
+    cardId: null,
+  }));
+  for (const { imageId } of scenes) rows.image.set(imageId, { ...map, id: imageId });
+  rows.recap.set(recap.id, { ...recap, body: { ...recap.body, blocks: [...recap.body.blocks, ...scenes] } });
+  fixtureStore.reset(rows);
+  show(paths.cardDetail(book, fixtureCardId('Corvin Hale')));
+  expect(screen.getAllByRole('button', { name: /^Open picture: Corvin at pier/ })).toHaveLength(6);
+  await userEvent.click(screen.getByRole('button', { name: 'Show all 8 scenes' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Open picture: Corvin at pier 8' }));
+  expect(screen.getByRole('button', { name: 'Use as main picture' })).toBeInTheDocument();
 });

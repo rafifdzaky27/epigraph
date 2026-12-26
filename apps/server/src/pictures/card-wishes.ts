@@ -3,18 +3,20 @@ import type { Db } from '../db/index';
 import { visibleRow } from '../db/visible';
 import type { Painter } from './painter';
 import { wantsSearch } from './search-memory';
-import { MAIN_FACTS } from './subject';
 
 /** The jobs of a card are found again by this key. */
 export const cardJobKey = (cardId: Id): string => `card_picture:${cardId}`;
 
-/** Pictures of the newest recap come first, after the main characters and before all other cards. */
+/** Pictures of the newest recap come first, after the characters who come back and before all other cards. */
 export const recapPicturesOrd = (chapterOrd: number): number => -(1000 + chapterOrd);
+
+/** A character with this many facts comes back again and again, and the drawings of recaps need a face for them. */
+const RECURRING_FACTS = 4;
 
 /** Puts the waiting jobs of cards in order: characters first, and those with the most facts before the others. */
 export const mainCardsFirst = (db: Db): void => {
   db.prepare(
-    `UPDATE jobs SET ord = -(SELECT CASE WHEN c.kind <> 'character' THEN 0 WHEN count(f.id) >= ${MAIN_FACTS} THEN 10000 ELSE 100 END
+    `UPDATE jobs SET ord = -(SELECT CASE WHEN c.kind <> 'character' THEN 0 WHEN count(f.id) >= ${RECURRING_FACTS} THEN 10000 ELSE 100 END
        + count(f.id) FROM cards c
        LEFT JOIN card_facts f ON f.card_id = c.id WHERE c.id = jobs.target_id)
      WHERE kind = 'recap_pictures' AND state = 'queued' AND target_id IN (SELECT id FROM cards)`,

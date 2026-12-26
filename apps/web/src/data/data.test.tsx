@@ -13,7 +13,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { applyOp } from './apply-op';
 import { fixtureStore, rowsFrom } from './fixture';
 import * as data from './index';
-import { selectCard, selectPreviously, selectRelationships, selectSuggestion } from './select';
+import {
+  selectCard,
+  selectCardScenes,
+  selectPreviously,
+  selectRelationships,
+  selectSuggestion,
+} from './select';
 
 const { book } = fixtureIds;
 const rowsAt = (last: number) => rowsFrom(tinyNovelRows({ read: allOrds(last) }));
@@ -145,4 +151,44 @@ it('uses a chosen picture for a book at once and returns to the cover', () => {
   expect(chosen.book.get(book)?.hero).toMatchObject({ imageId, width: 480 });
   const back = applyOp(chosen, op({ type: 'book.set_hero', payload: { bookId: book, imageId: null } }));
   expect(back.book.get(book)).toMatchObject({ hero: null, cover: { imageId: fixtureIds.image('cover') } });
+});
+
+describe('scenes of a card', () => {
+  const corvin = fixtureCardId('Corvin Hale');
+  const captioned = (caption: string, description: string | null = null) => {
+    const rows = rowsAt(9);
+    const imageId = fixtureIds.image('map');
+    const map = rows.image.get(imageId);
+    const recap = [...rows.recap.values()].find((row) => row.chapterId === fixtureIds.chapter(8));
+    if (!map || !recap?.body) throw new Error('The fixture has no recap or map');
+    rows.image.set(imageId, { ...map, description });
+    const block = { type: 'picture' as const, id: newId(), imageId, caption, cardId: null };
+    rows.recap.set(recap.id, { ...recap, body: { ...recap.body, blocks: [...recap.body.blocks, block] } });
+    return rows;
+  };
+
+  it('finds a card by its name in the caption or in the description', () => {
+    const [scene] = selectCardScenes(captioned('Corvin waits at the bay'), corvin);
+    expect(scene).toMatchObject({ caption: 'Corvin waits at the bay', chapter: { ord: 8 } });
+    expect(selectCardScenes(captioned('A man at the bay', 'Corvin Hale by the water'), corvin)).toHaveLength(
+      1,
+    );
+    expect(selectCardScenes(captioned('Nobody at the bay'), corvin)).toEqual([]);
+  });
+
+  it('leaves out what the card shows already', () => {
+    const rows = captioned('Corvin waits at the bay');
+    const card = rows.card.get(corvin);
+    if (!card) throw new Error('The fixture has no such card');
+    rows.card.set(corvin, { ...card, heroImageId: fixtureIds.image('map') });
+    expect(selectCardScenes(rows, corvin)).toEqual([]);
+  });
+
+  it('loses the scenes of a chapter that is unticked', () => {
+    const after = applyOp(
+      captioned('Corvin waits at the bay'),
+      op({ type: 'read.untick', payload: { bookId: book, chapterIds: [fixtureIds.chapter(8)] } }),
+    );
+    expect(selectCardScenes(after, corvin)).toEqual([]);
+  });
 });

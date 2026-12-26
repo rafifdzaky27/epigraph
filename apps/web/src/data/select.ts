@@ -3,6 +3,7 @@ import {
   type Card,
   type Chapter,
   chapterLabel,
+  completeMarks,
   type Id,
   inReadingOrder,
   type Mystery,
@@ -11,12 +12,14 @@ import {
   readChapters,
   scopeLabel,
   suggestTicks,
+  sureNames,
 } from '@epigraph/shared';
 import { paths } from '../routes';
 import { searchCards } from './search';
 import type {
   AskView,
   CardFilter,
+  CardScene,
   CardView,
   DeviceRows,
   LibraryView,
@@ -113,6 +116,37 @@ export const selectCard = (rows: DeviceRows, cardId: Id): CardView | null => {
   });
   const mysteries = [...rows.mystery.values()].filter((mystery) => mystery.cardIds.includes(cardId));
   return { card, relationships, mysteries, notes: notesOf(rows, cardId) };
+};
+
+/**
+ * Pictures of recaps that show a card. The caption often says only "a young man", so the description of the
+ * picture counts too.
+ */
+export const selectCardScenes = (rows: DeviceRows, cardId: Id): CardScene[] => {
+  const card = rows.card.get(cardId);
+  if (!card) return [];
+  const names = sureNames(card);
+  const cards = [...rows.card.values()];
+  // A name can stand inside a longer one, or belong to several cards. The marks of a text settle that.
+  const isNamedIn = (text: string) =>
+    names.some((name) => text.includes(name)) &&
+    completeMarks({ text, marks: [] }, cards).marks.some(({ targetId }) => targetId === cardId);
+  const seen = new Set([card.heroImageId, ...card.images.map(({ imageId }) => imageId)]);
+  return [...rows.recap.values()]
+    .flatMap((recap) => {
+      const chapter = rows.chapter.get(recap.chapterId);
+      return chapter ? [{ chapter, blocks: recap.body?.blocks ?? [] }] : [];
+    })
+    .sort((a, b) => byReadingOrder(b.chapter, a.chapter))
+    .flatMap(({ chapter, blocks }) =>
+      blocks.flatMap((block) => {
+        const image = block.type === 'picture' && rows.image.get(block.imageId);
+        if (!image || seen.has(image.id)) return [];
+        if (block.cardId !== cardId && !isNamedIn(`${block.caption}\n${image.description ?? ''}`)) return [];
+        seen.add(image.id);
+        return [{ image, caption: block.caption, chapter }];
+      }),
+    );
 };
 
 export const selectRelationships = (rows: DeviceRows, bookId: Id) => {

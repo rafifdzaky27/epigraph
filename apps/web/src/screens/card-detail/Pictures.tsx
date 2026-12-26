@@ -1,7 +1,8 @@
-import type { Card, Id, Image } from '@epigraph/shared';
+import { type Card, chapterLabel, type Id, type Image } from '@epigraph/shared';
 import { ImageIcon } from '@phosphor-icons/react/dist/csr/Image';
 import { useState } from 'react';
-import { imageSource, useConnection, useImage, useOps } from '../../data';
+import { imageSource, useCardScenes, useConnection, useImage, useOps } from '../../data';
+import type { CardScene } from '../../data/types';
 import { paths } from '../../routes';
 import { AddPictureTile, Button, GalleryPicture, PictureViewer, Section } from '../../ui';
 import styles from './CardDetail.module.css';
@@ -9,6 +10,7 @@ import { pictureSource } from './words';
 
 /** The full-screen view of one clear picture of a card. */
 export const CardViewer = ({ card, image, onClose }: { card: Card; image: Image; onClose(): void }) => {
+  const scene = useCardScenes(card.id)?.find((entry) => entry.image.id === image.id);
   const { dispatch } = useOps();
   return (
     <PictureViewer
@@ -16,7 +18,7 @@ export const CardViewer = ({ card, image, onClose }: { card: Card; image: Image;
       width={image.width}
       height={image.height}
       alt={image.description ?? `Picture of ${card.name}`}
-      caption={card.name}
+      caption={scene?.caption || card.name}
       source={pictureSource(image)}
       sourceUrl={image.sourceUrl}
       onClose={onClose}
@@ -78,6 +80,67 @@ const Tile = ({ imageId, name, onOpen }: { imageId: Id; name: string; onOpen(ima
   );
 };
 
+/** Enough to fill a phone screen. The main characters are in dozens of pictures. */
+const FIRST_SCENES = 6;
+
+const SceneTile = ({
+  scene: { image, caption, chapter },
+  name,
+  onOpen,
+}: {
+  scene: CardScene;
+  name: string;
+  onOpen(image: Image): void;
+}) => {
+  const { reveal, waiting } = useReveal(image.id);
+  return (
+    <li>
+      <GalleryPicture
+        wide
+        name={name}
+        src={imageSource(image, 'thumb')}
+        alt={caption || image.description || `Picture of ${name}`}
+        source={chapterLabel(chapter)}
+        hidden={image.blurOnly}
+        onOpen={image.blurOnly ? reveal : () => onOpen(image)}
+      />
+      {image.blurOnly && waiting && (
+        <p className="t-small" role="status">
+          {waiting}
+        </p>
+      )}
+    </li>
+  );
+};
+
+const Scenes = ({
+  scenes,
+  name,
+  onOpen,
+}: {
+  scenes: CardScene[];
+  name: string;
+  onOpen(image: Image): void;
+}) => {
+  const [all, setAll] = useState(false);
+  if (scenes.length === 0) return null;
+  const shown = all ? scenes : scenes.slice(0, FIRST_SCENES);
+  return (
+    <>
+      <ul className={styles.gallery}>
+        {shown.map((scene) => (
+          <SceneTile key={scene.image.id} scene={scene} name={name} onOpen={onOpen} />
+        ))}
+      </ul>
+      {shown.length < scenes.length && (
+        <Button variant="outline" onClick={() => setAll(true)}>
+          Show all {scenes.length} scenes
+        </Button>
+      )}
+    </>
+  );
+};
+
 export const Gallery = ({
   card,
   bookId,
@@ -91,22 +154,25 @@ export const Gallery = ({
   onOpen(image: Image): void;
 }) => {
   const others = card.images.filter((entry) => entry.imageId !== card.heroImageId);
+  const scenes = useCardScenes(card.id) ?? [];
+  // The button at the end of the page adds pictures too, so the empty tile is only there to fill an empty place.
+  const withTile = addTile && scenes.length === 0;
+  if (others.length === 0 && scenes.length === 0 && !withTile) return null;
   return (
     <Section title="Images" gap={14}>
-      {others.length === 0 && !addTile ? (
-        <p className={styles.soft}>No pictures yet.</p>
-      ) : (
+      {(others.length > 0 || withTile) && (
         <ul className={styles.gallery}>
           {others.map((entry) => (
             <Tile key={entry.imageId} imageId={entry.imageId} name={card.name} onOpen={onOpen} />
           ))}
-          {addTile && (
+          {withTile && (
             <li>
               <AddPictureTile to={paths.imagePicker(bookId, { cardId: card.id })} />
             </li>
           )}
         </ul>
       )}
+      <Scenes scenes={scenes} name={card.name} onOpen={onOpen} />
     </Section>
   );
 };

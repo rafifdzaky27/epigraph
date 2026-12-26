@@ -23,6 +23,7 @@ export const {
   useCards,
   useUpdatedCards,
   useCard,
+  useCardScenes,
   useRelationships,
   useMysteries,
   useMystery,

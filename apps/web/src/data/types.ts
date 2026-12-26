@@ -65,6 +65,13 @@ export interface CardView {
   notes: Note[];
 }
 
+/** A picture of a recap that shows a card among others. */
+export interface CardScene {
+  image: Image;
+  caption: string;
+  chapter: Chapter;
+}
+
 export interface MysteryFilter {
   view?: 'open' | 'solved' | 'mine';
 }
@@ -184,6 +191,8 @@ export interface DataHooks {
   /** Cards that changed since the reader last opened them, newest first. */
   useUpdatedCards(bookId: Id, limit: number): Loadable<Card[]>;
   useCard(cardId: Id): Loadable<CardView | null>;
+  /** The latest chapter comes first. Pictures of the card itself are not repeated. */
+  useCardScenes(cardId: Id): Loadable<CardScene[]>;
   useRelationships(bookId: Id): Loadable<{ cards: Card[]; relationships: Relationship[] }>;
   /** The ones touched last come first. */
   useMysteries(bookId: Id, filter?: MysteryFilter): Loadable<Mystery[]>;
