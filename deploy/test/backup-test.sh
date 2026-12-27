@@ -25,7 +25,9 @@ echo partial >"$DATA_DIR/files/two.tmp"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 /deploy/backup.sh >/dev/null
+[ -e "$DATA_DIR/backup-ok" ] || fail "a good backup left no mark"
 /deploy/restore.sh test >/dev/null || fail "restore test of a good backup"
+[ -e "$DATA_DIR/backup-test-ok" ] || fail "a good restore test left no mark"
 
 sqlite3 "$db" "UPDATE probe SET value = 'changed'"
 rm "$DATA_DIR/files/one"
@@ -33,6 +35,7 @@ rm "$DATA_DIR/files/one"
 [ "$(sqlite3 "$db" 'SELECT value FROM probe')" = kept ] || fail "row not restored"
 [ "$(sqlite3 "$db" 'SELECT u.rev, s.rev FROM users u, settings s')" = '1000005|1000005' ] || fail "revs not raised"
 [ "$(cat "$DATA_DIR/files/one")" = picture ] || fail "file not restored"
+[ -e "$DATA_DIR/backup-ok" ] || fail "the restore lost the mark of the last backup"
 [ ! -e "$DATA_DIR/files/two.tmp" ] || fail "temporary file was backed up"
 [ "$(sqlite3 "$base"/data.before-*/epigraph.db 'SELECT value FROM probe')" = changed ] || fail "old data not kept"
 
@@ -43,9 +46,12 @@ count() { restic snapshots --json | grep -o '"short_id"' | wc -l; }
 [ "$(count)" = 2 ] || fail "rotation did not remove the snapshot in between"
 
 before="$(count)"
+rm "$DATA_DIR/backup-ok" "$DATA_DIR/backup-test-ok"
 dd if=/dev/zero of="$db" bs=1 count=64 seek=100 conv=notrunc status=none
 if /deploy/backup.sh >/dev/null 2>&1; then fail "damaged database was accepted"; fi
+[ ! -e "$DATA_DIR/backup-ok" ] || fail "a failed backup left a mark"
 [ "$(count)" = "$before" ] || fail "damaged database made a snapshot"
 
 if MAX_AGE_HOURS=-1 /deploy/restore.sh test >/dev/null 2>&1; then fail "stale snapshot was accepted"; fi
+[ ! -e "$DATA_DIR/backup-test-ok" ] || fail "a failed restore test left a mark"
 echo "backup and restore test ok"

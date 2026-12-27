@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # restore.sh test            restores the newest snapshot into a temporary folder and compares it
-#                            with its own manifest. Changes nothing. The weekly timer runs this.
+#                            with its own manifest. Changes no data. The weekly timer runs this.
 # restore.sh apply <id>      replaces the live data with a snapshot ("latest" or an id). Stop the app
 #                            first. The old data is moved aside, never removed.
 # Needs the variables of /etc/epigraph-backup/env. The offsite repository is used when set.
@@ -39,6 +39,7 @@ if [ -s "$stage/files.txt" ]; then (cd "$data" && sha256sum --quiet -c "$stage/f
 
 if [ "$mode" = test ]; then
   echo "restore test ok: $(wc -l <"$stage/tables.txt") tables, $(wc -l <"$stage/files.txt") files"
+  touch "$DATA_DIR/backup-test-ok"
   exit 0
 fi
 
@@ -58,4 +59,7 @@ mkdir -m 700 "$aside"
 find "$DATA_DIR" -mindepth 1 -maxdepth 1 -exec mv -t "$aside" {} +
 mv "$stage/epigraph.db" "$DATA_DIR/epigraph.db"
 if [ -d "$data/files" ]; then mv "$data/files" "$DATA_DIR/files"; else mkdir "$DATA_DIR/files"; fi
+for name in backup-ok backup-test-ok; do
+  if [ -e "$aside/$name" ]; then cp -p "$aside/$name" "$DATA_DIR/$name"; fi
+done
 echo "restored $snapshot. Previous data: $aside"

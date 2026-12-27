@@ -26,4 +26,6 @@ if [ -n "${RESTIC_OFFSITE_REPOSITORY:-}" ]; then
   "${off[@]}" copy --quiet --from-repo "$RESTIC_REPOSITORY" --from-password-file "$RESTIC_PASSWORD_FILE"
   "${off[@]}" forget --quiet "${keep[@]}"
 fi
+# Epigraph warns its reader when this gets old.
+touch "$DATA_DIR/backup-ok"
 echo "backup ok"

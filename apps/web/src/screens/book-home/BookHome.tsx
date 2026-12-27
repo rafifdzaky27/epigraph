@@ -8,6 +8,7 @@ import {
   FadingPicture,
   Page,
   ScreenTitle,
+  ServerWarnings,
   SkeletonLines,
   useIsWide,
 } from '../../ui';
@@ -42,6 +43,7 @@ export const BookHome = () => {
           <div className={styles.sections}>
             <div className={styles.banner}>
               <ConnectionBanner withAi />
+              <ServerWarnings />
               <RefusedNotice />
             </div>
             {arriving ? (

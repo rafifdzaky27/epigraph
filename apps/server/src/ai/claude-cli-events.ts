@@ -56,6 +56,7 @@ const fromSeconds = (value: number | null | undefined): Timestamp | null => {
   return Math.abs(time - Date.now()) > MAX_WINDOW_MS ? null : new Date(time).toISOString();
 };
 
+const LoginAnswer = z.object({ loginExpiresAt: z.string() });
 const UsageAnswer = z.object({ result: z.string() });
 const USAGE_LINE =
   /^Current (session|week \(all models\)): (\d+(?:\.\d+)?)% used(?:.*\bresets (?:([A-Z][a-z]{2}) (\d{1,2}),? (?:at )?)?(\d{1,2})(?::(\d{2}))?(am|pm) \(UTC\))?/gm;
@@ -98,6 +99,15 @@ export const readUsage = (output: string, at = Date.now()): Windows | null => {
     };
   });
   return windows.length > 0 ? windows : null;
+};
+
+/** Reads when the login ends from `claude auth status --json`. Nothing else of the answer is kept. */
+export const readLoginEnd = (output: string): Timestamp | null => {
+  try {
+    return fromText(LoginAnswer.parse(JSON.parse(output)).loginExpiresAt);
+  } catch {
+    return null;
+  }
 };
 
 const fromText = (value: string | null | undefined): Timestamp | null => {

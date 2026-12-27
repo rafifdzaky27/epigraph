@@ -13,6 +13,7 @@ import {
   lastBook,
   Page,
   ScreenTitle,
+  ServerWarnings,
   Shelf,
   SpineBook,
   StatusMessage,
@@ -85,6 +86,7 @@ export const Library = () => {
       <ScreenTitle>Library</ScreenTitle>
       {library && (
         <div className={styles.content}>
+          <ServerWarnings />
           <RefusedNotice />
           <WaitingBook />
           {books.length === 0 ? (

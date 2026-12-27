@@ -1,5 +1,6 @@
 import {
   type AiStatus,
+  type BackupStatus,
   DRAWINGS_WAIT_FROM,
   ERRORS,
   endsSoon,
@@ -7,6 +8,7 @@ import {
   holdsRecaps,
   type Job,
   type JobKind,
+  loginEndsSoon,
   MANY_PICTURES,
   type OwnUsage,
   PICTURES_SHOWN,
@@ -14,6 +16,7 @@ import {
   type ServerStatus,
 } from '@epigraph/shared';
 import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
+import { HardDrivesIcon } from '@phosphor-icons/react/dist/csr/HardDrives';
 import { PlugsIcon } from '@phosphor-icons/react/dist/csr/Plugs';
 import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
 import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
@@ -22,9 +25,12 @@ import { useConnection, useJobs, useOps, useSession, useSettings, useStatus } fr
 import { setTextSize, type TextSize, textSize } from '../../theme/text-size';
 import {
   Button,
+  backupProblem,
   ChoiceRow,
   ConfirmSheet,
+  formatDay,
   formatMoment,
+  loginProblem,
   Page,
   ScreenTitle,
   Section,
@@ -149,21 +155,27 @@ const OwnPart = ({ own }: { own: OwnUsage }) => (
 const TextAi = ({ ai, own }: { ai: AiStatus; own: OwnUsage | undefined }) => {
   const [loggingIn, setLoggingIn] = useState(false);
   const name = nameOf(ai);
+  const endsAt = loginEndsSoon(ai);
+  const logIn = { label: 'Log in again', onClick: () => setLoggingIn(true) };
+  const dialog = loggingIn && <LoginDialog name={name} onClose={() => setLoggingIn(false)} />;
   if (ai.state === 'login_required') {
     return (
       <>
-        <StatusMessage
-          icon={UserCircleIcon}
-          primary={{ label: 'Log in again', onClick: () => setLoggingIn(true) }}
-        >
+        <StatusMessage icon={UserCircleIcon} primary={logIn}>
           {name} needs a new login. Saved recaps and answers stay readable.
         </StatusMessage>
-        {loggingIn && <LoginDialog name={name} onClose={() => setLoggingIn(false)} />}
+        {dialog}
       </>
     );
   }
   return (
     <>
+      {endsAt && (
+        <StatusMessage icon={UserCircleIcon} primary={logIn}>
+          {loginProblem(name, endsAt)}
+        </StatusMessage>
+      )}
+      {dialog}
       {ai.state === 'access_denied' && (
         <StatusMessage icon={WarningCircleIcon}>This {name} account cannot be used here.</StatusMessage>
       )}
@@ -242,9 +254,6 @@ const PainterLimits = ({
     </>
   );
 };
-
-const formatDay = (iso: string): string =>
-  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 
 const Queue = ({ ai }: { ai: AiStatus | undefined }) => {
   const queue = useJobs();
@@ -341,6 +350,28 @@ const Readest = ({ kosync }: { kosync: ServerStatus['kosync'] }) => {
       {/* Stays mounted when the status changes, or the new password would be gone before it was copied. */}
       {dialog && <KosyncKeyDialog replaces={dialog === 'replace'} onClose={() => setDialog(null)} />}
     </>
+  );
+};
+
+const Backup = ({ backup }: { backup: BackupStatus }) => {
+  const problem = backupProblem(backup);
+  if (problem) {
+    return (
+      <>
+        <StatusMessage icon={HardDrivesIcon}>{problem}</StatusMessage>
+        <p className={`t-small ${styles.note}`}>
+          The logs of the server say why. The guide of Epigraph names the commands under “When something is
+          wrong”.
+        </p>
+      </>
+    );
+  }
+  return (
+    <Setting
+      name="Nightly backup"
+      detail={backup.lastAt ? `Last one at ${formatMoment(backup.lastAt)}` : 'The first one runs tonight'}
+      trailing={backup.lastAt ? 'Works' : undefined}
+    />
   );
 };
 
@@ -523,6 +554,11 @@ export const Settings = () => {
       {status && (
         <Section title="Readest" gap={2} space={32}>
           <Readest kosync={status.kosync} />
+        </Section>
+      )}
+      {status?.backup && (
+        <Section title="Backup" gap={2} space={32}>
+          <Backup backup={status.backup} />
         </Section>
       )}
       <Section title="Images" gap={2} space={32}>

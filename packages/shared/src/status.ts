@@ -74,6 +74,15 @@ export const AiStatus = z.object({
 });
 export type AiStatus = z.infer<typeof AiStatus>;
 
+/** The login can end three days before the known time, so a warning from here on leaves at least a week. */
+const LOGIN_WARNING_MS = 10 * 24 * 60 * 60 * 1000;
+
+/** The time to warn about while the login still works, or null. */
+export const loginEndsSoon = ({ state, loginExpiresAt }: AiStatus): Timestamp | null =>
+  state !== 'login_required' && loginExpiresAt && Date.parse(loginExpiresAt) - Date.now() <= LOGIN_WARNING_MS
+    ? loginExpiresAt
+    : null;
+
 /** The part of the weekly limit that this app itself used. An estimate from the price of its calls. */
 export const OwnUsage = z.object({
   /** Share of a normal week, 0 to 1 or more. */
@@ -132,6 +141,14 @@ export const KosyncStatus = z.object({
 });
 export type KosyncStatus = z.infer<typeof KosyncStatus>;
 
+export const BackupStatus = z.object({
+  /** `late`: the nightly backup did not work. `untested`: the weekly test of restoring it did not. */
+  state: z.enum(['ok', 'late', 'untested']),
+  /** The last backup that worked. Null before the first one. */
+  lastAt: Timestamp.nullable(),
+});
+export type BackupStatus = z.infer<typeof BackupStatus>;
+
 /** Everything that is about the server and not about a book. The device stores the latest copy. */
 export const ServerStatus = z.object({
   ai: AiStatus,
@@ -139,6 +156,8 @@ export const ServerStatus = z.object({
   own: OwnUsage.optional(),
   pictures: PictureQuota,
   kosync: KosyncStatus,
+  /** Missing where nothing makes backups, such as in development. */
+  backup: BackupStatus.optional(),
   /** Unfinished and failed jobs in the order they will run, at most 100. */
   jobs: z.array(Job).max(100),
   at: Timestamp,

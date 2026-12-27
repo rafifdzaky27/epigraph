@@ -35,6 +35,10 @@ export const useIsWide = (): boolean => {
   return layout === 'wide' || layout === 'laptop';
 };
 
+/** "23 January" */
+export const formatDay = (iso: string): string =>
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+
 /** "18:40" today, "Mon 18:40" on another day. */
 export const formatMoment = (iso: string, now = new Date()): string => {
   const date = new Date(iso);

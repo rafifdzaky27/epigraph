@@ -1,6 +1,7 @@
-import type { AiStatus } from '@epigraph/shared';
+import { type AiStatus, type BackupStatus, loginEndsSoon } from '@epigraph/shared';
 import type { Icon } from '@phosphor-icons/react';
 import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
+import { HardDrivesIcon } from '@phosphor-icons/react/dist/csr/HardDrives';
 import { InfoIcon } from '@phosphor-icons/react/dist/csr/Info';
 import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
 import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
@@ -9,7 +10,7 @@ import type { ReactNode } from 'react';
 import { type Connection, useConnection, useStatus } from '../data';
 import { paths } from '../routes';
 import { Button, Tap, type Target } from './buttons';
-import { cx, formatMoment } from './helpers';
+import { cx, formatDay, formatMoment } from './helpers';
 import styles from './messages.module.css';
 
 export type MessageAction = { label: string; icon?: Icon } & Target;
@@ -182,4 +183,43 @@ export const ConnectionBanner = ({ withAi = false }: { withAi?: boolean }) => {
   const connection = useConnection();
   const status = useStatus();
   return <StatusBanner connection={connection} ai={withAi ? status?.ai : undefined} />;
+};
+
+/** What is wrong with the backups, or null. */
+export const backupProblem = ({ state, lastAt }: BackupStatus): string | null => {
+  if (state === 'ok') return null;
+  if (state === 'untested') {
+    return 'The weekly test of the backup did not work, so it may not be possible to restore it.';
+  }
+  return lastAt
+    ? `The nightly backup has not worked since ${formatDay(lastAt)}. Anything newer is lost if the server breaks.`
+    : 'No backup has worked yet. Everything is lost if the server breaks.';
+};
+
+export const loginProblem = (name: string, endsAt: string): string =>
+  `The ${name} login ends by ${formatDay(endsAt)}, maybe a few days earlier. Log in again before then, or new recaps and Ask stop.`;
+
+/** What the owner of the server should repair soon. For the screens that a reader starts from, not for all. */
+export const ServerWarnings = () => {
+  const { state } = useConnection();
+  const status = useStatus();
+  // Without a connection the copy on this device may be old, and nothing can be repaired from here.
+  if (!status || state !== 'online') return null;
+  const endsAt = loginEndsSoon(status.ai);
+  const problem = status.backup && backupProblem(status.backup);
+  const toSettings = { label: 'Open settings', to: paths.settings() };
+  return (
+    <>
+      {endsAt && (
+        <StatusMessage icon={UserCircleIcon} secondary={toSettings}>
+          {loginProblem(status.ai.name ?? 'Claude', endsAt)}
+        </StatusMessage>
+      )}
+      {problem && (
+        <StatusMessage icon={HardDrivesIcon} secondary={toSettings} joined={endsAt !== null}>
+          {problem}
+        </StatusMessage>
+      )}
+    </>
+  );
 };

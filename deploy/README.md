@@ -133,6 +133,8 @@ On a new server: **before** `setup-server.sh`, put the saved password into the f
 | The app restarts | `docker compose logs --tail 50 app` |
 | "Codex needs a login" in the app | `docker compose exec app codex login --device-auth` |
 | "Claude login required" in the app | `docker compose exec app claude auth login` |
+| "The nightly backup has not worked" or "The weekly test of the backup did not work" in the app | `journalctl -u epigraph-backup -u epigraph-restore-test -n 40`. After the repair: `sudo systemctl start epigraph-backup` or `sudo systemctl start epigraph-restore-test` |
+| "The Claude login ends by" in the app | `docker compose exec app claude auth login` |
 | No picture search results | `docker compose logs --tail 50 searxng` |
 
 The app restarts by itself after a crash or reboot. A container that hangs is restarted by the watchdog after three failed checks.

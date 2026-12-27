@@ -4,6 +4,7 @@ import { aiStatus, ownUsage } from '../jobs/index';
 import { kosyncStatus } from '../kosync/index';
 import { painterOf, pictureQuota } from '../pictures/index';
 import type { Services } from '../services';
+import { backupStatus } from './backup';
 
 const MAX_JOBS = 100;
 const PAINTER_LIMITS_MS = 5 * 60_000;
@@ -17,11 +18,13 @@ export const serverStatus = (services: Services, ownerId: Id): ServerStatus => {
     .then((isNew) => {
       if (isNew) services.events.publish(ownerId, { type: 'status' });
     });
+  const backup = backupStatus(services);
   return {
     ai: aiStatus(services),
     own: ownUsage(services),
     pictures: pictureQuota(services, ownerId),
     kosync: kosyncStatus(services, ownerId),
+    ...(backup && { backup }),
     jobs: services.jobs.list(ownerId).slice(0, MAX_JOBS),
     at: now(),
   };

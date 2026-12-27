@@ -9,6 +9,11 @@ const folder = process.env.CLAUDE_CONFIG_DIR;
 const scenario = JSON.parse(readFileSync(join(folder, 'scenario.json'), 'utf8'));
 const note = (name, value) => writeFileSync(join(folder, name), JSON.stringify(value));
 
+if (process.argv[2] === 'auth') {
+  if (scenario.login) process.stdout.write(JSON.stringify(scenario.login));
+  process.exit(scenario.login ? 0 : 1);
+}
+
 process.on('SIGTERM', () => {
   note('sigterm.json', true);
   if (!scenario.ignoreSigterm) process.exit(143);

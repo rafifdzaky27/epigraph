@@ -407,6 +407,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | FR-38 | Work offline with everything that is already there, and send changes later | M | Partly: pictures that were not loaded before show an empty box | All |
 | FR-39 | Keep several devices the same without losing text of the reader | M | Done | All |
 | FR-40 | Show the true limits, the queue and the time when work goes on | M | Done | UC-11 |
+| FR-49 | Warn when the nightly backup or its weekly test did not work, and before the AI login ends | S | Done | UC-11 |
 | FR-41 | Pause at a limit and go on by itself | M | Done | UC-14, UC-15 |
 | FR-46 | Add a book in the middle without using up an AI limit: recaps first, then the pictures in parts, with the expected time shown before | M | Built, tested with a simulation of 32 chapters and 150 picture jobs. Not yet used with a real new book | UC-14, UC-15 |
 | FR-42 | Choose the AI for texts, for ordering and checking drawings, and for drawing, each by a setting | S | Done | |
@@ -425,7 +426,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | NFR-05 | Speed | A usual question is answered in about 10 seconds. Hard limit 120 seconds | Risk trial on 25 December 2026: 5 to 10 seconds | Not measured again since |
 | NFR-06 | Reliability | Sudden power loss loses no confirmed change | WAL with `synchronous=FULL`, files renamed after sync, jobs resume. A real power cut on 26 December 2026 left the database intact | Met |
 | NFR-07 | Reliability | A crash or a hanging container repairs itself | Restart policy, health check, watchdog after three failed checks | Met |
-| NFR-08 | Recoverability | At most 24 hours of server data are lost. A restore is proven every week | Nightly encrypted backup, restore test on Sundays | Partly: no copy away from the server yet, no alert when a backup fails |
+| NFR-08 | Recoverability | At most 24 hours of server data are lost. A restore is proven every week | Nightly encrypted backup, restore test on Sundays | Partly: no copy away from the server yet. The app warns when a backup or the weekly test did not work |
 | NFR-09 | Security | Nothing is reachable without login. The server publishes no port | Cloudflare Access plus an own token check, tunnel only | Met |
 | NFR-10 | Security | Text from books, the web or an AI can start nothing | AI programs run without tools. Parsers have size limits. Addresses of pictures are checked before a download | Met |
 | NFR-11 | Privacy | Data of the reader stays on the own server, except what an AI needs for its task | [Data sent to other services](#what-other-services-receive) | Met |
@@ -434,7 +435,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | NFR-14 | Usability | Works from 390 px phones to laptops, by touch and keyboard | Browser tests on phone and laptop sizes | Partly: no systematic test on a real iPhone or iPad |
 | NFR-15 | Accessibility | No errors in the automatic check, text size can be changed, motion can be reduced | axe in the browser tests | Partly: no test with a screen reader user |
 | NFR-16 | Compatibility | Current Safari, Chrome and Firefox. Installable as a web app | Chromium in tests, daily use on iPhone and iPad | Partly: Safari and Firefox are not in the tests |
-| NFR-17 | Maintainability | Strict types from database to screen, one schema for both sides | TypeScript strict, Zod, 935 unit and integration tests, 6 browser tests in two screen sizes | Met |
+| NFR-17 | Maintainability | Strict types from database to screen, one schema for both sides | TypeScript strict, Zod, 942 unit and integration tests, 6 browser tests in two screen sizes | Met |
 | NFR-18 | Portability | An AI service is one class and one line | Two services for text, two for drawing, one fake for tests | Met |
 | NFR-19 | Operability | One command updates, and goes back by itself when the new version does not answer | `deploy/deploy.sh` | Met |
 | NFR-20 | Observability | Every AI call is logged with task, model, tokens and duration, never with story text | `ai_calls` | Met |
@@ -1204,7 +1205,7 @@ Tests are under `apps/server/src` and `apps/web/src` unless stated.
 | G3 | FR-24 to FR-33, FR-48 | UC-08, UC-15 | `pictures` | `pictures.test`, `world.test`, `codex.test`, `named.test`, `same.test`, `resume.test`, `image-picker.test` |
 | G1 | FR-34 to FR-37 | UC-09, UC-10 | `ops`, `screens/mysteries`, `notes` | `ops.test`, `mysteries.test`, `notes.test` |
 | G4 | FR-38, FR-39, FR-43, NFR-03 | All | `data/device`, `pwa`, `sync` | `sync.test`, `faults.test`, `old-version.test`, `sw.test`, `update.test` |
-| G5 | FR-40, FR-41, FR-46, NFR-12, NFR-13 | UC-11 | `jobs`, `settings` | `queue.test`, `settings.test` |
+| G5 | FR-40, FR-41, FR-46, FR-49, NFR-12, NFR-13 | UC-11 | `jobs`, `settings` | `queue.test`, `settings.test`, `backup.test` |
 | G6 | FR-42, NFR-18 | | `ai`, `pictures/painter` | `claude-cli-engine.test`, `codex-engine.test`, `config.test` |
 
 ### Who creates and changes which data
@@ -1250,7 +1251,7 @@ Likelihood and impact are judgements, not measurements.
 | R6 | Power loss | High | Low | Safe writes, jobs resume |
 | R7 | Fan art may not be used in a public version | High if public | High | Private use now, other rules before a release |
 | R8 | Search engines block the search | High | Low | Several engines, waiting, memory of results, own link |
-| R9 | A login ends without notice | Medium | Medium | Shown in Settings. A warning before the end is open |
+| R9 | A login ends without notice | Medium | Medium | Shown in Settings. Library and the home of a book warn from ten days before the end |
 | R10 | One person knows the system | High | Medium | These documents, tests, one-command deployment |
 
 ```mermaid
@@ -1302,8 +1303,7 @@ The most important ones. `DECISIONS.md` has all details.
 | --- | --- | --- |
 | No backup away from the server | A lost disk loses everything. Needs a Google login by the owner | NFR-08 |
 | No real second book was read yet | The series and "The story so far" were only tried with invented second books | FR-08, FR-47 |
-| No alert when a backup fails | It could go unnoticed | NFR-08 |
-| No warning before the Claude login ends | Recaps and Ask stop until a new login | R9 |
+| Warnings about the backup and the login appear only inside the app | Nobody notices while the app stays closed, or while the server is down | NFR-08, R9 |
 | If the spoiler check fails after the recap was written, the recap is paid twice | Wasted limit | NFR-13 |
 | Some cards have no picture or no scene | Less help for the imagination | FR-23, FR-24 |
 | A drawing shows only what the book describes. Where a chapter says nothing about a place, its background is plain | Pictures of such places say little | FR-48 |

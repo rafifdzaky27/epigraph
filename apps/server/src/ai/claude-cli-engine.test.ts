@@ -385,6 +385,24 @@ describe('ClaudeCliEngine', () => {
     vi.useRealTimers();
   });
 
+  it('asks when the login ends, and keeps the last answer', async () => {
+    const engine = create();
+    const lines = [{ type: 'result', result: 'Current session: 7% used' }];
+    play({ lines, login: { email: 'reader@localhost', loginExpiresAt: '2027-01-02T03:04:05Z' } });
+    await engine.checkLimits();
+    expect(engine.status()).toMatchObject({ loginExpiresAt: '2027-01-02T03:04:05.000Z' });
+    expect(JSON.stringify(engine.status())).not.toContain('reader');
+    for (const login of [undefined, { loggedIn: false }, { loginExpiresAt: 'soon' }]) {
+      play({ lines, login });
+      expect(await engine.checkLimits()).toBe(true);
+    }
+    expect(engine.status().loginExpiresAt).toBe('2027-01-02T03:04:05.000Z');
+    // Also when the limits cannot be read.
+    play({ lines: ['not JSON'], login: { loginExpiresAt: '2027-02-02T03:04:05Z' } });
+    expect(await engine.checkLimits()).toBe(false);
+    expect(engine.status().loginExpiresAt).toBe('2027-02-02T03:04:05.000Z');
+  });
+
   it('notices that somebody signed in again', async () => {
     const engine = create();
     play({ lines: [init, apiError('authentication_failed'), failed()] });

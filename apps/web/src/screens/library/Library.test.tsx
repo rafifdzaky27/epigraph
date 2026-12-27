@@ -1,11 +1,17 @@
 import { newId } from '@epigraph/shared';
-import { fixtureIds, tinyNovelRows } from '@epigraph/shared/fixtures/tiny-novel';
+import { fixtureIds, tinyNovelRows, tinyNovelStatus } from '@epigraph/shared/fixtures/tiny-novel';
 import { render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { useConnection, useStatus } from '../../data';
 import { fixtureStore, rowsFrom } from '../../data/fixture';
 import { paths } from '../../routes';
 import { Library } from './Library';
+
+vi.mock('../../data', async (original) => {
+  const data = await original<typeof import('../../data')>();
+  return { ...data, useStatus: vi.fn(data.useStatus), useConnection: vi.fn(data.useConnection) };
+});
 
 const open = () =>
   render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Library /> }])} />);
@@ -44,4 +50,22 @@ it('puts the book opened last in front and turns the others', () => {
   expect(names[2]).toContain('Not Started Yet');
   expect(names[3]).toContain('Add book');
   expect(screen.getByRole('link', { name: /^Not Started Yet, .*Not started$/ })).toBeInTheDocument();
+});
+
+it('warns about the backup and the login of the server, but not from an old copy', () => {
+  const connection = { state: 'online', storage: 'device' } as ReturnType<typeof useConnection>;
+  const inDays = (days: number) => new Date(Date.now() + days * 24 * 3_600_000).toISOString();
+  const status = tinyNovelStatus();
+  status.ai.loginExpiresAt = inDays(5);
+  status.backup = { state: 'late', lastAt: inDays(-2) };
+  vi.mocked(useStatus).mockReturnValue(status);
+  vi.mocked(useConnection).mockReturnValue(connection);
+  const view = open();
+  expect(screen.getByText(/Claude login ends by/)).toBeInTheDocument();
+  expect(screen.getByText(/nightly backup has not worked since/)).toBeInTheDocument();
+  expect(screen.getAllByRole('link', { name: 'Open settings' })).toHaveLength(2);
+  view.unmount();
+  vi.mocked(useConnection).mockReturnValue({ ...connection, state: 'offline' });
+  open();
+  expect(screen.queryByText(/login ends|nightly backup/)).toBeNull();
 });

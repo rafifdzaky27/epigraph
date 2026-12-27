@@ -176,3 +176,34 @@ it('shows the limits of the service that draws apart from those of Claude', () =
   open();
   expect(screen.getByText(/Codex needs a login on the server/)).toBeInTheDocument();
 });
+
+const inDays = (days: number) => new Date(Date.now() + days * 24 * 3_600_000).toISOString();
+
+it('warns before the login ends, while there is time to log in again', () => {
+  status.ai.loginExpiresAt = inDays(12);
+  const { unmount } = open();
+  expect(screen.queryByRole('button', { name: 'Log in again' })).toBeNull();
+  unmount();
+  status.ai.loginExpiresAt = inDays(9);
+  open();
+  expect(screen.getByText(/login ends by .*, maybe a few days earlier/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Log in again' }));
+  expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
+});
+
+it('says whether the backup works', () => {
+  const { unmount } = open();
+  expect(screen.queryByText('Backup')).toBeNull();
+  unmount();
+  status.backup = { state: 'ok', lastAt: inDays(-0.5) };
+  const working = open();
+  expect(screen.getByText('Works')).toBeInTheDocument();
+  working.unmount();
+  status.backup = { state: 'late', lastAt: inDays(-3) };
+  const late = open();
+  expect(screen.getByText(/nightly backup has not worked since/)).toBeInTheDocument();
+  late.unmount();
+  status.backup = { state: 'untested', lastAt: inDays(-0.5) };
+  open();
+  expect(screen.getByText(/weekly test of the backup did not work/)).toBeInTheDocument();
+});

@@ -53,6 +53,8 @@ These win over the design specification and the research notes when they disagre
 | Notes and theories | Never lost. The editor says which text it started from (`was`). When another device stored a different one meanwhile, the newer stays and the other becomes a note of its own, for a theory a note on the mystery |
 | Other edits | Names, aliases and the summary of a card, the question and the status of a mystery: the last change by time wins |
 | An operation the server fails on | Refused with `internal` and logged without its content, so that the ones after it go on. A fault of the database, such as a full disk, refuses nothing and the device sends everything again |
+| Backup warning | The backup runs outside the container. `backup.sh` and `restore.sh test` touch `backup-ok` and `backup-test-ok` in `DATA_DIR` at the end of a good run, and the server looks at their age: 28 hours and 8 days. So a failure and a timer that never ran are both noticed. Only with `AUTH_MODE=access` |
+| Login warning | `claude auth status --json` names the end of the login and uses nothing of the limits. Asked together with the limits. The app warns from 10 days before, because the login can end 3 days earlier than it says |
 | Restored backup | `restore.sh apply` raises every `rev` past all numbers that were ever given out, so every device loads everything again |
 
 ## Names and other texts that can be a spoiler of their own

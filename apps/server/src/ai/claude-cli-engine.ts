@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type AiFailureReason, aiJsonSchema, type Timestamp } from '@epigraph/shared';
-import { CliEvents, type CliOutcome, readUsage } from './claude-cli-events';
+import { CliEvents, type CliOutcome, readLoginEnd, readUsage } from './claude-cli-events';
 import type { AiEngine, AiRequest, AiResult, EngineStatus, ImageInput } from './engine';
 
 export interface ClaudeCliOptions {
@@ -75,19 +75,30 @@ export class ClaudeCliEngine implements AiEngine {
     return { ...this.last, ...(over ? { state: 'ok', resetsAt: null } : {}), loginChangedAt };
   }
 
-  checkLimits(): Promise<boolean> {
-    const args = [
-      ['-p', '/usage', '--output-format', 'json', '--tools', '', '--strict-mcp-config'],
-      ['--setting-sources', '', '--no-session-persistence', '--permission-prompts', 'none'],
-    ].flat();
-    // The times in the answer are local ones.
+  async checkLimits(): Promise<boolean> {
+    const usage = await this.ask(
+      [
+        ['-p', '/usage', '--output-format', 'json', '--tools', '', '--strict-mcp-config'],
+        ['--setting-sources', '', '--no-session-persistence', '--permission-prompts', 'none'],
+      ].flat(),
+    );
+    const windows = usage === null ? null : readUsage(usage);
+    if (windows) this.last = { ...this.last, windows };
+    // One after the other, because the first one may renew the login file.
+    const login = await this.ask(['auth', 'status', '--json']);
+    const loginExpiresAt = login === null ? null : readLoginEnd(login);
+    if (loginExpiresAt) this.last = { ...this.last, loginExpiresAt };
+    return windows !== null;
+  }
+
+  /** The output of a command that uses nothing of the limits, or null when it failed. */
+  private ask(args: string[]): Promise<string | null> {
+    // The times in the answers are local ones.
     const options = { cwd: tmpdir(), env: { ...this.environment(), TZ: 'UTC' }, timeout: CHECK_TIMEOUT_MS };
     return new Promise((resolve) => {
-      const child = execFile(this.options.bin, args, options, (error, output) => {
-        const windows = error ? null : readUsage(output);
-        if (windows) this.last = { ...this.last, windows };
-        resolve(windows !== null);
-      });
+      const child = execFile(this.options.bin, args, options, (error, output) =>
+        resolve(error ? null : output),
+      );
       child.stdin?.on('error', () => undefined);
       child.stdin?.end();
     });
