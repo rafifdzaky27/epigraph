@@ -1,4 +1,3 @@
-import { DRAWINGS_WAIT_FROM } from '@epigraph/shared';
 import type { Config, EngineKind } from '../config';
 import { ClaudeCliEngine } from './claude-cli-engine';
 import { CodexCli } from './codex-cli';
@@ -28,7 +27,7 @@ export const createEngines = ({ engine, drawingEngine, ...config }: Config['ai']
       return new ClaudeCliEngine({ configDir: config.claudeConfigDir, models: config.models });
     }
     if (kind === 'codex' && codex && config.codex) {
-      return new CodexEngine(codex, { models: config.codex.models, holdsAt: DRAWINGS_WAIT_FROM });
+      return new CodexEngine(codex, { models: config.codex.models, holdsAt: config.codex.drawsUntil });
     }
     return new FakeEngine();
   };

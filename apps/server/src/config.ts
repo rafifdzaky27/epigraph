@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { DRAWINGS_WAIT_FROM } from '@epigraph/shared';
 import { z } from 'zod';
 
 const empty = (value: unknown) => (value === '' ? undefined : value);
@@ -25,6 +26,7 @@ const Env = z
     CODEX_MODEL: z.preprocess(empty, z.string().default('gpt-6-luna')),
     CODEX_TEXT_MODEL: z.preprocess(empty, z.string().default('gpt-6.2-sol')),
     CODEX_TEXT_MODEL_LIGHT: z.preprocess(empty, z.string().default('gpt-6-luna')),
+    CODEX_DRAWS_UNTIL: z.preprocess(empty, z.coerce.number().min(0).max(1).default(DRAWINGS_WAIT_FROM)),
     CLOUDFLARE_ACCOUNT_ID: optional,
     CLOUDFLARE_AI_TOKEN: optional,
     PICTURE_REQUESTS_PER_DAY: z.coerce.number().int().min(0).default(20),
@@ -72,7 +74,12 @@ export interface Config {
     /** Model for each tier: an alias such as "sonnet" or a full model id. */
     models: { main: string; light: string };
     /** Set when Codex does any of the work. `home` is the folder with its login. */
-    codex: { home: string; models: { main: string; light: string } } | null;
+    codex: {
+      home: string;
+      models: { main: string; light: string };
+      /** The share of its limits that drawings may use when nobody waits for them. */
+      drawsUntil: number;
+    } | null;
   };
   pictures: {
     searxngUrl: string | null;
@@ -120,6 +127,7 @@ export const loadConfig = (source: Record<string, string | undefined> = process.
         ? {
             home: resolve(env.CODEX_HOME as string),
             models: { main: env.CODEX_TEXT_MODEL, light: env.CODEX_TEXT_MODEL_LIGHT },
+            drawsUntil: env.CODEX_DRAWS_UNTIL,
           }
         : null,
     },

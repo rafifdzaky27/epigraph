@@ -143,6 +143,20 @@ it('says that many pictures come in parts, and nothing when only a few wait', ()
   ).toBeInTheDocument();
 });
 
+it('says that drawings wait from the share that the server uses', () => {
+  const resetsAt = new Date(Date.now() + 3_600_000).toISOString();
+  const windows = [{ name: 'session' as const, used: 0.9, resetsAt }];
+  const painter = { name: 'Codex', state: 'ok' as const, resetsAt: null, checkedAt: resetsAt, windows };
+  const show = (drawsUntil?: number) => {
+    status.pictures = { used: 0, limit: 15, resetsAt, painter: { ...painter, drawsUntil } };
+    const { unmount } = open();
+    const isHeld = screen.queryByText(/Drawings wait, so that some is left for you/) !== null;
+    unmount();
+    return isHeld;
+  };
+  expect([show(), show(0.97)]).toEqual([true, false]);
+});
+
 it('shows the limits of the service that draws apart from those of Claude', () => {
   const resetsAt = new Date(Date.now() + 3_600_000).toISOString();
   const painter = { name: 'Codex', state: 'ok' as const, resetsAt: null, checkedAt: resetsAt };

@@ -763,6 +763,25 @@ describe('job queue', () => {
     expect(s.queue.list(s.ownerId)).toEqual([]);
   });
 
+  it('draws many pictures without a break in an account that its owner opened further', async () => {
+    const left = async (holdsAt: number, used: number) => {
+      const painter = new ScriptedEngine('painter', holdsAt);
+      painter.now = {
+        state: 'ok',
+        resetsAt: null,
+        windows: [{ name: 'session', used, resetsAt: later(60 * MINUTE) }],
+      };
+      const s = setup(painter);
+      for (let n = 0; n < 2 * MANY_PICTURES; n++) s.queue.enqueue(s.ownerId, s.other('recap_pictures'));
+      s.queue.start(s.all(s.drawing));
+      await pass(100);
+      return s.queue.list(s.ownerId).length;
+    };
+    expect(await left(DRAWINGS_WAIT_FROM, 0.6)).toBeGreaterThan(0);
+    expect(await left(0.97, 0.6)).toBe(0);
+    expect(await left(0.97, 0.97)).toBeGreaterThan(0);
+  });
+
   it('does not hold the pictures of one new chapter at half of the session', async () => {
     const s = setup();
     s.engine.now = {

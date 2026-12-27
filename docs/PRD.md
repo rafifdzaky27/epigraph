@@ -433,7 +433,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | NFR-14 | Usability | Works from 390 px phones to laptops, by touch and keyboard | Browser tests on phone and laptop sizes | Partly: no systematic test on a real iPhone or iPad |
 | NFR-15 | Accessibility | No errors in the automatic check, text size can be changed, motion can be reduced | axe in the browser tests | Partly: no test with a screen reader user |
 | NFR-16 | Compatibility | Current Safari, Chrome and Firefox. Installable as a web app | Chromium in tests, daily use on iPhone and iPad | Partly: Safari and Firefox are not in the tests |
-| NFR-17 | Maintainability | Strict types from database to screen, one schema for both sides | TypeScript strict, Zod, 923 unit and integration tests, 6 browser tests in two screen sizes | Met |
+| NFR-17 | Maintainability | Strict types from database to screen, one schema for both sides | TypeScript strict, Zod, 926 unit and integration tests, 6 browser tests in two screen sizes | Met |
 | NFR-18 | Portability | An AI service is one class and one line | Two services for text, two for drawing, one fake for tests | Met |
 | NFR-19 | Operability | One command updates, and goes back by itself when the new version does not answer | `deploy/deploy.sh` | Met |
 | NFR-20 | Observability | Every AI call is logged with task, model, tokens and duration, never with story text | `ai_calls` | Met |

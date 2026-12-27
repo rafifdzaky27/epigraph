@@ -1,4 +1,4 @@
-import type { PainterAccount, Timestamp } from '@epigraph/shared';
+import { DRAWINGS_WAIT_FROM, type PainterAccount, type Timestamp } from '@epigraph/shared';
 import type { Services } from '../services';
 import { generatePicture } from './workers-ai';
 
@@ -47,6 +47,10 @@ export const painterOf = ({ painter, config }: Pick<Services, 'painter' | 'confi
     }
   );
 };
+
+/** The share of the limits of its account that drawings may use when nobody waits for them. */
+export const drawsUntil = ({ config }: Pick<Services, 'config'>): number =>
+  config.ai.codex?.drawsUntil ?? DRAWINGS_WAIT_FROM;
 
 const MINUTE = 60_000;
 /** For a login that is missing. Asking costs nothing. */

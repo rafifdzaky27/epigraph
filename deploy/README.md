@@ -68,7 +68,7 @@ ssh -t SERVER 'cd /opt/epigraph && docker compose exec app claude auth login'
 ssh -t SERVER 'cd /opt/epigraph && docker compose exec app codex login --device-auth'
 ```
 
-With the same login Codex can also do what an AI reads and writes. `DRAWING_AI_ENGINE=codex` lets it order drawings and check them, and `AI_ENGINE=codex` lets it write recaps and answers and judge fan art too. The second is not recommended: Codex did not pass the test with fan art, and its texts are not tested for spoilers. `CODEX_TEXT_MODEL` and `CODEX_TEXT_MODEL_LIGHT` change its models.
+With the same login Codex can also do what an AI reads and writes. `DRAWING_AI_ENGINE=codex` lets it order drawings and check them, and `AI_ENGINE=codex` lets it write recaps and answers and judge fan art too. The second is not recommended: Codex did not pass the test with fan art, and its texts are not tested for spoilers. `CODEX_TEXT_MODEL` and `CODEX_TEXT_MODEL_LIGHT` change its models. Drawings that nobody waits for leave the rest of the Codex limits to the owner: they stop at 80%, and many at once at half of a session. `CODEX_DRAWS_UNTIL=0.97` opens the limits for them.
 
 **6. Check.** `docker compose ps` in `/opt/epigraph` shows all three containers healthy. Opening the hostname in a private window shows the Cloudflare login and never the app.
 

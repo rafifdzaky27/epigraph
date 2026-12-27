@@ -94,7 +94,8 @@ export const DRAWINGS_WAIT_FROM = 0.8;
 /**
  * A book that is added in the middle brings more than a hundred pictures at once, enough to fill a whole session of
  * each AI. While more than `MANY_PICTURES` jobs wait, they stop at this share of it. So they come in parts, and the
- * owner of the account never finds it used up. The few pictures of one new chapter do not wait for this.
+ * owner of the account never finds it used up. The few pictures of one new chapter do not wait for this, and nothing
+ * does in an account that its owner opened further than `DRAWINGS_WAIT_FROM`.
  */
 export const SESSION_FOR_MANY_PICTURES = 0.5;
 export const MANY_PICTURES = 10;
@@ -111,7 +112,11 @@ export const PictureQuota = z.object({
    * Set when a subscription draws. Then its own limits count, and `used` only says whether a picture can be
    * made now: 0, or as much as `limit`.
    */
-  painter: PainterAccount.extend({ name: z.string() }).optional(),
+  painter: PainterAccount.extend({
+    name: z.string(),
+    /** From this share of a limit on, drawings that nobody asked for wait. */
+    drawsUntil: z.number().optional(),
+  }).optional(),
   /** The service that orders drawings and checks them. */
   checkedBy: z.string().optional(),
 });
@@ -174,7 +179,10 @@ export const holdsRecaps: Holds = (window, holdsAt = shareForBackground(window))
 /** True when many pictures at once wait because of this limit. */
 export const holdsManyPictures: Holds = (window, holdsAt) =>
   holdsRecaps(window, holdsAt) ||
-  (window.name === 'session' && isRunning(window) && window.used >= SESSION_FOR_MANY_PICTURES);
+  (window.name === 'session' &&
+    isRunning(window) &&
+    window.used >= SESSION_FOR_MANY_PICTURES &&
+    (holdsAt ?? 0) <= DRAWINGS_WAIT_FROM);
 
 const waitUntil = (holds: Holds) => (ai: Pick<AiStatus, 'windows'>, holdsAt?: number) =>
   ai.windows

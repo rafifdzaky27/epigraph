@@ -1,7 +1,7 @@
 import type { Id, PictureQuota, Timestamp } from '@epigraph/shared';
 import { type Db, transact } from '../db/index';
 import { drawingEngineOf, type Services } from '../services';
-import { accountHeldUntil, painterOf, SHARE_FOR_READER } from './painter';
+import { accountHeldUntil, drawsUntil, painterOf, SHARE_FOR_READER } from './painter';
 
 /** Requests of this process that are in `picture_uses` already, although their job still runs. */
 const counted = new Set<Id>();
@@ -47,7 +47,7 @@ export const pictureQuota = (services: Services, ownerId: Id): PictureQuota => {
       used: heldUntil ? limit : 0,
       limit,
       resetsAt: heldUntil ?? iso(Date.now()),
-      painter: { ...account, name: painter.title },
+      painter: { ...account, name: painter.title, drawsUntil: drawsUntil(services) },
       checkedBy,
     };
   }

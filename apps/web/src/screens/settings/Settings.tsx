@@ -193,11 +193,11 @@ const PainterLimits = ({
   painter: NonNullable<ServerStatus['pictures']['painter']>;
   checkedBy: string | undefined;
 }) => {
-  const { name, state, windows, checkedAt, resetsAt } = painter;
+  const { name, state, windows, checkedAt, resetsAt, drawsUntil = DRAWINGS_WAIT_FROM } = painter;
   const hasMany = useHasManyPictures();
   const reasonOf = (window: (typeof windows)[number]) => {
-    if (holdsRecaps(window, DRAWINGS_WAIT_FROM)) return 'Drawings wait, so that some is left for you. ';
-    return hasMany && holdsManyPictures(window, DRAWINGS_WAIT_FROM) ? PARTS : '';
+    if (holdsRecaps(window, drawsUntil)) return 'Drawings wait, so that some is left for you. ';
+    return hasMany && holdsManyPictures(window, drawsUntil) ? PARTS : '';
   };
   if (state === 'login_required') {
     return (

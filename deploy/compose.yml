@@ -29,6 +29,8 @@ services:
       CODEX_HOME: /codex
       CODEX_TEXT_MODEL: ${CODEX_TEXT_MODEL:-}
       CODEX_TEXT_MODEL_LIGHT: ${CODEX_TEXT_MODEL_LIGHT:-}
+      # Share of a Codex limit that drawings may use when nobody waits for them. Empty: 0.8, and in parts.
+      CODEX_DRAWS_UNTIL: ${CODEX_DRAWS_UNTIL:-}
       HOME: /tmp
       SEARXNG_URL: http://searxng:8080
       WIKIDATA_URL: https://query.wikidata.org/sparql

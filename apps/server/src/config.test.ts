@@ -20,6 +20,14 @@ describe('choosing the AI', () => {
     expect(other.drawingEngine).toBe(other.engine);
   });
 
+  it('lets the owner open the limits of Codex for drawings', () => {
+    const env = { ...base, DRAWING_AI_ENGINE: 'codex', CODEX_HOME: '/codex' };
+    const until = (more = {}) => createEngines(loadConfig({ ...env, ...more }).ai).drawingEngine.holdsAt;
+    expect([until(), until({ CODEX_DRAWS_UNTIL: '' })]).toEqual([0.8, 0.8]);
+    expect(until({ CODEX_DRAWS_UNTIL: '0.97' })).toBe(0.97);
+    expect(() => until({ CODEX_DRAWS_UNTIL: '97' })).toThrow('CODEX_DRAWS_UNTIL');
+  });
+
   it('names what is missing', () => {
     expect(() => loadConfig({ ...base, DRAWING_AI_ENGINE: 'codex' })).toThrow('CODEX_HOME');
     expect(() => loadConfig({ ...base, DRAWING_AI_ENGINE: 'cli' })).toThrow('CLAUDE_CONFIG_DIR');

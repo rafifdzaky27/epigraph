@@ -1181,6 +1181,13 @@ describe('pictures of a recap', () => {
     expect(orders).toHaveLength(0);
     expect(pictureQuota(test.services, test.ownerId)).toMatchObject({ used: 0, painter: { name: 'Codex' } });
 
+    // The owner can open the account further for them.
+    test.services.config.ai.codex = { home: '', models: { main: '', light: '' }, drawsUntil: 0.97 };
+    account.windows = [{ name: 'session', used: 0.96, resetsAt }];
+    await recap.work();
+    expect(orders).toHaveLength(1);
+    expect(pictureQuota(test.services, test.ownerId).painter).toMatchObject({ drawsUntil: 0.97 });
+
     account.windows = [{ name: 'session', used: 0.99, resetsAt }];
     const quota = pictureQuota(test.services, test.ownerId);
     expect(quota).toMatchObject({ used: quota.limit, resetsAt });
