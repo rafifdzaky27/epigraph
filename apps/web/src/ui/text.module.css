@@ -21,6 +21,7 @@
 .mark::after {
   position: absolute;
   inset: -9px 0;
+  z-index: 1;
   content: "";
 }
 .card {
@@ -29,6 +30,10 @@
   padding: 2px 3px;
   border-radius: var(--radius-mark);
   background: var(--color-highlight);
+}
+/* Drawn above the colour, which would hide an apostrophe or a full stop right behind the name. */
+.card + span {
+  position: relative;
 }
 .mystery {
   padding: 2px 8px;
