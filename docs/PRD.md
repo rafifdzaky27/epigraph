@@ -432,7 +432,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | NFR-14 | Usability | Works from 390 px phones to laptops, by touch and keyboard | Browser tests on phone and laptop sizes | Partly: no systematic test on a real iPhone or iPad |
 | NFR-15 | Accessibility | No errors in the automatic check, text size can be changed, motion can be reduced | axe in the browser tests | Partly: no test with a screen reader user |
 | NFR-16 | Compatibility | Current Safari, Chrome and Firefox. Installable as a web app | Chromium in tests, daily use on iPhone and iPad | Partly: Safari and Firefox are not in the tests |
-| NFR-17 | Maintainability | Strict types from database to screen, one schema for both sides | TypeScript strict, Zod, 819 unit and integration tests, 5 browser tests in two screen sizes | Met |
+| NFR-17 | Maintainability | Strict types from database to screen, one schema for both sides | TypeScript strict, Zod, 894 unit and integration tests, 5 browser tests in two screen sizes | Met |
 | NFR-18 | Portability | An AI service is one class and one line | Two services for text, two for drawing, one fake for tests | Met |
 | NFR-19 | Operability | One command updates, and goes back by itself when the new version does not answer | `deploy/deploy.sh` | Met |
 | NFR-20 | Observability | Every AI call is logged with task, model, tokens and duration, never with story text | `ai_calls` | Met |
@@ -1091,7 +1091,7 @@ Rules, answer formats, quote checks and spoiler checks belong to Epigraph and ar
 | Window | Questions | Recaps and their pictures | Improvements and small cards |
 | --- | --- | --- | --- |
 | Claude session (5 hours) | until 100% | wait from 80%, pictures from 50% while more than ten jobs for them wait | the same |
-| Claude week | until 100% | wait from 95% | wait from 88%, or when Epigraph used about 20% itself. Neither counts in the last 36 hours |
+| Claude week | until 100% | wait from 95%, in the last 36 hours before its reset from 98% | wait from 88%, or when Epigraph used about 20% itself. Neither counts in the last 36 hours |
 | Codex, both windows | not used | drawings wait from 80%, or from 50% of the session while many wait, those that the reader asks for from 97% | wait from 80% |
 
 The values are constants in `packages/shared/src/status.ts` and `apps/server/src/pictures/painter.ts`.

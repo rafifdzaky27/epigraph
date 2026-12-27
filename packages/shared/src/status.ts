@@ -149,6 +149,8 @@ const WEEK_FOR_IMPROVEMENTS = 0.88;
 
 /** What is left of the week is lost at its reset, so waiting work may use it from this time before it on. */
 const LAST_STRETCH_MS = 36 * 60 * 60 * 1000;
+/** The week's share for recaps in that time. The rest still answers questions until the reset. */
+const WEEK_IN_LAST_STRETCH = 0.98;
 
 /** True when a limit resets so soon that work which would wait for it runs now. */
 export const endsSoon = (resetsAt: Timestamp): boolean => {
@@ -162,8 +164,11 @@ const isRunning = ({ resetsAt }: LimitWindow): boolean =>
 /** `holdsAt` is the share of an engine that has its own, for every limit. */
 type Holds = (window: LimitWindow, holdsAt?: number) => boolean;
 
+const shareForBackground = ({ name, resetsAt }: LimitWindow): number | undefined =>
+  name === 'week' && resetsAt && endsSoon(resetsAt) ? WEEK_IN_LAST_STRETCH : SHARE_FOR_BACKGROUND[name];
+
 /** True when recaps wait because of this limit. */
-export const holdsRecaps: Holds = (window, holdsAt = SHARE_FOR_BACKGROUND[window.name]) =>
+export const holdsRecaps: Holds = (window, holdsAt = shareForBackground(window)) =>
   isRunning(window) && window.used >= (holdsAt ?? Number.POSITIVE_INFINITY);
 
 /** True when many pictures at once wait because of this limit. */

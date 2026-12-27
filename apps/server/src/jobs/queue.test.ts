@@ -547,6 +547,38 @@ describe('job queue', () => {
     expect([...ran.slice(3)].sort()).toEqual(['recap', 'recap_pictures']);
   });
 
+  it('uses the end of a week for recaps, except for the last bit that answers questions', async () => {
+    const s = setup();
+    const reset = later(30 * 60 * MINUTE);
+    const week = (used: number) => ({
+      state: 'ok' as const,
+      resetsAt: null,
+      windows: [{ name: 'week' as const, used, resetsAt: reset }],
+    });
+    const ran: JobKind[] = [];
+    s.queue.start(
+      s.all(async (run, given) => {
+        ran.push(run.kind);
+        await s.calling(run, given);
+      }),
+    );
+    s.engine.now = week(0.96);
+    s.queue.enqueue(s.ownerId, s.recap(0));
+    await pass();
+    s.queue.enqueue(s.ownerId, s.recap(1));
+    s.engine.now = week(0.98);
+    await pass();
+    expect(ran).toEqual(['recap', 'recap']);
+
+    s.queue.enqueue(s.ownerId, s.recap(2));
+    s.queue.enqueue(s.ownerId, s.askQuestion());
+    await pass();
+    expect(ran).toEqual(['recap', 'recap', 'question']);
+    s.engine.now = { state: 'ok', resetsAt: null, windows: [] };
+    await pass(30 * 60 * MINUTE + MINUTE);
+    expect(ran).toEqual(['recap', 'recap', 'question', 'recap']);
+  });
+
   it('lets extras wait when this app used its share of the week, but not the main work', () => {
     const s = setup();
     const reset = later(3 * 24 * 60 * MINUTE);
