@@ -4,6 +4,8 @@ import {
   endsSoon,
   improvementsWaitUntil,
   type JobKind,
+  MANY_PICTURES,
+  manyPicturesWaitUntil,
   now,
   type OwnUsage,
   recapsWaitUntil,
@@ -27,7 +29,7 @@ const NEEDS_PERSON_MS = 60 * MINUTE;
 /** The clocks of the server and of the AI service differ a little. */
 const RESET_MARGIN_MS = 10_000;
 
-export const BACKGROUND_KINDS: readonly JobKind[] = ['recap', 'recap_pictures'];
+const BACKGROUND_KINDS: readonly JobKind[] = ['recap', 'recap_pictures'];
 
 interface Pause {
   reason: PauseReason;
@@ -108,18 +110,10 @@ export const ownUsage = (services: EngineServices): OwnUsage => {
   return { used: price / weekIsWorth(start), limit: OWN_LIMIT, resetsAt: new Date(resetsAt).toISOString() };
 };
 
-/** When the limits have room again for an engine that says from which share on background work stops. */
-const roomFrom = (holdsAt: number, windows: AiStatus['windows']): Timestamp | null =>
-  windows
-    .filter(({ used, resetsAt }) => used >= holdsAt && resetsAt !== null && !isPast(resetsAt))
-    .flatMap(({ resetsAt }) => resetsAt ?? [])
-    .sort()
-    .at(-1) ?? null;
-
 /** Until when work waits that only improves what is there, or null when it may run. */
 const improvementsHeldUntil = (services: EngineServices, extra: boolean): Timestamp | null => {
   const { holdsAt } = services.engine;
-  if (holdsAt !== undefined) return roomFrom(holdsAt, aiStatus(services).windows);
+  if (holdsAt !== undefined) return recapsWaitUntil(aiStatus(services), holdsAt);
   const waitUntil = improvementsWaitUntil(aiStatus(services));
   if (waitUntil || !extra) return waitUntil;
   const own = ownUsage(services);
@@ -135,6 +129,13 @@ export const leaveRoomThisWeek = (services: EngineServices, { extra = false } = 
   // Not `ai_usage_limit`: that would pause questions too.
   if (waitUntil) throw new JobError('ai_cancelled', { waitUntil });
 };
+
+/** True after a book was added in the middle, or after an update that looks at all pictures again. */
+export const hasManyPictures = (db: Services['db']): boolean =>
+  (db
+    .prepare("SELECT count(*) FROM jobs WHERE kind = 'recap_pictures' AND state = 'queued'")
+    .pluck()
+    .get() as number) > MANY_PICTURES;
 
 /** Decides when AI jobs may run, and keeps that in the database. */
 export class EngineState {
@@ -176,10 +177,12 @@ export class EngineState {
     return this.pause.probeAt <= Date.now() ? 'probe' : 'closed';
   }
 
-  /** When background jobs continue, or null when they may run. */
-  get backgroundHeldUntil(): Timestamp | null {
+  /** When jobs of this kind continue that wait for the sake of others, or null when they may run. */
+  heldUntil(kind: JobKind): Timestamp | null {
+    if (!BACKGROUND_KINDS.includes(kind)) return null;
     const { holdsAt } = this.services.engine;
-    return holdsAt === undefined ? recapsWaitUntil(this) : roomFrom(holdsAt, this.windows);
+    const isPart = kind === 'recap_pictures' && hasManyPictures(this.services.db);
+    return (isPart ? manyPicturesWaitUntil : recapsWaitUntil)(this, holdsAt);
   }
 
   /** True while `leaveRoomThisWeek` puts off some of the work. */
@@ -187,10 +190,10 @@ export class EngineState {
     return improvementsHeldUntil(this.services, true) !== null;
   }
 
-  /** When waiting work may go on, or null when nothing waits for a known time. */
-  get continuesAt(): number | null {
+  /** When work of this kind may go on, or null when it does not wait for a known time. */
+  continuesAt(kind: JobKind): number | null {
     if (this.pause) return this.pause.probeAt;
-    const until = this.backgroundHeldUntil;
+    const until = this.heldUntil(kind);
     return until === null ? null : Date.parse(until);
   }
 

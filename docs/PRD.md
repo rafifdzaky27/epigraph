@@ -406,6 +406,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | FR-39 | Keep several devices the same without losing text of the reader | M | Done | All |
 | FR-40 | Show the true limits, the queue and the time when work goes on | M | Done | UC-11 |
 | FR-41 | Pause at a limit and go on by itself | M | Done | UC-14, UC-15 |
+| FR-46 | Add a book in the middle without using up an AI limit: recaps first, then the pictures in parts, with the expected time shown before | M | Built, tested with a simulation of 32 chapters and 150 picture jobs. Not yet used with a real new book | UC-14, UC-15 |
 | FR-42 | Choose the AI for texts, for ordering and checking drawings, and for drawing, each by a setting | S | Done | |
 | FR-43 | Install to the home screen of phone, tablet and laptop | S | Done | |
 | FR-44 | Export a book with its content and import it at a friend's | C | Later | |
@@ -1089,9 +1090,9 @@ Rules, answer formats, quote checks and spoiler checks belong to Epigraph and ar
 
 | Window | Questions | Recaps and their pictures | Improvements and small cards |
 | --- | --- | --- | --- |
-| Claude session (5 hours) | until 100% | wait from 80% | wait from 80% |
+| Claude session (5 hours) | until 100% | wait from 80%, pictures from 50% while more than ten jobs for them wait | the same |
 | Claude week | until 100% | wait from 95% | wait from 88%, or when Epigraph used about 20% itself. Neither counts in the last 36 hours |
-| Codex, both windows | not used | drawings wait from 80%, those that the reader asks for from 97% | wait from 80% |
+| Codex, both windows | not used | drawings wait from 80%, or from 50% of the session while many wait, those that the reader asks for from 97% | wait from 80% |
 
 The values are constants in `packages/shared/src/status.ts` and `apps/server/src/pictures/painter.ts`.
 
@@ -1185,7 +1186,7 @@ Tests are under `apps/server/src` and `apps/web/src` unless stated.
 | G3 | FR-24 to FR-33 | UC-08, UC-15 | `pictures` | `pictures.test`, `codex.test`, `named.test`, `same.test`, `resume.test`, `image-picker.test` |
 | G1 | FR-34 to FR-37 | UC-09, UC-10 | `ops`, `screens/mysteries`, `notes` | `ops.test`, `mysteries.test`, `notes.test` |
 | G4 | FR-38, FR-39, FR-43, NFR-03 | All | `data/device`, `pwa`, `sync` | `sync.test`, `faults.test`, `old-version.test`, `sw.test`, `update.test` |
-| G5 | FR-40, FR-41, NFR-12, NFR-13 | UC-11 | `jobs`, `settings` | `queue.test`, `settings.test` |
+| G5 | FR-40, FR-41, FR-46, NFR-12, NFR-13 | UC-11 | `jobs`, `settings` | `queue.test`, `settings.test` |
 | G6 | FR-42, NFR-18 | | `ai`, `pictures/painter` | `claude-cli-engine.test`, `codex-engine.test`, `config.test` |
 
 ### Who creates and changes which data

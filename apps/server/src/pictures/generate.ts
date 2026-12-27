@@ -9,10 +9,11 @@ import {
   type Id,
   type Image,
   normalizeText,
+  SESSION_FOR_MANY_PICTURES,
 } from '@epigraph/shared';
-import { nextRev, transact } from '../db/index';
+import { type Db, nextRev, transact } from '../db/index';
 import { promptContext, readChapterTexts, visibleRow } from '../db/visible';
-import { aiJobError, JobError, type JobHandler, type JobRun } from '../jobs/index';
+import { aiJobError, hasManyPictures, JobError, type JobHandler, type JobRun } from '../jobs/index';
 import { drawingEngineOf, type Services } from '../services';
 import { writeBrief } from './brief';
 import { checkPictures, USABLE_FIT, type Verdict } from './check';
@@ -319,12 +320,20 @@ interface Order {
 }
 
 /** Throws picture_quota while the account that draws is used up as far as this kind of picture may use it. */
-const requireAccount = async (painter: Painter, share: number): Promise<void> => {
+const requireAccount = async (painter: Painter, share: number, session = share): Promise<void> => {
   await painter.refresh(LIMITS_MAX_AGE_MS);
   const account = painter.account();
-  const waitUntil = account && accountHeldUntil(account, share);
+  const waitUntil = account && accountHeldUntil(account, share, session);
   if (waitUntil) throw new JobError('picture_quota', { waitUntil });
 };
+
+/** The same for pictures that nobody waits for. */
+const requireRoom = (db: Db, painter: Painter): Promise<void> =>
+  requireAccount(
+    painter,
+    DRAWINGS_WAIT_FROM,
+    hasManyPictures(db) ? SESSION_FOR_MANY_PICTURES : DRAWINGS_WAIT_FROM,
+  );
 
 const noQuotaFor = (services: Services, ownerId: Id): JobError => {
   const share = Math.floor(pictureQuota(services, ownerId).limit * (1 - KEPT_FOR_READER));
@@ -357,7 +366,7 @@ const drawPaid = async (
     } catch (error) {
       if (!(error instanceof JobError) || error.code !== 'picture_quota') throw error;
       // The account has just said that it is used up, so this throws the time of the next try.
-      await requireAccount(painter, DRAWINGS_WAIT_FROM);
+      await requireRoom(services.db, painter);
       throw error;
     }
   }
@@ -416,7 +425,7 @@ const drawOne = async (
   const painter = painterOf(services);
   if (!painter || order.lines.length === 0) return null;
   // The words cost a call too, so they wait until something can be drawn.
-  if (painter.account()) await requireAccount(painter, DRAWINGS_WAIT_FROM);
+  if (painter.account()) await requireRoom(services.db, painter);
   else requireQuota(services, run.ownerId);
   let refusal: string | null = null;
   let told = await tell(services, run, subject, order, portraits, null);

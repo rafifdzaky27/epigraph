@@ -1,4 +1,14 @@
-import { AiStatus, type Id, JOB_KINDS, Job, type JobKind, newId, now } from '@epigraph/shared';
+import {
+  AiStatus,
+  DRAWINGS_WAIT_FROM,
+  type Id,
+  JOB_KINDS,
+  Job,
+  type JobKind,
+  MANY_PICTURES,
+  newId,
+  now,
+} from '@epigraph/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { AiEngine, AiRequest, AiResult, EngineStatus } from '../ai/index';
@@ -66,7 +76,7 @@ describe('job queue', () => {
     const base = { ...services, engine, ...(drawingEngine && { drawingEngine }) };
     const queue = createJobQueue(base);
 
-    const addBook = () => {
+    const addBook = (count = 5) => {
       const [fileId, bookId] = [newId(), newId()];
       db.prepare("INSERT INTO files VALUES (?, ?, ?, 'application/epub+zip', 1, ?)").run(
         fileId,
@@ -78,7 +88,7 @@ describe('job queue', () => {
         `INSERT INTO books (id, owner_id, state, title, file_id, file_sha256, kosync_document, rev, created_at)
          VALUES (?, ?, 'active', 'Book', ?, ?, '', 1, ?)`,
       ).run(bookId, ownerId, fileId, fileId, now());
-      const chapters = Array.from({ length: 5 }, (_, ord) => {
+      const chapters = Array.from({ length: count }, (_, ord) => {
         const id = newId();
         db.prepare(
           `INSERT INTO chapters (id, owner_id, book_id, ord, kind, words, spine_index, recap_state, rev, text)
@@ -265,7 +275,7 @@ describe('job queue', () => {
     it('goes on drawing when the AI for texts has little left, but not judging fan art', async () => {
       const s = start();
       const reset = later(3 * 24 * 60 * MINUTE);
-      s.engine.now = nearlyUsed(1, reset);
+      s.engine.now = nearlyUsed(0.96, reset);
       s.queue.start({ ...s.all(s.calling), recap_pictures: s.drawing });
       s.queue.enqueue(s.ownerId, s.askQuestion());
       await pass();
@@ -279,7 +289,7 @@ describe('job queue', () => {
     it('puts off a job at the call that a held service refuses', async () => {
       const s = start();
       const reset = later(3 * 24 * 60 * MINUTE);
-      s.engine.now = nearlyUsed(1, reset);
+      s.engine.now = nearlyUsed(0.96, reset);
       s.queue.start(s.all(s.calling));
       s.queue.enqueue(s.ownerId, s.askQuestion());
       await pass();
@@ -525,7 +535,7 @@ describe('job queue', () => {
     expect(ran).toEqual(['recap', 'recap']);
     expect(s.queue.list(s.ownerId)).toMatchObject([{ kind: 'recap_pictures', state: 'queued' }]);
 
-    s.engine.now = week(1);
+    s.engine.now = week(0.96);
     s.queue.enqueue(s.ownerId, s.askQuestion());
     await pass();
     s.queue.enqueue(s.ownerId, s.recap(2));
@@ -659,6 +669,80 @@ describe('job queue', () => {
     await pass(30 * MINUTE + 6_000);
     expect(ran).toEqual(['recap', 'question', 'recap']);
     expect(aiStatus(s.base).windows).toEqual([]);
+  });
+
+  it('adds a book in the middle without using up a limit: all recaps first, then the pictures in parts', async () => {
+    // What one job used on average, measured on 26 December 2026, for limits half as large as on that day.
+    const COSTS = { recap: 0.01, judging: 0.015, drawing: 0.009 };
+    const [READ, PICTURES] = [32, 150];
+    const FIVE_HOURS = 300 * MINUTE;
+    const painter = new ScriptedEngine('painter', DRAWINGS_WAIT_FROM);
+    const s = setup(painter);
+    const book = s.addBook(READ);
+    const most = new Map([s.engine, painter].map((engine) => [engine, 0]));
+    const use = (engine: ScriptedEngine, share: number) => {
+      const [last] = engine.now.windows;
+      const isOver = !last?.resetsAt || Date.parse(last.resetsAt) <= Date.now();
+      const used = (isOver ? 0 : last.used) + share;
+      const resetsAt = isOver ? later(FIVE_HOURS) : last.resetsAt;
+      engine.now = { state: 'ok', resetsAt: null, windows: [{ name: 'session', used, resetsAt }] };
+      most.set(engine, Math.max(most.get(engine) ?? 0, used));
+    };
+    const ran: JobKind[] = [];
+    let answered = 0;
+    s.queue.start({
+      ...s.all(async () => undefined),
+      question: async (run, given) => {
+        use(s.engine, 0.005);
+        await s.calling(run, given);
+        answered++;
+      },
+      recap: async (run, given) => {
+        use(s.engine, COSTS.recap);
+        await s.calling(run, given);
+        ran.push('recap');
+      },
+      recap_pictures: async (run, given) => {
+        const judge = () => use(s.engine, COSTS.judging);
+        await s.calling(run, given);
+        judge();
+        await s.drawing(run, given);
+        use(painter, COSTS.drawing);
+        ran.push('recap_pictures');
+      },
+    });
+    transact(s.db, () => {
+      for (let ord = 0; ord < READ; ord++) s.queue.enqueue(s.ownerId, s.recap(ord, book));
+      for (let n = 0; n < PICTURES; n++) s.queue.enqueue(s.ownerId, s.other('recap_pictures'));
+    });
+    let asked = 0;
+    for (let hour = 0; hour < 24 && ran.length < READ + PICTURES; hour++) {
+      s.queue.enqueue(s.ownerId, s.askQuestion());
+      asked++;
+      await pass(60 * MINUTE);
+      expect(answered).toBe(asked);
+      // Only the last few may use as much as the pictures of a new chapter.
+      const isMany = s.queue.list(s.ownerId).length > MANY_PICTURES;
+      if (isMany) expect(Math.max(...most.values())).toBeLessThan(0.55);
+    }
+    expect(ran.slice(0, READ).every((kind) => kind === 'recap')).toBe(true);
+    expect(ran).toHaveLength(READ + PICTURES);
+    expect(Math.max(...most.values())).toBeLessThan(0.8);
+    expect(s.queue.list(s.ownerId)).toEqual([]);
+  });
+
+  it('does not hold the pictures of one new chapter at half of the session', async () => {
+    const s = setup();
+    s.engine.now = {
+      state: 'ok',
+      resetsAt: null,
+      windows: [{ name: 'session', used: 0.6, resetsAt: later(60 * MINUTE) }],
+    };
+    s.queue.enqueue(s.ownerId, s.recap(0));
+    for (let n = 0; n < MANY_PICTURES; n++) s.queue.enqueue(s.ownerId, s.other('recap_pictures'));
+    s.queue.start(s.all(s.calling));
+    await pass(100);
+    expect(s.queue.list(s.ownerId)).toEqual([]);
   });
 
   it('goes on for hours while the server has no internet, and later recaps wait', async () => {

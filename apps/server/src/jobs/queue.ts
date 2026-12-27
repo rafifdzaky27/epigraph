@@ -19,7 +19,7 @@ import type { AiEngine } from '../ai/index';
 import { transact } from '../db/index';
 import { describeError } from '../describe-error';
 import type { Services } from '../services';
-import { BACKGROUND_KINDS, EngineState, isPauseReason } from './engine-state';
+import { EngineState, isPauseReason } from './engine-state';
 import { showOnTarget } from './targets';
 import { JobError, type JobHandler, type JobQueue, type JobRun } from './types';
 
@@ -151,9 +151,9 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
   /** Why a service does nothing for this kind of job now, or null when it works. */
   const stopOf = ({ state }: Service, kind: JobKind) => {
     const pause = isAi(kind) && state.gate === 'closed' ? state.current : null;
-    const heldUntil = BACKGROUND_KINDS.includes(kind) ? state.backgroundHeldUntil : null;
+    const heldUntil = state.heldUntil(kind);
     if (!pause && heldUntil === null) return null;
-    return { pause, heldUntil, until: state.continuesAt ?? Date.now() + NOT_KNOWN_MS };
+    return { pause, heldUntil, until: state.continuesAt(kind) ?? Date.now() + NOT_KNOWN_MS };
   };
 
   const toJob = (row: JobRow): Job => {
@@ -220,7 +220,7 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
     const { engine, state: ai } = service;
     let hasAnswered = false;
     const noteStop = () => {
-      notes.waitUntil = new Date(ai.continuesAt ?? Date.now() + NOT_KNOWN_MS).toISOString();
+      notes.waitUntil = new Date(ai.continuesAt(job.kind) ?? Date.now() + NOT_KNOWN_MS).toISOString();
     };
     return {
       name: engine.name,
@@ -434,7 +434,9 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
     if (!handlers || stopping) return;
     clearTimeout(timer);
     // At the end of a limit at once, because the reader was told that time.
-    const times = services.map(({ state }) => state.continuesAt ?? Number.POSITIVE_INFINITY);
+    const times = services.flatMap(({ state, kinds }) =>
+      kinds.map((kind) => state.continuesAt(kind) ?? Number.POSITIVE_INFINITY),
+    );
     const left = Math.min(...times) - Date.now();
     timer = setTimeout(wake, left > 0 ? Math.min(left + 100, LOOK_AGAIN_MS) : LOOK_AGAIN_MS);
     // The end of a job could not be written, for example because the disk was full.

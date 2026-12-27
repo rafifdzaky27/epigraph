@@ -89,7 +89,15 @@ export const PainterAccount = AiStatus.omit({ loginExpiresAt: true });
 export type PainterAccount = z.infer<typeof PainterAccount>;
 
 /** Drawings that nobody waits for leave the rest of each limit to the owner of the account. */
-export const DRAWINGS_WAIT_FROM = 0.96;
+export const DRAWINGS_WAIT_FROM = 0.8;
+
+/**
+ * A book that is added in the middle brings more than a hundred pictures at once, enough to fill a whole session of
+ * each AI. While more than `MANY_PICTURES` jobs wait, they stop at this share of it. So they come in parts, and the
+ * owner of the account never finds it used up. The few pictures of one new chapter do not wait for this.
+ */
+export const SESSION_FOR_MANY_PICTURES = 0.5;
+export const MANY_PICTURES = 10;
 
 export const PictureQuota = z.object({
   /** Requests of the last 24 hours, not pictures. One request makes four pictures. */
@@ -135,7 +143,7 @@ export type ServerStatus = z.infer<typeof ServerStatus>;
 type LimitWindow = AiStatus['windows'][number];
 
 /** Recaps and what follows them wait from these shares of a limit, so that questions keep some room. */
-const SHARE_FOR_BACKGROUND: Partial<Record<LimitWindow['name'], number>> = { session: 0.8, week: 1 };
+const SHARE_FOR_BACKGROUND: Partial<Record<LimitWindow['name'], number>> = { session: 0.8, week: 0.95 };
 /** Work on what is there already stops earlier in the week, so that new chapters keep some room too. */
 const WEEK_FOR_IMPROVEMENTS = 0.88;
 
@@ -151,17 +159,29 @@ export const endsSoon = (resetsAt: Timestamp): boolean => {
 const isRunning = ({ resetsAt }: LimitWindow): boolean =>
   resetsAt !== null && Date.parse(resetsAt) > Date.now();
 
-/** True when recaps wait because of this limit. */
-export const holdsRecaps = (window: LimitWindow): boolean =>
-  isRunning(window) && window.used >= (SHARE_FOR_BACKGROUND[window.name] ?? Number.POSITIVE_INFINITY);
+/** `holdsAt` is the share of an engine that has its own, for every limit. */
+type Holds = (window: LimitWindow, holdsAt?: number) => boolean;
 
-/** When recaps continue that wait for the sake of questions, or null when they may run. */
-export const recapsWaitUntil = ({ windows }: Pick<AiStatus, 'windows'>): Timestamp | null =>
-  windows
-    .filter(holdsRecaps)
+/** True when recaps wait because of this limit. */
+export const holdsRecaps: Holds = (window, holdsAt = SHARE_FOR_BACKGROUND[window.name]) =>
+  isRunning(window) && window.used >= (holdsAt ?? Number.POSITIVE_INFINITY);
+
+/** True when many pictures at once wait because of this limit. */
+export const holdsManyPictures: Holds = (window, holdsAt) =>
+  holdsRecaps(window, holdsAt) ||
+  (window.name === 'session' && isRunning(window) && window.used >= SESSION_FOR_MANY_PICTURES);
+
+const waitUntil = (holds: Holds) => (ai: Pick<AiStatus, 'windows'>, holdsAt?: number) =>
+  ai.windows
+    .filter((window) => holds(window, holdsAt))
     .flatMap(({ resetsAt }) => resetsAt ?? [])
     .sort()
     .at(-1) ?? null;
+
+/** When recaps continue that wait for the sake of questions, or null when they may run. */
+export const recapsWaitUntil = waitUntil(holdsRecaps);
+/** The same for many pictures at once. */
+export const manyPicturesWaitUntil = waitUntil(holdsManyPictures);
 
 /** When old recaps are written again and cards get pictures, or null when that may happen now. */
 export const improvementsWaitUntil = ({ windows }: Pick<AiStatus, 'windows'>): Timestamp | null =>

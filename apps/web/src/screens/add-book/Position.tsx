@@ -5,6 +5,9 @@ import { currentGroup, groupChapters, groupName, groupRange } from '../chapters/
 import styles from './AddBook.module.css';
 import { toggleTick } from './draft';
 
+/** From here on it is worth saying how long the work takes. A recap with its check takes up to a minute. */
+const MANY_CHAPTERS = 10;
+
 export const Position = ({
   chapters,
   titled,
@@ -56,6 +59,12 @@ export const Position = ({
         <QuietLine action={{ label: 'Untick all', onClick: () => onChange(new Set()) }}>
           {ticked.size} ticked
         </QuietLine>
+      )}
+      {ticked.size >= MANY_CHAPTERS && (
+        <p className="t-small">
+          The recaps take about {ticked.size} minutes. Pictures follow in parts over the next day, so that
+          your AI limit is not used up.
+        </p>
       )}
       <ul className={styles.chapters}>
         {groups.map((group) => {

@@ -55,13 +55,17 @@ const TRY_AGAIN_MS = 15 * MINUTE;
 /** Pictures that the reader asks for. The last part is kept, because one picture can take more than one percent. */
 export const SHARE_FOR_READER = 0.97;
 
-/** Until when an account is not asked for pictures, or null when it may be asked now. */
-export const accountHeldUntil = (account: PainterAccount, share: number): Timestamp | null => {
+/** Until when an account is not asked for pictures, or null when it may be asked now. A session can have less. */
+export const accountHeldUntil = (
+  account: PainterAccount,
+  share: number,
+  session = share,
+): Timestamp | null => {
   const isAhead = (time: Timestamp | null) => time !== null && Date.parse(time) > Date.now();
   const soon = new Date(Date.now() + TRY_AGAIN_MS).toISOString();
   if (account.state === 'login_required' || account.state === 'unavailable') return soon;
   const full = account.windows
-    .filter(({ used, resetsAt }) => used >= share && isAhead(resetsAt))
+    .filter(({ name, used, resetsAt }) => used >= (name === 'session' ? session : share) && isAhead(resetsAt))
     .flatMap(({ resetsAt }) => resetsAt ?? [])
     .sort()
     .at(-1);

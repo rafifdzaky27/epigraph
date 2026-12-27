@@ -122,7 +122,7 @@ These win over the design specification and the research notes when they disagre
 - The text for a drawing also gets how whole peoples and ranks look and dress, from the cards of groups and terms. No fact about a single person repeats such a custom, so without this the picture breaks it.
 - Codex is an agent, so it runs without a terminal, web, plugins and hooks, with an empty environment and in an empty folder. The text of a book must not be able to start anything on the server.
 - `drawn_by` says which service drew a picture. When Codex takes over, everything that another service drew is drawn again, cards first. The old picture stays until the new one is right. Nothing is drawn again the other way round.
-- Codex has limits of its own, which the owner uses for other work too. Drawings that nobody waits for stop at `DRAWINGS_WAIT_FROM` of either window (80%), and drawings that the reader asks for at 97%. Settings shows them apart from those of Claude.
+- Codex has limits of its own, which the owner uses for other work too. Drawings that nobody waits for stop at `DRAWINGS_WAIT_FROM` of either window (80%), or at half of the session while many wait, and drawings that the reader asks for at 97%. Settings shows them apart from those of Claude.
 - The app looks at its own drawings for mistakes (an extra head or arm, things of another age, another action) and draws up to three times. Without a good one the recap has no drawing.
 - `SEARCH_VERSION` in `pipeline/wishes.ts`: with a higher number, recaps with fewer than two pictures search once more at the next start, and lose their old drawings.
 - `DRAWING_VERSION` in `pipeline/wishes.ts`: with a higher number, the drawings of recaps are made again. The old one stays until a new one comes out right.
@@ -134,6 +134,7 @@ These win over the design specification and the research notes when they disagre
 ## When the Claude limit is near or reached
 
 - From 80% of the session limit recaps and their pictures wait for the reset, so that questions keep some room. At the full limit questions wait as well.
+- **Adding a book in the middle must not use up a limit** (requirement of 27 December 2026). All recaps are written first, because they need little: about 0.5% of a session each, or 1% when the double allowance ends in January. Their pictures need much more, together more than a session. So while more than ten picture jobs wait, they stop at half of the session of each AI (`SESSION_FOR_MANY_PICTURES`) and go on after its reset. The pictures of one new chapter are fewer and keep the line of 80%. The step where the reader ticks chapters says how long it takes.
 - The weekly limit has two such lines. From 88% old recaps are not written again and cards get no new pictures. From 95% new recaps wait too.
 - What is left of a week is lost at its reset. In the last 36 hours the line of 88% and the own share of 20% do not count, so waiting work runs until 95%. The line of 80% of the session stays.
 - Settings shows the real limits. The server asks `claude -p /usage`, which uses no tokens: when somebody opens the app, at most once a minute, and every five minutes while jobs wait. Events of the own calls alone get old, because other programs use the same account.

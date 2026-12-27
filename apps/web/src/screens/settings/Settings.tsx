@@ -3,9 +3,11 @@ import {
   DRAWINGS_WAIT_FROM,
   ERRORS,
   endsSoon,
+  holdsManyPictures,
   holdsRecaps,
   type Job,
   type JobKind,
+  MANY_PICTURES,
   type OwnUsage,
   PICTURES_SHOWN,
   type PicturesShown,
@@ -77,7 +79,20 @@ const LoginDialog = ({ name, onClose }: { name: string; onClose(): void }) => {
   );
 };
 
+/** Why work waits for the sake of the owner, in front of the time when it goes on. */
+const PARTS = 'Pictures come in parts, so that some is left for you. ';
+const useHasManyPictures = (): boolean => {
+  const jobs = useStatus()?.jobs ?? [];
+  const isWaiting = (job: Job) => job.kind === 'recap_pictures' && ['queued', 'paused'].includes(job.state);
+  return jobs.filter(isWaiting).length > MANY_PICTURES;
+};
+
 const Usage = ({ ai }: { ai: AiStatus }) => {
+  const hasMany = useHasManyPictures();
+  const reasonOf = (window: AiStatus['windows'][number]) => {
+    if (holdsRecaps(window)) return 'Recaps wait, so that Ask still works. ';
+    return hasMany && holdsManyPictures(window) ? PARTS : '';
+  };
   const limit =
     ai.state === 'usage_limit'
       ? `Limit reached.${ai.resetsAt ? ` Resets at ${formatMoment(ai.resetsAt)}` : ''}`
@@ -100,7 +115,7 @@ const Usage = ({ ai }: { ai: AiStatus }) => {
           detail={
             (index === 0 && limit) ||
             (window.resetsAt
-              ? `${holdsRecaps(window) ? 'Recaps wait, so that Ask still works. ' : ''}Resets at ${formatMoment(window.resetsAt)}`
+              ? `${reasonOf(window)}Resets at ${formatMoment(window.resetsAt)}`
               : window.used === 0
                 ? 'Nothing used yet'
                 : 'Reset time not known')
@@ -179,6 +194,11 @@ const PainterLimits = ({
   checkedBy: string | undefined;
 }) => {
   const { name, state, windows, checkedAt, resetsAt } = painter;
+  const hasMany = useHasManyPictures();
+  const reasonOf = (window: (typeof windows)[number]) => {
+    if (holdsRecaps(window, DRAWINGS_WAIT_FROM)) return 'Drawings wait, so that some is left for you. ';
+    return hasMany && holdsManyPictures(window, DRAWINGS_WAIT_FROM) ? PARTS : '';
+  };
   if (state === 'login_required') {
     return (
       <StatusMessage icon={UserCircleIcon}>
@@ -209,9 +229,7 @@ const PainterLimits = ({
           key={window.name}
           name={WINDOW_NAMES[window.name]}
           detail={
-            window.resetsAt
-              ? `${window.used >= DRAWINGS_WAIT_FROM ? 'Drawings wait, so that some is left for you. ' : ''}Resets at ${formatMoment(window.resetsAt)}`
-              : undefined
+            window.resetsAt ? `${reasonOf(window)}Resets at ${formatMoment(window.resetsAt)}` : undefined
           }
           trailing={`${Math.round(window.used * 100)}%`}
         />

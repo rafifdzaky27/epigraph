@@ -1,4 +1,4 @@
-import type { ServerStatus } from '@epigraph/shared';
+import { MANY_PICTURES, type ServerStatus } from '@epigraph/shared';
 import { tinyNovelStatus } from '@epigraph/shared/fixtures/tiny-novel';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -109,6 +109,38 @@ it('shows how many pictures can still be made, and gives the number 0 its place'
   expect(screen.getByText('0').className).not.toBe(
     screen.getByText('Waiting jobs').closest('div')?.parentElement?.className,
   );
+});
+
+it('says that many pictures come in parts, and nothing when only a few wait', () => {
+  const resetsAt = new Date(Date.now() + 3_600_000).toISOString();
+  status.ai = {
+    ...status.ai,
+    state: 'ok',
+    resetsAt: null,
+    windows: [{ name: 'session', used: 0.52, resetsAt }],
+  };
+  const waiting = (count: number): ServerStatus['jobs'] =>
+    Array.from({ length: count }, (_, n) => ({
+      id: `01900000-0000-7000-8000-0000000000${String(n).padStart(2, '0')}`,
+      kind: 'recap_pictures',
+      state: 'paused',
+      bookId: null,
+      chapterId: null,
+      targetId: null,
+      attempts: 0,
+      error: null,
+      resumesAt: resetsAt,
+      createdAt: resetsAt,
+    }));
+  status.jobs = waiting(MANY_PICTURES);
+  const { unmount } = open();
+  expect(screen.queryByText(/Pictures come in parts/)).toBeNull();
+  unmount();
+  status.jobs = waiting(MANY_PICTURES + 1);
+  open();
+  expect(
+    screen.getByText(/Pictures come in parts, so that some is left for you\. Resets at/),
+  ).toBeInTheDocument();
 });
 
 it('shows the limits of the service that draws apart from those of Claude', () => {
