@@ -1,4 +1,4 @@
-import { type AiPictureCheck, type Id, newId, type RecapBody } from '@epigraph/shared';
+import { type AiPictureCheck, type Id, newId, now, type RecapBody } from '@epigraph/shared';
 import { fixtureImage } from '@epigraph/shared/fixtures/tiny-novel';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AiRequest } from '../ai/index';
@@ -6,9 +6,11 @@ import { temporaryFolder } from '../epub/test-epub';
 import { createSeriesLibrary } from '../testing/series';
 import { firstChapterOf, wantsEarlyPicture } from './early';
 import { runRecapPicturesJob } from './jobs';
+import { unprovenDrawings } from './looks';
 import type { DrawingRequest } from './painter';
 import { resumePictureWork } from './resume';
 import { storeImage } from './store';
+import { readChaptersOf } from './subject';
 
 let temp: ReturnType<typeof temporaryFolder>;
 beforeEach(() => {
@@ -21,11 +23,14 @@ const range = (last: number) => Array.from({ length: last }, (_, index) => index
 /** Book 1 is read to its end, and book 2 up to chapter 2. Pictures were found only then. */
 const setUp = (verdict: Partial<AiPictureCheck['pictures'][number]> = {}) => {
   const judge = { verdict };
+  /** What the text says about looks, and how well a drawing agrees with it. */
+  const text = { facts: [] as { fact: string; chapter: string; quote: string }[], fit: 5 };
   const library = createSeriesLibrary({
     dataDir: temp.folder,
     engine: {
       answer: ({ task, prompt }: AiRequest<unknown>) => {
         if (task === 'drawing_brief') return { chapters: [], text: 'A man stands on a wall in a wool coat.' };
+        if (task === 'visual_facts') return { facts: text.facts, unknown: [] };
         if (task !== 'picture_check') return undefined;
         const chapters = [...prompt.matchAll(/<chapter key="([^"]+)"/g)].map((match) => match[1] ?? '');
         const isDrawing = prompt.includes('were drawn by a program');
@@ -42,6 +47,7 @@ const setUp = (verdict: Partial<AiPictureCheck['pictures'][number]> = {}) => {
             names: [],
             closeToReference: false,
             ...(isDrawing ? {} : judge.verdict),
+            ...(!isDrawing && prompt.includes('<looks>') ? { fit: text.fit } : {}),
           })),
         };
       },
@@ -122,7 +128,7 @@ const setUp = (verdict: Partial<AiPictureCheck['pictures'][number]> = {}) => {
     db.prepare('UPDATE recaps SET wishes = ? WHERE id = ?').run(JSON.stringify([wish]), id);
     return id;
   };
-  return { ...library, judge, orders, one, two, corvin, addPicture, work, depsOf, addRecapWith };
+  return { ...library, judge, text, orders, one, two, corvin, addPicture, work, depsOf, addRecapWith };
 };
 
 describe('a card whose picture was found late', () => {
@@ -199,6 +205,90 @@ describe('a card whose picture was found late', () => {
     giveImage(corvin, await test.addPicture([chapter(two, 2)]), { isHero: true });
     db.prepare('UPDATE cards SET user_hero_removed = 1').run();
     expect(wantsEarlyPicture(db, ownerId, corvin)).toBe(false);
+  });
+});
+
+describe('a drawing of a card that says little about looks', () => {
+  const MARBLED = {
+    fact: 'The subject has grey skin.',
+    chapter: 'ch-1',
+    quote: 'walked along the harbour wall',
+  };
+  const INVENTED = { ...MARBLED, fact: 'The subject has wings.', quote: 'with two wide wings' };
+  const withDrawing = async (needs: 'first' | 'later' = 'first') => {
+    const test = setUp();
+    const { one, two, chapter, corvin, giveImage } = test;
+    const deps = needs === 'first' ? [chapter(one, 2)] : [chapter(one, 2), chapter(two, 2)];
+    const picture = await test.addPicture(deps, 'ai');
+    giveImage(corvin, picture, { isHero: true });
+    test.db
+      .prepare('INSERT INTO picture_rounds (card_id, rounds, facts, searched_at) VALUES (?, 1, 2, ?)')
+      .run(corvin, now());
+    return { ...test, picture };
+  };
+
+  it('is ordered with what the text of the chapters says, and compared with it', async () => {
+    const test = setUp();
+    const { corvin, one, chapter, services, orders, row, db } = test;
+    const keys = readChaptersOf(db, test.ownerId, one.id);
+    const key = keys.find(({ id }) => id === chapter(one, 2))?.key ?? '';
+    test.text.facts = [
+      { ...MARBLED, chapter: key },
+      { ...INVENTED, chapter: key },
+    ];
+    await test.work(corvin);
+    expect(orders).toHaveLength(1);
+    const [brief, check] = ['drawing_brief', 'picture_check'].map(
+      (name) => services.engine.calls.find(({ task }) => task === name)?.prompt ?? '',
+    );
+    expect(brief).toContain('grey skin');
+    expect(check).toContain('<looks>The subject has grey skin.</looks>');
+    // Its quote stands in no chapter.
+    expect(brief).not.toContain('wings');
+    expect(row('card', corvin)?.heroImageId).not.toBeNull();
+    // It was compared already.
+    expect(unprovenDrawings(db, corvin)).toEqual([]);
+  });
+
+  it('is compared once with the text when it was made before, and stays when it agrees', async () => {
+    const test = await withDrawing();
+    const { corvin, one, chapter, services, orders, row, db } = test;
+    const key = readChaptersOf(db, test.ownerId, one.id).find(({ id }) => id === chapter(one, 2))?.key ?? '';
+    test.text.facts = [{ ...MARBLED, chapter: key }];
+    const queued = async () => {
+      services.jobs.added.length = 0;
+      await resumePictureWork(services);
+      return services.jobs.added.filter(({ targetId }) => targetId === corvin).length;
+    };
+    expect(await queued()).toBe(1);
+    await test.work(corvin);
+    expect(orders).toEqual([]);
+    expect(row('card', corvin)?.heroImageId).toBe(test.picture);
+    // A picture that can be seen from the first chapter on is judged by that chapter only.
+    const prompts = services.engine.calls.map(({ prompt }) => prompt).join();
+    expect(prompts).not.toContain('scar runs');
+    expect(await queued()).toBe(0);
+  });
+
+  it('is drawn again when it contradicts the text, and keeps its place until then', async () => {
+    const test = await withDrawing();
+    const { corvin, one, chapter, orders, row, db, services } = test;
+    const key = readChaptersOf(db, test.ownerId, one.id).find(({ id }) => id === chapter(one, 2))?.key ?? '';
+    test.text.facts = [{ ...MARBLED, chapter: key }];
+    test.text.fit = 1;
+    const painter = services.painter as NonNullable<typeof services.painter>;
+    const { draw } = painter;
+    painter.draw = async () => ({ ok: false, reason: 'quota' });
+    await expect(test.work(corvin)).rejects.toThrow();
+    expect(row('card', corvin)?.heroImageId).toBe(test.picture);
+    painter.draw = draw;
+    await test.work(corvin);
+    expect(orders).toHaveLength(1);
+    const hero = row('card', corvin)?.heroImageId;
+    expect(hero).not.toBeNull();
+    expect(hero).not.toBe(test.picture);
+    await test.work(corvin);
+    expect(orders).toHaveLength(1);
   });
 });
 

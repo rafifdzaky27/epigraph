@@ -131,6 +131,12 @@ These win over the design specification and the research notes when they disagre
 - A caption goes with its picture. When a picture is exchanged, its own description becomes the caption.
 - Older recaps are written again by themselves, the latest chapter first and two at a time. The old version stays until the new one is ready. Marks, notes and ticks are not touched.
 
+## Looks of small parts
+
+- A card holds few facts, and for a small part often none about looks. A drawing made from the card alone then invents them and can contradict the book. So before a card with fewer than three facts about looks is drawn, an AI reads its chapters and collects what they say. Every fact needs a quote that a program finds in the chapter.
+- The finished drawing is compared with these facts too, not only with the card.
+- Drawings from before are compared once (`checked_looks`). One that contradicts the text is drawn again and keeps its place until the new one is there.
+
 ## When the Claude limit is near or reached
 
 - From 80% of the session limit recaps and their pictures wait for the reset, so that questions keep some room. At the full limit questions wait as well.

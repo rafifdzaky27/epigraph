@@ -105,6 +105,10 @@ How buildings, land, clothes and faces look that the facts do not describe is th
 /** A picture that was accepted before, and now has to stand for an earlier chapter. */
 const PROVEN = `Earlier checks, which knew more chapters, proved that every picture shows the subject. So SHOWS is never unclear, and that nothing here proves it is no doubt. Decide with care whether the picture tells somebody news who has read only the chapters above.`;
 
+const withLooks = (looks: string[]): string =>
+  `The chapters also say this about the looks of the subject: <looks>${inElement(looks.join(' '))}</looks>
+These are facts too. When the picture clearly shows something else than one of them, such as another skin, hair colour, age, build or kind of clothes, FIT is at most 2 and MISTAKE says how the subject really looks. What the picture does not show contradicts nothing, and neither does a small difference in shade or cut.`;
+
 const orderedMoment = (order: string): string =>
   `The picture was ordered with these words: <ordered>${inElement(order)}</ordered>
 Compare it with them, person by person. FIT is at most 2 when somebody in the front is missing, or does something else, such as sitting and watching instead of lying there hurt. Blood and wounds were left out on purpose, and somebody whom the words leave undressed got clothes on purpose. That is no mistake.
@@ -176,6 +180,8 @@ export const checkPictures = async (
     isDrawing?: boolean;
     /** The words with which the drawing was ordered. */
     order?: string;
+    /** What the text of the chapters says about looks, besides the facts of the card. */
+    looks?: string[];
     /** The pictures were accepted before, with the knowledge of later chapters. */
     isProven?: boolean;
   } = {},
@@ -190,6 +196,7 @@ export const checkPictures = async (
     isDrawing = false,
     isProven = false,
     order,
+    looks = [],
   } = options;
   const known = knownFacts(db, ownerId, subject);
   const chaptersInPrompt = [...needs, ...chaptersOf(subject), ...known.chapterIds];
@@ -225,6 +232,7 @@ export const checkPictures = async (
         `The requested subject (${subject.kind}): ${inElement(subject.name)}`,
         ...(isDrawing ? [DRAWN] : []),
         ...(order ? [orderedAs(subject, order)] : []),
+        ...(looks.length > 0 ? [withLooks(looks)] : []),
         ...(isProven ? [PROVEN] : []),
         'Check every picture.',
       ].join('\n'),
