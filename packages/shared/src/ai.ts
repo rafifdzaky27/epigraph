@@ -297,6 +297,12 @@ export const AiPictureCheck = z.object({
         .describe(
           'For a drawing that deserves a FIT of 2 or less: what is wrong, in one sentence. Otherwise null',
         ),
+      foreign: z
+        .string()
+        .nullable()
+        .describe(
+          'Only with <world>: things around the subject that come from old Europe or our own time and stand in no fact, in one sentence. Otherwise null',
+        ),
       fit: z.number().describe('From 1 to 5: how well it serves as the one picture of the subject'),
       closeToReference: z.boolean().describe('Nearly the same composition as a supplied reference'),
     }),
@@ -310,6 +316,12 @@ export const AiVisualFacts = z.object({
   unknown: z.array(z.string()),
 });
 export type AiVisualFacts = z.infer<typeof AiVisualFacts>;
+
+/** What the land, the plants and the buildings of a book look like. */
+export const AiWorldFacts = z.object({
+  facts: z.array(z.object({ place: z.string(), fact: z.string(), chapter: z.string(), quote: z.string() })),
+});
+export type AiWorldFacts = z.infer<typeof AiWorldFacts>;
 
 /** A scene in words for a program that draws and knows nothing about the book. */
 export const AiDrawingBrief = z.object({
@@ -340,6 +352,7 @@ export const AI_SCHEMAS = {
   answer: AiAnswer,
   picture_check: AiPictureCheck,
   visual_facts: AiVisualFacts,
+  world_facts: AiWorldFacts,
   drawing_brief: AiDrawingBrief,
   review: AiReview,
   terms: AiTerms,

@@ -180,6 +180,7 @@ const setUp = (
               chapters: [prompt.includes('<chapter key="ch-1"') ? 'ch-1' : 'ch-0'],
               names: [],
               closeToReference: false,
+              foreign: null,
               ...change,
             },
           ];
@@ -1320,8 +1321,13 @@ describe('pictures of a recap', () => {
     const judged = test.services.engine.calls;
     expect(new Set(judged.map(({ task }) => task))).toEqual(new Set(['picture_check']));
     expect(judged.some(isAboutDrawing)).toBe(false);
-    expect(drawer.calls.map(({ task }) => task)).toEqual(['visual_facts', 'drawing_brief', 'picture_check']);
-    expect(drawer.calls.slice(2).every(isAboutDrawing)).toBe(true);
+    expect(drawer.calls.map(({ task }) => task)).toEqual([
+      'visual_facts',
+      'world_facts',
+      'drawing_brief',
+      'picture_check',
+    ]);
+    expect(drawer.calls.slice(3).every(isAboutDrawing)).toBe(true);
   });
 
   it('searches a main character by the group that the reader knows them from', () => {

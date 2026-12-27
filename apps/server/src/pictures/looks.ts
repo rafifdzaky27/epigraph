@@ -8,6 +8,7 @@ import { drawingEngineOf, type Services } from '../services';
 import { checkPictures, USABLE_FIT } from './check';
 import { firstChapterOf, forgetEarly } from './early';
 import { inElement, namesSomethingUnknown, readChaptersOf, type Subject, subjectOf } from './subject';
+import { worldFor } from './world';
 
 /**
  * How somebody or something looks, read from the text of the chapters. A card holds few facts, and for a small part
@@ -133,17 +134,21 @@ export const compareWithText = async (services: Services, run: JobRun, cardId: I
     const { card, subject } = atFirst?.isThere ? atFirst : read();
     if (!card) return isAnyWrong;
     const looks = needsLooks(db, card) ? await looksInText(services, run, subject) : [];
-    if (looks.length > 0) {
+    const place = { ...subject, ...(atFirst?.isThere && first && { until: first }) };
+    const about = [card.name, card.summary, ...card.facts.map(({ text }) => text)].join(' ');
+    const world = await worldFor(services, run, place, about);
+    if (looks.length > 0 || world.length > 0) {
       const [verdict] = await checkPictures(
         { ...services, engine: drawingEngineOf(services) },
         run.ownerId,
-        { ...subject, ...(atFirst?.isThere && first && { until: first }) },
+        place,
         [{ data: await readFile(files.path(drawing.sha256)), title: null }],
         {
           signal: run.signal,
           isProven: true,
           looks: looks.map(({ text }) => text),
           needs: looks.flatMap(({ deps }) => deps),
+          world,
         },
       );
       if (verdict && verdict.fit < USABLE_FIT) {
@@ -167,4 +172,34 @@ export const compareWithText = async (services: Services, run: JobRun, cardId: I
     rememberLooks(db, drawing.id);
   }
   return isAnyWrong;
+};
+
+/**
+ * True when a drawing of a moment shows the world as the chapters tell it, or when they tell nothing about it. Only
+ * a drawing for which this is false is worth a new one.
+ */
+export const fitsWorld = async (
+  services: Services,
+  run: JobRun,
+  subject: Subject,
+  imageId: Id,
+): Promise<boolean> => {
+  const { db, files } = services;
+  const sha256 = db
+    .prepare<[Id], string>(
+      'SELECT f.sha256 FROM images i JOIN files f ON f.id = i.screen_file_id WHERE i.id = ?',
+    )
+    .pluck()
+    .get(imageId);
+  if (!sha256) return false;
+  const world = await worldFor(services, run, subject, subject.name);
+  if (world.length === 0) return true;
+  const [verdict] = await checkPictures(
+    { ...services, engine: drawingEngineOf(services) },
+    run.ownerId,
+    subject,
+    [{ data: await readFile(files.path(sha256)), title: null }],
+    { signal: run.signal, isProven: true, world },
+  );
+  return verdict !== undefined && verdict.fit >= USABLE_FIT;
 };

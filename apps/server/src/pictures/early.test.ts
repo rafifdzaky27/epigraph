@@ -46,6 +46,7 @@ const setUp = (verdict: Partial<AiPictureCheck['pictures'][number]> = {}) => {
             chapters: chapters.slice(0, 1),
             names: [],
             closeToReference: false,
+            foreign: null,
             ...(isDrawing ? {} : judge.verdict),
             ...(!isDrawing && prompt.includes('<looks>') ? { fit: text.fit } : {}),
           })),

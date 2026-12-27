@@ -138,6 +138,23 @@ These win over the design specification and the research notes when they disagre
 - The finished drawing is compared with these facts too, not only with the card.
 - Drawings from before are compared once (`checked_looks`). One that contradicts the text is drawn again and keeps its place until the new one is there.
 
+## The world behind the people
+
+**What went wrong (27 December 2026).** People in the drawings were right, but behind them stood green meadows, leafy trees, castles and thatched cottages, although the book describes nothing like that. The program that draws knows nothing about the book and fills everything that nobody told it with old Europe. The order for a drawing held only facts about the person and the words "an old world without machines". Nobody had told it about the land. This is not a fault of one book: it happens with every novel whose world is not ours, and also with one in space or in the future.
+
+**Why it was expensive.** It was seen only after all pictures were there, so many had to be drawn twice. One drawing takes about three times as much of the limit as one look at it.
+
+**The rules that follow:**
+
+- **Know first, draw afterwards.** Before the first drawing of a book an AI reads its ticked chapters once and collects what the ground, plants, animals, weather, buildings and lamps look like (`pictures/world.ts`, tables `world_facts` and `world_reads`). Every fact has a quote that a program finds in the chapter, and the place for which it holds. A later chapter is read once too, and adds only what is new.
+- Every order for a drawing and every check of one gets these facts. The order may not leave the background open. Words such as "town" or "manor" bring old Europe with them, so the order says the shape of each building. The text for the painter also lists what it may not add.
+- **The check must name what does not belong** (`foreign` in `AiPictureCheck`). Asked only for a low mark when something contradicts the facts, it let a castle on a far hill, church windows and snow through. Now it has to say whether it sees such a thing, and code refuses the drawing when it does.
+- What one chapter tells about a town also counts for a later chapter in the same town. Half of the room in an order is kept for facts that hold everywhere.
+- A drawing uses only facts from chapters up to the last one of its subject. So it tells nothing of a later land, and it can be seen as early as before. The chapters whose facts it shows become its dependencies.
+- **Look before drawing again.** When a rule changes, old drawings are looked at first, and only wrong ones are made again. The old one stays until the new one is right.
+- **Try a rule on a few pictures first.** A new rule for pictures runs on a copy of the data with about ten cards and five scenes, and somebody looks at the results, before a version number rises and the whole library follows.
+- `world.test.ts` holds the first rule: it fails when a new book gets a drawing before its world was read.
+
 ## When the Claude limit is near or reached
 
 - From 80% of the session limit recaps and their pictures wait for the reset, so that questions keep some room. At the full limit questions wait as well.

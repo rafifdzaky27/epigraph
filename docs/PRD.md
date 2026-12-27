@@ -391,6 +391,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | FR-25 | Check every picture for the right subject, quality and spoilers | M | Done | UC-15 |
 | FR-26 | Show the event, place or creature in a recap, not only a portrait | M | Done | UC-04, UC-15 |
 | FR-27 | Draw people as they look on their cards | S | Done | UC-15 |
+| FR-48 | Draw the land, plants, animals and buildings of the book, read from its text before the first drawing | M | Done | UC-15 |
 | FR-28 | Blur doubtful pictures until the reader confirms. The clear file is not sent before | M | Done | UC-08 |
 | FR-29 | Choose, generate, paste or remove a picture | S | Done | UC-08 |
 | FR-30 | Store artist and source with each picture that has them | M | Done | UC-08 |
@@ -433,7 +434,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | NFR-14 | Usability | Works from 390 px phones to laptops, by touch and keyboard | Browser tests on phone and laptop sizes | Partly: no systematic test on a real iPhone or iPad |
 | NFR-15 | Accessibility | No errors in the automatic check, text size can be changed, motion can be reduced | axe in the browser tests | Partly: no test with a screen reader user |
 | NFR-16 | Compatibility | Current Safari, Chrome and Firefox. Installable as a web app | Chromium in tests, daily use on iPhone and iPad | Partly: Safari and Firefox are not in the tests |
-| NFR-17 | Maintainability | Strict types from database to screen, one schema for both sides | TypeScript strict, Zod, 926 unit and integration tests, 6 browser tests in two screen sizes | Met |
+| NFR-17 | Maintainability | Strict types from database to screen, one schema for both sides | TypeScript strict, Zod, 935 unit and integration tests, 6 browser tests in two screen sizes | Met |
 | NFR-18 | Portability | An AI service is one class and one line | Two services for text, two for drawing, one fake for tests | Met |
 | NFR-19 | Operability | One command updates, and goes back by itself when the new version does not answer | `deploy/deploy.sh` | Met |
 | NFR-20 | Observability | Every AI call is logged with task, model, tokens and duration, never with story text | `ai_calls` | Met |
@@ -834,6 +835,7 @@ erDiagram
 erDiagram
     chapters ||--o| recaps : "is told in"
     books ||--o{ book_stories : "is told in short by"
+    chapters ||--o{ world_facts : "describes"
     recaps ||--o{ recap_edits : "changed by reader"
     cards ||--|{ card_names : "is called"
     cards ||--o{ card_facts : "is known by"
@@ -864,6 +866,13 @@ erDiagram
         text user_name "from the reader"
         text hero_image_id FK
         text user_hero_image_id FK
+    }
+    world_facts {
+        text id PK
+        text chapter_id FK
+        text place "or everywhere"
+        text text
+        text quote
     }
     book_stories {
         text id PK
@@ -1192,7 +1201,7 @@ Tests are under `apps/server/src` and `apps/web/src` unless stated.
 | G1, G3 | FR-10 to FR-14 | UC-04, UC-14 | `pipeline/recap`, `publish`, `diagrams` | `recap.test`, `chapter-recap.test`, `DiagramView.test`, `layouts.test` |
 | G1, G2 | FR-15 to FR-17 | UC-05 | `pipeline/question` | `question.test`, `passages.test`, `Ask.test` |
 | G1 | FR-18 to FR-23 | UC-06, UC-07 | `pipeline/items`, `review`, `screens/cards`, `relationship-map` | `recap.test`, `cards.test`, `map.test`, `RelationshipMap.test` |
-| G3 | FR-24 to FR-33 | UC-08, UC-15 | `pictures` | `pictures.test`, `codex.test`, `named.test`, `same.test`, `resume.test`, `image-picker.test` |
+| G3 | FR-24 to FR-33, FR-48 | UC-08, UC-15 | `pictures` | `pictures.test`, `world.test`, `codex.test`, `named.test`, `same.test`, `resume.test`, `image-picker.test` |
 | G1 | FR-34 to FR-37 | UC-09, UC-10 | `ops`, `screens/mysteries`, `notes` | `ops.test`, `mysteries.test`, `notes.test` |
 | G4 | FR-38, FR-39, FR-43, NFR-03 | All | `data/device`, `pwa`, `sync` | `sync.test`, `faults.test`, `old-version.test`, `sw.test`, `update.test` |
 | G5 | FR-40, FR-41, FR-46, NFR-12, NFR-13 | UC-11 | `jobs`, `settings` | `queue.test`, `settings.test` |
@@ -1297,7 +1306,7 @@ The most important ones. `DECISIONS.md` has all details.
 | No warning before the Claude login ends | Recaps and Ask stop until a new login | R9 |
 | If the spoiler check fails after the recap was written, the recap is paid twice | Wasted limit | NFR-13 |
 | Some cards have no picture or no scene | Less help for the imagination | FR-23, FR-24 |
-| Backgrounds of drawings can look too much like Earth | Pictures fit less well | FR-26 |
+| A drawing shows only what the book describes. Where a chapter says nothing about a place, its background is plain | Pictures of such places say little | FR-48 |
 | Some answered mysteries stay open | The reader must solve them by hand | FR-35 |
 | A few "easy to miss" lines sound like hints | A careful reader may guess more than wanted | NFR-02 |
 | First load is a bit slow, and was not measured | First impression | NFR-04 |

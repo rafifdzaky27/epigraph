@@ -20,6 +20,7 @@ import { areTicked } from '../pipeline/evidence';
 import { planOutdated } from '../pipeline/outdated';
 import {
   DRAWING_VERSION,
+  DRAWN_WITHOUT_WORLD,
   JUDGE_VERSION,
   type PictureWish,
   pictureWishes,
@@ -44,7 +45,7 @@ import {
 } from './early';
 import { drawCard, drawMoment } from './generate';
 import { judgeFinds } from './judge-again';
-import { compareWithText, rememberLooks, unprovenDrawings } from './looks';
+import { compareWithText, fitsWorld, rememberLooks, unprovenDrawings } from './looks';
 import { createNamedTest } from './named';
 import { oldDrawings } from './old-drawings';
 import { removeOrnaments } from './ornaments';
@@ -847,12 +848,23 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
       noQuota = error;
     }
   }
+  /** An old drawing that shows the right world costs only a look at it. */
+  const isStillRight = async (wish: PictureWish): Promise<boolean> => {
+    const block = body?.blocks.find(({ id }) => id === wish.blockId);
+    if (block?.type !== 'picture' || wish.drawn !== DRAWN_WITHOUT_WORLD) return false;
+    if (wish.drawnBy !== painterOf(services)?.name) return false;
+    return fitsWorld(services, run, wishSubject(db, run.ownerId, recap, wish), block.imageId);
+  };
   // A new drawing takes the place of an old one. When none comes out right, the old one stays.
   for (const wish of body ? oldDrawings(db, recap.id, body, wishes, painterOf(services)) : []) {
     const { drawing } = wish;
     if (noQuota || !drawing) break;
     try {
-      const result = await fill(wish, () => drawingFor(services, run, recap, wish, drawing));
+      const result = await fill(wish, async () =>
+        (await isStillRight(wish))
+          ? { imageId: null, left: 0 }
+          : drawingFor(services, run, recap, wish, drawing),
+      );
       if (!result) return;
       if (result.ended) wish.drawn = DRAWING_VERSION;
       save('searching');

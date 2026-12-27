@@ -12,6 +12,7 @@ import {
   requireTicked,
   type Subject,
 } from './subject';
+import { type WorldFact, worldElement } from './world';
 
 const BATCH = 8;
 const CHECK_SIZE = 640;
@@ -89,9 +90,12 @@ const REMARK =
 /** A caption without the remark of a checker at its end, such as "..., which fits the roof in the rain". */
 export const withoutRemark = (caption: string): string => caption.replace(REMARK, '.');
 
+/** The order gives everybody clothes, so asking for bare skin would refuse every try. */
+const DRESSED = `Somebody whom the chapters show with a bare chest or without clothes wears some in a drawing on purpose. That is never a mistake.`;
+
 /** For pictures that the app drew itself. Nobody else has looked at them. */
 const DRAWN = `The pictures were drawn by a program that makes mistakes. Before FIT, count the heads, arms, legs and hands of every person and animal, and what each of them holds. Compare clothes, furniture, buildings and tools with the world of the chapters.
-FIT is at most 2 when a person or an animal has a head, an arm or a leg too many or too few, when bodies or things grow into each other, when somebody holds a weapon or a thing that the subject does not say and that changes what happens, when anybody is naked, also far away or from behind, when a body shows through thin or wet clothes, when one person looks like a cartoon among painted people, when clothes, furniture or things belong to our own time although the world of the chapters does not, when somebody in the front has another hair colour, age or sex than the facts say, or when people do something else than the subject says. Small mistakes in the background do not count.`;
+FIT is at most 2 when a person or an animal has a head, an arm or a leg too many or too few, when bodies or things grow into each other, when somebody holds a weapon or a thing that the subject does not say and that changes what happens, when anybody is naked, also far away or from behind, when a body shows through thin or wet clothes, when one person looks like a cartoon among painted people, when clothes, furniture or things belong to our own time although the world of the chapters does not, when somebody in the front has another hair colour, age or sex than the facts say, or when people do something else than the subject says. Small mistakes in the background do not count. ${DRESSED}`;
 
 /** Fan art has to prove whom it shows. A drawing was ordered, so it only must not contradict the facts. */
 const ORDERED_CARD = `The picture was ordered as a picture of the subject and drawn from the facts. So nothing in it has to prove or name who or what it is. SHOWS is subject_alone when the subject is the main figure and nothing contradicts the facts, and that nothing names it is no doubt. Everything else under DOUBT counts as always.`;
@@ -107,7 +111,16 @@ const PROVEN = `Earlier checks, which knew more chapters, proved that every pict
 
 const withLooks = (looks: string[]): string =>
   `The chapters also say this about the looks of the subject: <looks>${inElement(looks.join(' '))}</looks>
-These are facts too. When the picture clearly shows something else than one of them, such as another skin, hair colour, age, build or kind of clothes, FIT is at most 2 and MISTAKE says how the subject really looks. What the picture does not show contradicts nothing, and neither does a small difference in shade or cut.`;
+These are facts too. When the picture clearly shows something else than one of them, such as another skin, hair colour, age, build or kind of clothes, FIT is at most 2 and MISTAKE says how the subject really looks. What the picture does not show contradicts nothing, and neither does a small difference in shade or cut. ${DRESSED}`;
+
+/** A program that draws puts everything into old Europe, and that misleads the reader as much as a wrong coat. */
+const withWorld = (world: WorldFact[]): string =>
+  `The chapters also tell what this world looks like: ${worldElement(world)}
+These are facts too, each for the place before the colon. Facts for another place do not count, and when you cannot tell the place only those for everywhere do.
+Look at everything around and behind the subject, also far away: the ground, the plants, the animals, the sky, and of each building the shape, the roof, the windows and the walls.
+- FIT is at most 2 when it plainly contradicts a fact that counts, such as a green meadow or earth where the ground is bare stone, a steep gable where roofs slope down to one side, or a wagon animal or a light that this world does not have. Then MISTAKE says what is wrong and what one would see there.
+- FOREIGN names what an illustrator adds out of habit from old Europe, or from our own time, and what neither these facts nor the facts of the subject tell of: a castle or a grand house with towers and gables, a church or its pointed windows, a coat of arms, a banner with a lion, a thatched or timbered cottage, a village street with a well, cypresses, oaks or firs, a green meadow, snow. It counts when somebody who looks at the picture notices it, also when it is far away.
+- FOREIGN is null when nothing of this kind can be seen. Plain walls, plain wooden or stone things made by hand, tents, bare ground, grass or trees that a fact tells of, the sky and a blurred background are never foreign.`;
 
 const orderedMoment = (order: string): string =>
   `The picture was ordered with these words: <ordered>${inElement(order)}</ordered>
@@ -153,12 +166,13 @@ export const USABLE_FIT = 3;
 
 type Judged = AiPictureCheck['pictures'][number];
 
-const fitOf = (subject: Subject, item: Judged | undefined): number => {
+const fitOf = (subject: Subject, item: Judged | undefined, hasWorld: boolean): number => {
   const fit = Math.min(5, Math.max(1, Math.round(item?.fit ?? 1)));
   // A moment may show several people. A card may not, because the reader would remember the wrong face.
   const isSure =
     item?.shows === 'subject_alone' || (subject.cardId === null && item?.shows === 'subject_with_others');
-  return isSure ? fit : Math.min(fit, USABLE_FIT - 1);
+  const isAtHome = !hasWorld || !item?.foreign?.trim();
+  return isSure && isAtHome ? fit : Math.min(fit, USABLE_FIT - 1);
 };
 
 /**
@@ -182,6 +196,8 @@ export const checkPictures = async (
     order?: string;
     /** What the text of the chapters says about looks, besides the facts of the card. */
     looks?: string[];
+    /** What the text of the chapters says about the land and the buildings. */
+    world?: WorldFact[];
     /** The pictures were accepted before, with the knowledge of later chapters. */
     isProven?: boolean;
   } = {},
@@ -197,9 +213,15 @@ export const checkPictures = async (
     isProven = false,
     order,
     looks = [],
+    world = [],
   } = options;
   const known = knownFacts(db, ownerId, subject);
-  const chaptersInPrompt = [...needs, ...chaptersOf(subject), ...known.chapterIds];
+  const chaptersInPrompt = [
+    ...needs,
+    ...chaptersOf(subject),
+    ...known.chapterIds,
+    ...world.map(({ chapterId }) => chapterId),
+  ];
   const { title, author } = bookNames(db, ownerId, subject.bookId);
   const knownWords = `${known.words} ${subject.name} ${title}`;
   const image = async (key: string, data: Uint8Array) => ({
@@ -233,6 +255,7 @@ export const checkPictures = async (
         ...(isDrawing ? [DRAWN] : []),
         ...(order ? [orderedAs(subject, order)] : []),
         ...(looks.length > 0 ? [withLooks(looks)] : []),
+        ...(world.length > 0 ? [withWorld(world)] : []),
         ...(isProven ? [PROVEN] : []),
         'Check every picture.',
       ].join('\n'),
@@ -267,10 +290,14 @@ export const checkPictures = async (
             : safe
               ? 'safe'
               : 'doubtful',
-        fit: fitOf(subject, item),
+        fit: fitOf(subject, item, world.length > 0),
         description: strange ? null : withoutRemark(item?.description?.trim() ?? '').slice(0, 500) || null,
         chapterIds: [...new Set([...needed, ...known.depsOfNames(shown, needed)])],
-        doubt: item?.doubt?.trim() || item?.mistake?.trim() || null,
+        doubt:
+          [item?.doubt, item?.mistake, item?.foreign]
+            .map((text) => text?.trim())
+            .filter(Boolean)
+            .join(' ') || null,
         closeToReference: references.length > 0 && item?.closeToReference === true,
       });
     }

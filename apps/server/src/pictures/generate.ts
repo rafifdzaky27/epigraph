@@ -38,6 +38,7 @@ import {
 import { findFanArt, storeFanArt } from './search';
 import { addToCard } from './store';
 import { chaptersOf, requireTicked, type Subject, subjectOf } from './subject';
+import { type WorldFact, worldFor } from './world';
 
 const REFERENCES = 2;
 const REFERENCE_SIZE = 500;
@@ -52,6 +53,9 @@ const VERY_CLOSE = 10;
 const DRAWING_TRIES = 3;
 /** Of the daily requests, half are for pictures that the reader asks for. */
 const KEPT_FOR_READER = 0.5;
+
+/** So many facts about the world go into a picture that the reader asked for, which nobody puts into words first. */
+const WORLD_IN_REQUEST = 6;
 
 /** One request pays for four pictures and a card needs only one, so the next three cards are paid for. */
 const paidDrawings = new Map<Id, number>();
@@ -105,6 +109,7 @@ export const imagePrompt = (
     ...(subject.kind === 'character' || MOMENTS.has(subject.kind)
       ? ['Everybody is fully dressed in thick, opaque clothes.']
       : []),
+    'Around and behind the subject paint only what this text tells of, and leave the rest plain. Unless this text tells of them there is no castle, no grand house, no church window, no coat of arms, no timbered or thatched cottage, no well, no leafy tree and no snow, also not far away.',
     'Painterly book illustration, detailed, natural light. No text, no watermark, no signature.',
   ].join(' ');
 
@@ -228,7 +233,7 @@ const checkGenerated = async (
   pictures: Prepared[],
   references: Uint8Array[],
   needs: Id[],
-  drawing: { order: string; looks?: string[] } | null = null,
+  drawing: { order: string; looks?: string[]; world?: WorldFact[] } | null = null,
 ): Promise<(Verdict | null)[]> => {
   try {
     const toCheck = pictures.map(({ screen }) => ({ data: screen, title: null }));
@@ -340,8 +345,9 @@ const tell = async (
   order: Order,
   portraits: Portrait[],
   refusal: string | null,
+  world: WorldFact[],
 ): Promise<{ order: Order; needs: Id[]; references: Uint8Array[] } | null> => {
-  const brief = await writeBrief(services, run, subject, order.lines, portraits, refusal);
+  const brief = await writeBrief(services, run, subject, order.lines, portraits, refusal, world);
   const references = await Promise.all(
     brief.portraits.flatMap(({ imageId }) => {
       const image = visibleRow(services.db, run.ownerId, 'image', imageId)?.data;
@@ -370,11 +376,12 @@ const drawOne = async (
   // The words cost a call too, so they wait until something can be drawn.
   if (painter.account()) await requireRoom(services, painter);
   else requireQuota(services, run.ownerId);
+  const world = await worldFor(services, run, subject, [subject.name, ...order.lines].join(' '));
   let refusal: string | null = null;
-  let told = await tell(services, run, subject, order, portraits, null);
+  let told = await tell(services, run, subject, order, portraits, null, world);
   for (let attempt = 0; attempt < DRAWING_TRIES; attempt++) {
     // The same words lead to the same mistake.
-    if (refusal) told = await tell(services, run, subject, order, portraits, refusal);
+    if (refusal) told = await tell(services, run, subject, order, portraits, refusal, world);
     if (!told) return null;
     const { needs, references } = told;
     const picture = await drawPaid(services, run, subject, told.order, painter, references);
@@ -384,6 +391,7 @@ const drawOne = async (
     const ordered = {
       order: (subject.cardId === null ? order : told.order).lines.join(' '),
       ...(order.looks && { looks: order.looks }),
+      world,
     };
     const [verdict] = await checkGenerated(services, run, subject, [picture], [], needs, ordered);
     if (!verdict) return null;
@@ -459,6 +467,13 @@ export const runGenerateJob: JobHandler = async (run, services) => {
     if (painter && hasAccount) await requireAccount(painter, SHARE_FOR_READER);
     const subject = subjectOf(db, run.ownerId, request.target);
     const facts = await visualFacts(services, run, subject);
+    const world = await worldFor(
+      services,
+      run,
+      subject,
+      [subject.name, ...facts.map(({ text }) => text)].join(' '),
+    );
+    const around = world.slice(0, WORLD_IN_REQUEST);
     const earlier = request.anotherAngleOf
       ? referencesOf(db, run.ownerId, request.anotherAngleOf).map((image) => image.id)
       : null;
@@ -482,13 +497,18 @@ export const runGenerateJob: JobHandler = async (run, services) => {
     services.events.publish(run.ownerId, { type: 'status' });
     const prompt = imagePrompt(
       subject,
-      facts.map((fact) => fact.text),
+      [
+        ...facts.map((fact) => fact.text),
+        ...(around.length > 0 ? ['The world around it, where it can be seen'] : []),
+        ...around.map(({ text }) => text),
+      ],
       { references: references.length, anotherAngle: request.anotherAngleOf !== null },
     );
     const wide = request.target.type === 'book';
     const needs = [
       ...chaptersOf(subject),
       ...facts.flatMap((fact) => fact.deps),
+      ...around.map(({ chapterId }) => chapterId),
       ...references.flatMap((image) => image.deps),
     ];
     const pictures = await generateAll(
@@ -509,6 +529,7 @@ export const runGenerateJob: JobHandler = async (run, services) => {
       ...subject.chapterIds.slice(0, 1),
       ...subject.nameDeps,
       ...facts.flatMap((fact) => fact.deps),
+      ...around.map(({ chapterId }) => chapterId),
       ...references.flatMap((image) => image.deps),
     ];
     const candidates = pictures.map((picture, index): NewCandidate => {

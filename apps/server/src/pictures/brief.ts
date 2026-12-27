@@ -11,10 +11,11 @@ import {
   requireTicked,
   type Subject,
 } from './subject';
+import { type WorldFact, worldElement } from './world';
 
 const TIMEOUT_MS = 120_000;
 /** The image service cuts longer prompts. */
-const MAX_BRIEF = 1_400;
+const MAX_BRIEF = 1_700;
 
 const SYSTEM = `You write the text from which a program draws one picture for a novel. The program knows nothing about the book. Where the text says little it draws people, clothes and rooms of our own time, and that is wrong for most novels.
 
@@ -28,8 +29,12 @@ You get facts from the chapters that the reader has read, inside <chapter>, and 
 - Some facts tell how a whole people, rank or order looks: what they wear, shave, carry, or always keep covered. They count for each of them in the picture. Say it for that person as something to see, with the side of the body and the cloth that does it, also when the first text and the portrait leave it out. Such a fact is about most of them, often about the men. Somebody who is a woman in the first text stays a woman and gets no beard.
 - Decide from the facts how old the world is and what people can make there. Then name the cut and cloth of the clothes, the furniture, the walls and what gives light, so that all of it fits. In a world without machines that means things made by hand: a laced or belted tunic, a long wool coat, a wooden bed, a clay jug. Never write only "well-dressed", "plain clothes", "a uniform" or "a hospital": the program would draw those of today.
 - Begin with one short sentence on the place and its age, such as "A stone hall in an old world without machines". When the facts show machines or our own time, say that instead.
-- At most 130 words in short plain sentences. Say what is there and not what is missing.
-- chapters: the keys of all chapters whose facts you used.`;
+- <world> tells what the land, the plants, the animals, the weather and the buildings look like, each with the place for which it holds. The picture is in one of these places. Find out from the facts which one, and use what holds there and everywhere, but nothing that holds only for another place. Outdoors use two or three sentences for what the ground is, what grows there and what stands far behind. Indoors say of what the walls are and what gives light. Say it as something to see, never by a name or a word of this novel.
+- The program fills every silence with old Europe: green meadows, leafy trees, cypresses, castles, grand houses with gables, church windows, coats of arms, thatched or timbered cottages, wells, snow. Write none of these unless the facts or <world> have them, and leave no silence.
+- Words such as town, village, manor, town hall, inn, shop or square already bring old Europe with them. Whenever a building can be seen, also far away, say its shape, its roof, its walls and its windows from <world>. When <world> tells nothing about it, it is a low plain block with smooth walls and no ornament, or it is not in the picture.
+- Winter, cold or ice is no snow: say that the ground is bare, unless a fact tells of snow. Stone or crust that only resembles something, such as icicles, is called what it is, with its colour.
+- At most 170 words in short plain sentences. Say what is there and not what is missing.
+- chapters: the keys of all chapters whose facts you used, also those in brackets in <world>.`;
 
 const WITH_PORTRAITS = `The program can also get portraits of people who may be in the picture, listed in <portrait>. Not all of them are in it. Find out from the facts who the people in the first text are: it often says only "the father" or "a young man". When it is not certain who somebody is, use no portrait for them. At most ${MAX_PORTRAITS} portraits, those of the people in the front. Write "(reference 1)", with the number of the portrait, directly after the first words for that person, such as "a young man (reference 1) with black hair". Use a number only for exactly that person, and only when the picture shows them. Never write the name. Tell the face, hair and skin of such a person briefly and as the portrait shows them, and their clothes as the facts and the first text tell them.`;
 
@@ -79,19 +84,22 @@ export const writeBrief = async (
   portraits: Portrait[] = [],
   /** Why the picture from an earlier text was refused. */
   refusal: string | null = null,
+  world: WorldFact[] = [],
 ): Promise<Brief> => {
   const { db } = services;
   const plain = lines.map((line) => (/[.!?]$/.test(line) ? line : `${line}.`)).join(' ');
   const withoutBrief: Brief = { text: plain, deps: [], portraits: [] };
   const known = knownFacts(db, run.ownerId, subject, { withCustoms: true });
   const ofPortraits = portraits.flatMap(({ deps }) => deps);
-  requireTicked(db, run.ownerId, [...chaptersOf(subject), ...known.chapterIds, ...ofPortraits]);
+  const ofWorld = world.map(({ chapterId }) => chapterId);
+  requireTicked(db, run.ownerId, [...chaptersOf(subject), ...known.chapterIds, ...ofPortraits, ...ofWorld]);
   const result = await drawingEngineOf(services).run({
     task: 'drawing_brief',
     subject: subject.name,
     system: SYSTEM,
     prompt: [
       known.text,
+      ...(world.length > 0 ? [worldElement(world)] : []),
       `The picture (${subject.kind}): ${inElement(subject.name)}`,
       ...portraits.map(
         ({ name, description }, index) =>
@@ -117,7 +125,9 @@ export const writeBrief = async (
   }
   const text = result.data.text.trim();
   const isUsable =
-    text !== '' && text.length <= MAX_BRIEF && !namesSomethingUnknown(text, `${known.words} ${plain}`);
+    text !== '' &&
+    text.length <= MAX_BRIEF &&
+    !namesSomethingUnknown(text, [known.words, plain, ...world.map((fact) => fact.text)].join(' '));
   if (!isUsable) return withoutBrief;
   // Only people who are really in the text go along, and the numbers follow the order in which they are sent.
   const numbers = [...new Set([...text.matchAll(REFERENCE)].map((match) => Number(match[1])))];
@@ -130,7 +140,10 @@ export const writeBrief = async (
     }),
     deps: [
       ...new Set([
-        ...result.data.chapters.flatMap((key) => known.chapters.get(key.trim()) ?? []),
+        ...result.data.chapters.flatMap((key) => [
+          ...(known.chapters.get(key.trim()) ?? []),
+          ...world.filter((fact) => fact.key === key.trim()).map(({ chapterId }) => chapterId),
+        ]),
         ...shown.flatMap(({ deps }) => deps),
       ]),
     ],

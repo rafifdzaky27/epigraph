@@ -62,6 +62,7 @@ A drawing is ordered with words that come only from ticked chapters, so the risk
 - **Codex passed for drawings.** Claude did not take these four tests, because its week was nearly used up, so they show that Sol is good enough and not which of the two is better.
 - The rules for small differences, such as folded arms, were made clearer during the test. The second and third row were measured after that.
 - An order takes 11 to 17 s and about 10,000 input tokens. Epigraph's rules replace Codex's own instructions, which halves the input.
+- Reading what the world of a book looks like, once for each chapter: 55 chapters with 257,000 words took 17 calls, 537,000 input and 35,000 output tokens, and 13 minutes. That was about 15% of the 5-hour window, as much as some 15 drawings.
 
 ## Limits
 

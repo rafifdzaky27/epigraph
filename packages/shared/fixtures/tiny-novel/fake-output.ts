@@ -49,6 +49,7 @@ export const fakeOutput = <T extends AiTask>(
         chapters: [...chapterOrdsInPrompt(prompt)].map((ord) => `ch-${ord}`),
         names: [],
         closeToReference: false,
+        foreign: null,
       })),
     }),
     review: () => ({ cards: [], relationships: [], terms: [], answers: [], duplicates: [] }),
@@ -63,6 +64,7 @@ export const fakeOutput = <T extends AiTask>(
         .map(([, name, text]) => ({ name: name as string, text: text as string })),
     }),
     drawing_brief: () => ({ chapters: [], text: '' }),
+    world_facts: () => ({ facts: [] }),
     visual_facts: () => ({ facts: [], unknown: ['Everything'] }),
   };
   return outputs[task]() as AiOutput<T> | null;
