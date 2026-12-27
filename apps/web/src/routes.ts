@@ -5,6 +5,7 @@ export const patterns = {
   library: '/',
   addBook: '/add',
   bookHome: '/books/:bookId',
+  storySoFar: '/books/:bookId/story',
   chapters: '/books/:bookId/chapters',
   chapterRecap: '/books/:bookId/chapters/:chapterId',
   ask: '/books/:bookId/ask',
@@ -30,6 +31,7 @@ export const paths = {
   /** With a draft id, the screen continues with the chapter check. */
   addBook: (draftId?: Id) => (draftId ? `/add?draft=${draftId}` : '/add'),
   bookHome: book,
+  storySoFar: (bookId: Id) => `${book(bookId)}/story`,
   chapters: (bookId: Id) => `${book(bookId)}/chapters`,
   chapterRecap: (bookId: Id, chapterId: Id) => `${book(bookId)}/chapters/${chapterId}`,
   /** With a question, the field is filled and not sent. */

@@ -39,6 +39,16 @@ export const areTicked = (db: Db, ownerId: Id, chapterIds: Id[]): boolean => {
   return found === wanted.size;
 };
 
+/** The chapter of the book that the reader has come to. */
+export const lastTicked = (db: Db, ownerId: Id, bookId: Id): Id | undefined =>
+  db
+    .prepare<[Id, Id], Id>(
+      `SELECT c.id FROM chapters c JOIN reads r ON r.chapter_id = c.id AND r.owner_id = c.owner_id
+       WHERE c.owner_id = ? AND c.book_id = ? AND c.included = 1 ORDER BY c.ord DESC LIMIT 1`,
+    )
+    .pluck()
+    .get(ownerId, bookId);
+
 interface ScopeRow {
   id: Id;
   ord: number;

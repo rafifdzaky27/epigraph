@@ -1,4 +1,5 @@
 import {
+  type Book,
   type EntityMap,
   type Id,
   LIBRARY_TYPES,
@@ -63,7 +64,7 @@ export interface Database extends Dexie {
  * Raise it when a row in `@epigraph/shared` changes its shape. The device then loads all rows again. The old
  * ones stay readable until then, so `completeRows` has to add what they lack.
  */
-export const ROWS_VERSION = 2;
+export const ROWS_VERSION = 3;
 
 const OPEN_TIMEOUT_MS = 5000;
 
@@ -175,6 +176,9 @@ const isUntick = (op: Op) => op.type === 'read.untick';
  * until the server has answered.
  */
 const completeRows = (rows: DeviceRows, unticks: Op[]): DeviceRows => {
+  for (const [id, book] of rows.book) {
+    if (book.story === undefined) rows.book.set(id, { ...(book as Book), story: null });
+  }
   const old = [...rows.card].filter(([, card]) => !card.textDeps);
   if (old.length === 0) return rows;
   const read = [...rows.chapter.values()].filter((chapter) => chapter.read).map((chapter) => chapter.id);

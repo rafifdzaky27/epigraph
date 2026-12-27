@@ -19,6 +19,7 @@ import { type App, route } from '../http/route';
 import { linkPositions } from '../kosync/index';
 import { untickChapters } from '../ops/reads';
 import { describePicture, storeImage } from '../pictures/index';
+import { planStories } from '../pipeline/story-plan';
 import type { Services } from '../services';
 import { findSeries } from './find-series';
 import { toPassages } from './passages';
@@ -371,6 +372,7 @@ export const confirmBook = (services: Services, ownerId: Id, bookId: Id, input: 
       queued.run(job.id, row.id, ownerId);
     }
     jobs.enqueue(ownerId, { kind: 'book_images', bookId, dedupeKey: `book_images:${bookId}` });
+    planStories(services, ownerId);
     return next;
   });
   events.publish(ownerId, { type: 'sync', rev });

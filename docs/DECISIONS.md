@@ -157,6 +157,12 @@ These win over the design specification and the research notes when they disagre
 - A recap or a card of a book knows this book up to its chapter and the ticked chapters of the books with a lower number. The order in which the books were added or read does not matter.
 - A picture of a book is made with what was known in that book. Reading book 2 never draws the pictures of book 1 again.
 - Moving a book, or adding an earlier one, writes no recap again. What was hidden or shown changes at once, because it follows from the chapters it depends on.
+- **The story so far** tells an earlier book on one page (`pipeline/story-plan.ts`, `pipeline/story.ts`). It exists only when the series has a later book, so a single book costs nothing.
+  - The page is part of the row of its book (`Book.story`), so every device has it without a connection. It depends on all chapters it knows, and one unticked chapter hides it. Ticking the chapter again brings it back without AI work.
+  - First it holds the summaries of the last three recaps, which costs nothing. The AI replaces that with the whole book when the book is finished and its recaps are there, or once when the reader begins the next book before that. It needs at least four recaps.
+  - The AI gets the recaps and the cards as they were known at the end of that book, never a later book and never what the reader wrote. It takes about 45 seconds and two calls.
+  - The result passes the spoiler check. Only what the check refuses is written again, up to twice, and then left out. Writing the whole page again brought a new mistake each time.
+  - Writing waits at the same limits as a recap. Home shows the end of the last book until three chapters of the new one are read, then only a link.
 - The series comes from the file. Without it the server asks Wikidata by title and author, then the own search engine once. Both only suggest, and the reader confirms. Without `WIKIDATA_URL` and `SEARXNG_URL` nothing is asked.
 - Outside a book, a chapter is named with its book: "Book 2.5, Chapter 3".
 

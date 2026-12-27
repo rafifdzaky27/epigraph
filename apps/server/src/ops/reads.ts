@@ -2,6 +2,7 @@ import type { Id, Timestamp } from '@epigraph/shared';
 import { type Db, nextRev, transact } from '../db/index';
 import { touchChapterDependents } from '../db/visible';
 import { planOutdated } from '../pipeline/outdated';
+import { planStories } from '../pipeline/story-plan';
 import type { Services } from '../services';
 
 interface ChapterRow {
@@ -76,6 +77,7 @@ export const tickChapters = (services: Services, ownerId: Id, chapterIds: Id[], 
     resumePictures(services, ownerId, ids);
     planOutdated(services);
     touchChapterDependents(db, ownerId, ids, nextRev(db, ownerId));
+    planStories(services, ownerId);
   });
 };
 
@@ -104,5 +106,6 @@ export const untickChapters = (services: Services, ownerId: Id, chapterIds: Id[]
       removed.map((chapter) => chapter.id),
       nextRev(db, ownerId),
     );
+    planStories(services, ownerId);
   });
 };

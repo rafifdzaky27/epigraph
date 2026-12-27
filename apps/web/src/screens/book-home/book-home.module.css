@@ -112,6 +112,11 @@
   padding-top: 36px;
 }
 
+.end {
+  display: grid;
+  gap: 4px;
+}
+
 /* The line with the chapter is 44 px high for the finger, and its text stands close to the paragraph. */
 .chapter > a {
   margin: -8px 0 -4px;

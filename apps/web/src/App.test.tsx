@@ -18,6 +18,7 @@ const addresses: Record<ScreenName, string> = {
   chapters: paths.chapters(book),
   chapterRecap: paths.chapterRecap(book, fixtureIds.chapter(1)),
   ask: paths.ask(book, 'Who is it?'),
+  storySoFar: paths.storySoFar(book),
   cards: paths.cards(book),
   cardDetail: paths.cardDetail(book, fixtureCardId('Tessa Venn')),
   imagePicker: paths.imagePicker(book, { cardId: fixtureCardId('Tessa Venn') }),

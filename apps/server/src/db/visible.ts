@@ -115,6 +115,7 @@ export const touchChapterDependents = (db: Db, ownerId: Id, chapterIds: Id[], re
   const books = [
     ...find('SELECT DISTINCT book_id FROM chapters WHERE id IN $IDS', chapterIds),
     ...find('SELECT id FROM books WHERE user_hero_image_id IN $IDS OR cover_image_id IN $IDS', images),
+    ...find('SELECT DISTINCT book_id FROM book_stories WHERE id IN $IDS', dependents('book_story')),
   ];
   const cards = [
     ...find('SELECT DISTINCT card_id FROM card_facts WHERE id IN $IDS', dependents('card_fact')),

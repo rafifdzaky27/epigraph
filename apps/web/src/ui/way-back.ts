@@ -6,6 +6,7 @@ import type { Leading } from './navigation';
 const NAMES: Partial<Record<ScreenName, string>> = {
   library: 'Library',
   bookHome: 'Home',
+  storySoFar: 'The story so far',
   chapters: 'Chapters',
   chapterRecap: 'Recap',
   ask: 'Ask',

@@ -19,7 +19,7 @@ import { aiJobError, JobError, type JobHandler } from '../jobs/index';
 import { cardJobKey, mainCardsFirst } from '../pictures/card-wishes';
 import { type AuditItem, auditContent } from './audit';
 import { contextAsOf, describeKnowledge, lookUp } from './context';
-import { areTicked, createEvidence, type Evidence, type ReadScope, readScope } from './evidence';
+import { areTicked, createEvidence, type Evidence, lastTicked, type ReadScope, readScope } from './evidence';
 import { capitalWords, createKnownWords, createNameSources } from './names';
 import { frequentWords, type Passage, termPassages, tiePassages } from './passages';
 import { REVIEW_SYSTEM, TERMS_SYSTEM } from './prompts/review';
@@ -105,15 +105,6 @@ const without = (found: Findings, flagged: ReadonlySet<string>): Findings => {
     duplicates: found.duplicates,
   };
 };
-
-const lastTicked = (db: Parameters<typeof readScope>[0], ownerId: Id, bookId: Id): Id | undefined =>
-  db
-    .prepare<[Id, Id], Id>(
-      `SELECT c.id FROM chapters c JOIN reads r ON r.chapter_id = c.id AND r.owner_id = c.owner_id
-       WHERE c.owner_id = ? AND c.book_id = ? AND c.included = 1 ORDER BY c.ord DESC LIMIT 1`,
-    )
-    .pluck()
-    .get(ownerId, bookId);
 
 /**
  * Looks at all cards of a book together. A recap sees one chapter, so ties said in passing, words that the

@@ -9,6 +9,7 @@ import {
   type SeriesInLibrary,
 } from '@epigraph/shared';
 import { type Db, nextRev, transact } from '../db/index';
+import { planStories } from '../pipeline/story-plan';
 import type { Services } from '../services';
 
 const ACTIVE = "state = 'active' AND deleted_at IS NULL";
@@ -125,6 +126,7 @@ export const changeSeries = (services: Services, ownerId: Id, bookId: Id, choice
         `UPDATE ${table} SET rev = ? WHERE owner_id = ? AND book_id IN (SELECT value FROM json_each(?))`,
       ).run(next, ownerId, JSON.stringify(together));
     }
+    planStories(services, ownerId);
     return { rev: next, books: [...new Set([...together, ...left])] };
   });
   // Work that runs now started with the old order, so it knows too much or too little.

@@ -27,6 +27,7 @@ import {
   selectRecap,
   selectRelationships,
   selectStory,
+  selectStorySoFar,
   selectSuggestion,
   selectUpdatedCards,
 } from '../select';
@@ -140,6 +141,7 @@ export const fixtureHooks: DataHooks = {
   useRecap: (chapterId) => useRows((rows) => selectRecap(rows, chapterId), [chapterId]),
   useLeftBehind: (bookId) => useRows((rows) => selectLeftBehind(rows, bookId), [bookId]),
   useStory: (bookId, search) => useRows((rows) => selectStory(rows, bookId, search), [bookId, search]),
+  useStorySoFar: (bookId) => useRows((rows) => selectStorySoFar(rows, bookId), [bookId]),
   usePreviously: (bookId) => useRows((rows) => selectPreviously(rows, bookId), [bookId]),
   useCards: (bookId, filter) =>
     useRows((rows) => selectCards(rows, bookId, filter), [bookId, filter?.kind, filter?.search]),

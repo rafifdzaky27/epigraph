@@ -201,6 +201,7 @@ export const tinyNovelRows = (options: TinyNovelOptions): SyncRow[] => {
     chaptersTotal: chapters.length,
     chaptersRead: readOrds.length,
     furthestChapterId: furthest === undefined ? null : fixtureIds.chapter(furthest),
+    story: null,
     addedAt: time(0),
   });
 

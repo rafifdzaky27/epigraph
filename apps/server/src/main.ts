@@ -16,7 +16,7 @@ import {
   runRecapPicturesJob,
   runSearchJob,
 } from './pictures/index';
-import { planOutdated, resumeReviews, runQuestionJob, runRecapJob } from './pipeline/index';
+import { planOutdated, resumeReviews, resumeStories, runQuestionJob, runRecapJob } from './pipeline/index';
 import type { Services } from './services';
 import { serveWeb } from './web';
 
@@ -49,6 +49,7 @@ serveWeb(app);
 await resumePictureWork(services);
 resumeReviews(services);
 planOutdated(services);
+resumeStories(services);
 services.jobs.start(handlers);
 
 const cleanUp = () => services.files.cleanUp(db).catch((error) => console.error(error));

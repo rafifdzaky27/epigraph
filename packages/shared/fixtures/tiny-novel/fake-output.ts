@@ -53,6 +53,15 @@ export const fakeOutput = <T extends AiTask>(
     }),
     review: () => ({ cards: [], relationships: [], terms: [], answers: [], duplicates: [] }),
     terms: () => ({ cards: [] }),
+    story: () => ({
+      parts: [...prompt.matchAll(/<recap chapter="([^"]+)">\n([^\n<]+)/g)].map(([, title, text]) => ({
+        title: title as string,
+        text: text as string,
+      })),
+      people: [...prompt.matchAll(/<person name="([^"]+)"[^>]*>([^<]+)/g)]
+        .slice(0, 3)
+        .map(([, name, text]) => ({ name: name as string, text: text as string })),
+    }),
     drawing_brief: () => ({ chapters: [], text: '' }),
     visual_facts: () => ({ facts: [], unknown: ['Everything'] }),
   };

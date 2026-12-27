@@ -51,6 +51,16 @@ export const libraryShape = fc.record({
     }),
     { minLength: 2, maxLength: 4 },
   ),
+  stories: fc.array(
+    fc.record({
+      book: fc.nat(1),
+      byAi: fc.boolean(),
+      deps: fc.uniqueArray(seriesChapter, { minLength: 1, maxLength: 3 }),
+    }),
+    {
+      maxLength: 4,
+    },
+  ),
   relationships: fc.array(fc.record({ from: pick, to: pick, deps }), { maxLength: 4 }),
   mysteries: fc.array(
     fc.record({
@@ -321,6 +331,23 @@ export const storeLibrary = (db: Db, ownerId: Id, owner: number, shape: LibraryS
       for (const imageId of new Set(card.images.map((image) => at(ids.image, image)))) {
         insertRow(db, 'card_images', { card_id: cardId, image_id: imageId, role: 'gallery', created_at: AT });
       }
+    }
+
+    for (const story of shape.stories) {
+      const storyId = id();
+      insertRow(db, 'book_stories', {
+        id: storyId,
+        ...own,
+        book_id: at(library.books, story.book),
+        written_by: story.byAi ? 'ai' : 'recaps',
+        body: JSON.stringify({
+          upTo: 'Chapter 1',
+          parts: [{ title: text(story.deps, 'part'), text: text(story.deps) }],
+          people: [{ cardId: at(ids.card, 0), text: text(story.deps) }],
+        }),
+        created_at: AT,
+      });
+      setOwnDeps('book_story', storyId, story.deps);
     }
 
     for (const relationship of shape.relationships) {

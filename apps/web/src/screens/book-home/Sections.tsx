@@ -12,6 +12,7 @@ import { EyeSlashIcon } from '@phosphor-icons/react/dist/csr/EyeSlash';
 import { HourglassMediumIcon } from '@phosphor-icons/react/dist/csr/HourglassMedium';
 import { useMemo } from 'react';
 import {
+  type EarlierStory,
   imageSource,
   type PreviouslyItem,
   useBookImages,
@@ -21,6 +22,7 @@ import {
   useMysteries,
   usePreviously,
   useRecap,
+  useStorySoFar,
   useUpdatedCards,
 } from '../../data';
 import { paths } from '../../routes';
@@ -37,6 +39,7 @@ import {
   Section,
   StatusMessage,
   TextLink,
+  useNamedTexts,
   useThumb,
 } from '../../ui';
 import { FailedRecap } from '../chapter-recap/RecapStatus';
@@ -104,7 +107,7 @@ const useMarkedSummaries = (bookId: Id, items: readonly PreviouslyItem[]) => {
 
 const NONE: PreviouslyItem[] = [];
 
-const Previously = ({ bookId, chapters }: SectionProps) => {
+const Previously = ({ bookId, chapters, hasEarlier }: SectionProps & { hasEarlier: boolean }) => {
   const items = usePreviously(bookId) ?? NONE;
   const paragraphs = useMarkedSummaries(bookId, items);
   const latest = items.at(-1)?.chapter;
@@ -126,6 +129,33 @@ const Previously = ({ bookId, chapters }: SectionProps) => {
           to={paths.chapterRecap(bookId, latest.id)}
         >{`Read the ${chapterLabel(latest)} recap`}</TextLink>
       )}
+      {hasEarlier && <TextLink to={paths.storySoFar(bookId)}>What happened before this book</TextLink>}
+    </Section>
+  );
+};
+
+/** The end of the last book, for the first chapters of the next one. */
+const StorySoFar = ({ bookId, latest: { book, story } }: { bookId: Id; latest: EarlierStory }) => {
+  const last = story.parts.at(-1)?.text;
+  const texts = useNamedTexts(
+    bookId,
+    useMemo(() => (last ? [{ text: last, marks: [] }] : []), [last]),
+  );
+  return (
+    <Section title="The story so far">
+      <div className={styles.end}>
+        <p className="t-small">
+          {book.chaptersRead < book.chaptersTotal
+            ? `${book.title}, up to ${story.upTo}`
+            : `The end of ${book.title}`}
+        </p>
+        {texts.map((value) => (
+          <p key={value.text} className="t-recap">
+            <RichTextView value={value} bookId={bookId} />
+          </p>
+        ))}
+      </div>
+      <TextLink to={paths.storySoFar(bookId)}>Read what happened before this book</TextLink>
     </Section>
   );
 };
@@ -238,11 +268,17 @@ const UpdatedCards = ({ bookId, above }: { bookId: Id; above: readonly Card[] })
   );
 };
 
+/** After so many chapters the new book has a story of its own, and the page is one link. */
+const FIRST_CHAPTERS = 3;
+
 export const Sections = ({ bookId, chapters }: SectionProps) => {
   const now = useNow({ bookId, chapters });
+  const earlier = useStorySoFar(bookId)?.at(-1);
+  const isBeginning = readChapters(chapters).length < FIRST_CHAPTERS;
   return (
     <>
-      <Previously bookId={bookId} chapters={chapters} />
+      {earlier && isBeginning && <StorySoFar bookId={bookId} latest={earlier} />}
+      <Previously bookId={bookId} chapters={chapters} hasEarlier={earlier !== undefined && !isBeginning} />
       <LeftBehind bookId={bookId} />
       <WhoIsWho bookId={bookId} chapters={chapters} cards={now} />
       <OpenMysteries bookId={bookId} chapters={chapters} />

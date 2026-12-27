@@ -25,6 +25,7 @@ import {
   selectRecap,
   selectRelationships,
   selectStory,
+  selectStorySoFar,
   selectSuggestion,
   selectUpdatedCards,
 } from '../select';
@@ -231,6 +232,7 @@ export const deviceHooks: DataHooks = {
   useLeftBehind: (bookId) => useRows(bookId, (rows) => selectLeftBehind(rows, bookId), [bookId]),
   useStory: (bookId, search) =>
     useRows(bookId, (rows) => selectStory(rows, bookId, search), [bookId, search]),
+  useStorySoFar: (bookId) => useRows(bookId, (rows) => selectStorySoFar(rows, bookId), [bookId]),
   usePreviously: (bookId) => useRows(bookId, (rows) => selectPreviously(rows, bookId), [bookId]),
   useCards: (bookId, filter) =>
     useRows(bookId, (rows) => selectCards(rows, bookId, filter), [bookId, filter?.kind, filter?.search]),

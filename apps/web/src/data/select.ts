@@ -23,6 +23,7 @@ import type {
   CardScene,
   CardView,
   DeviceRows,
+  EarlierStory,
   LeftBehindItem,
   LibraryView,
   MysteryFilter,
@@ -78,6 +79,17 @@ export const selectPreviously = (rows: DeviceRows, bookId: Id): PreviouslyItem[]
       return summary ? [{ chapter, summary }] : [];
     })
     .slice(-PREVIOUSLY_CHAPTERS);
+};
+
+/** The earlier books of the series that have a page, in reading order. */
+export const selectStorySoFar = (rows: DeviceRows, bookId: Id): EarlierStory[] => {
+  const here = rows.book.get(bookId);
+  const place = here?.seriesNumber ?? null;
+  if (!here?.seriesId || place === null) return [];
+  return [...rows.book.values()]
+    .filter(({ seriesId, seriesNumber }) => seriesId === here.seriesId && (seriesNumber ?? place) < place)
+    .sort((a, b) => (a.seriesNumber ?? 0) - (b.seriesNumber ?? 0))
+    .flatMap((book) => (book.story ? [{ book, story: book.story }] : []));
 };
 
 /** How many people "Where you left them" names at most. */

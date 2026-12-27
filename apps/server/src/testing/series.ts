@@ -115,6 +115,12 @@ export const createSeriesLibrary = (options: Parameters<typeof createTestService
     setDeps(db, 'card_fact', id, [chapterId]);
     return id;
   };
+  const addSummary = (cardId: Id, chapterId: Id, text: string): Id => {
+    const id = newId();
+    insertRow(db, 'card_summaries', { id, ...owner, card_id: cardId, text, created_at: AT });
+    setDeps(db, 'card_summary', id, [chapterId]);
+    return id;
+  };
   const addImage = (
     book: TestBook,
     needs: Id[],
@@ -157,6 +163,7 @@ export const createSeriesLibrary = (options: Parameters<typeof createTestService
     number: number,
     text: string,
     pictures: { imageId: Id; caption: string; cardId?: Id }[] = [],
+    cardIds: Id[] = [],
   ): Id => {
     const id = newId();
     const chapterId = chapter(book, number);
@@ -178,6 +185,7 @@ export const createSeriesLibrary = (options: Parameters<typeof createTestService
             cardId,
           })),
         ],
+        cardIds,
         suggestedQuestions: [],
       }),
       wishes: '[]',
@@ -201,6 +209,7 @@ export const createSeriesLibrary = (options: Parameters<typeof createTestService
     untick,
     addCard,
     addFact,
+    addSummary,
     addImage,
     giveImage,
     addRecap,

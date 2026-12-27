@@ -33,6 +33,7 @@ import { areTicked, createEvidence, type Evidence, readScope } from './evidence'
 import { diagramTexts } from './items';
 import { createNameSources, type KnownName } from './names';
 import { planReview } from './review-plan';
+import { planStories } from './story-plan';
 import { clip } from './text';
 import type { PictureWish } from './wishes';
 
@@ -68,6 +69,7 @@ export const publishRecap = (services: Services, draft: RecapDraft): { recapId: 
   const { recapId, rev } = transact(services.db, () => store(services, draft));
   if (rev !== null) {
     planReview(services, draft.ownerId, draft.bookId);
+    planStories(services, draft.ownerId);
     services.events.publish(draft.ownerId, { type: 'sync', rev });
     services.jobs.wake();
   }

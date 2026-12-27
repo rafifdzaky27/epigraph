@@ -14,6 +14,7 @@ const FRAMES: Record<ScreenName, Frame> = {
   library: { tab: null, menu: true },
   addBook: { tab: null, menu: false },
   bookHome: { tab: 'home', menu: true },
+  storySoFar: { tab: 'home', menu: true },
   chapters: { tab: 'chapters', menu: true },
   chapterRecap: { tab: 'chapters', menu: true },
   ask: { tab: 'ask', menu: true },

@@ -1,6 +1,7 @@
 import type {
   Book,
   BookDraft,
+  BookStory,
   Card,
   CardKind,
   Chapter,
@@ -52,6 +53,12 @@ export interface RecapView {
 export interface PreviouslyItem {
   chapter: Chapter;
   summary: string;
+}
+
+/** What happened in an earlier book of the series. */
+export interface EarlierStory {
+  book: Book;
+  story: BookStory;
 }
 
 /** A leading character who is not in the latest chapters. */
@@ -203,6 +210,8 @@ export interface DataHooks {
   useRecap(chapterId: Id): Loadable<RecapView | null>;
   /** The latest three read chapters with a recap, oldest first. */
   usePreviously(bookId: Id): Loadable<PreviouslyItem[]>;
+  /** "The story so far" of the earlier books in the series, the first one first. */
+  useStorySoFar(bookId: Id): Loadable<EarlierStory[]>;
   useLeftBehind(bookId: Id): Loadable<LeftBehindItem[]>;
   /** What the recaps tell about these words. */
   useStory(bookId: Id, search: string): Loadable<StoryItem[]>;

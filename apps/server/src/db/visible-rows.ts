@@ -1,6 +1,7 @@
 import type {
   AnswerBody,
   BookPicture,
+  BookStory,
   Card,
   CardImage,
   EntityMap,
@@ -14,6 +15,7 @@ import type {
   RecapBody,
   Rev,
   Source,
+  StoryBody,
   SyncRowOf,
   SyncType,
 } from '@epigraph/shared';
@@ -429,6 +431,25 @@ const buildBooks = (read: Reader, books: RawRows['book'][]): EntityMap['book'][]
       )
       .map((row) => [row.book_id, row.id]),
   );
+  const storyRows = read.all<{ id: Id; book_id: Id; written_by: BookStory['writtenBy']; body: string }>(
+    `SELECT s.id, s.book_id, s.written_by, s.body FROM book_stories s
+     WHERE s.owner_id = :ownerId AND s.book_id IN (SELECT value FROM json_each(:ids))
+       AND ${visibleSql('book_story', 's.id')}
+     ORDER BY s.written_by = 'ai',
+       (SELECT count(*) FROM deps d WHERE d.entity = 'book_story' AND d.entity_id = s.id), s.id`,
+    ids,
+  );
+  const storyDeps = read.deps(
+    'book_story',
+    storyRows.map(({ id }) => id),
+  );
+  // The last one of a book wins: that of the AI, and among those the one that knows the most chapters.
+  const stories = new Map(
+    storyRows.map(({ id, book_id, written_by, body }): [Id, BookStory] => [
+      book_id,
+      { ...parseJson<StoryBody>(body), writtenBy: written_by, deps: storyDeps(id).chapterIds },
+    ]),
+  );
   return books.map((book) => {
     const hero = pictureOf(book.user_hero_image_id);
     // The stored colours and background show the hero picture, so they hide together with it.
@@ -447,6 +468,7 @@ const buildBooks = (read: Reader, books: RawRows['book'][]): EntityMap['book'][]
       chaptersTotal: counts.get(book.id)?.total ?? 0,
       chaptersRead: counts.get(book.id)?.done ?? 0,
       furthestChapterId: furthest.get(book.id) ?? null,
+      story: stories.get(book.id) ?? null,
       addedAt: book.created_at,
     };
   });

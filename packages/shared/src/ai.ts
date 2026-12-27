@@ -326,6 +326,13 @@ export const AiSearch = z.object({
 });
 export type AiSearch = z.infer<typeof AiSearch>;
 
+/** One book of a series in short, for the reader who begins the next one. */
+export const AiStory = z.object({
+  parts: z.array(z.object({ title: z.string(), text: z.string() })),
+  people: z.array(z.object({ name: z.string(), text: z.string() })),
+});
+export type AiStory = z.infer<typeof AiStory>;
+
 export const AI_SCHEMAS = {
   recap: AiRecap,
   audit: AiAudit,
@@ -336,6 +343,7 @@ export const AI_SCHEMAS = {
   drawing_brief: AiDrawingBrief,
   review: AiReview,
   terms: AiTerms,
+  story: AiStory,
 } as const;
 
 export type AiTask = keyof typeof AI_SCHEMAS;

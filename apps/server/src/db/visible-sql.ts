@@ -9,7 +9,8 @@ export type DepEntity =
   | 'clue'
   | 'mystery_answer'
   | 'question'
-  | 'image';
+  | 'image'
+  | 'book_story';
 
 /** SQL condition that is true when the row is visible. `idColumn` is code, never input. */
 export const visibleSql = (entity: DepEntity, idColumn: string): string => `(

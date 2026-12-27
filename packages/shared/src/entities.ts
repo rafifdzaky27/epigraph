@@ -73,6 +73,24 @@ export const BookPicture = z.object({
 });
 export type BookPicture = z.infer<typeof BookPicture>;
 
+/** What happened in a book, for a reader who begins a later one of its series. */
+export const StoryBody = z.object({
+  /** The last chapter it knows, for example "Chapter 46". */
+  upTo: z.string().min(1),
+  /** In the order of the story. */
+  parts: z.array(z.object({ title: z.string().min(1), text: z.string().min(1) })).min(1),
+  /** Who matters most, and where they are now. */
+  people: z.array(z.object({ cardId: Id, text: z.string().min(1) })),
+});
+export type StoryBody = z.infer<typeof StoryBody>;
+
+export const BookStory = StoryBody.extend({
+  /** `recaps`: the summaries of the last chapters, until the AI has written the whole story. */
+  writtenBy: z.enum(['ai', 'recaps']),
+  deps: z.array(Id).min(1),
+});
+export type BookStory = z.infer<typeof BookStory>;
+
 export const Book = z.object({
   id: Id,
   seriesId: Id.nullable(),
@@ -91,6 +109,8 @@ export const Book = z.object({
   chaptersRead: z.int().min(0),
   /** The last read chapter in reading order. Null when nothing is read. */
   furthestChapterId: Id.nullable(),
+  /** Null without a later book in the series, and while one of its chapters is unticked. */
+  story: BookStory.nullable(),
   addedAt: Timestamp,
 });
 export type Book = z.infer<typeof Book>;

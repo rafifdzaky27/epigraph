@@ -1,14 +1,14 @@
 import { buildTinyNovelEpub } from '@epigraph/shared/fixtures/tiny-novel';
 import type { Page } from '@playwright/test';
 import { expect, goTo, test } from './app';
-import { addNovel, TITLE, tickToChapter4, uploadNovel } from './novel';
+import { addNovel, TITLE, tickOf, tickToChapter4, uploadNovel } from './novel';
 import { problemsOf } from './problems';
 
 const SECOND = 'The Drowned Bell';
 const NOVELLA = 'A Letter Between Tides';
 
 const shot = async (page: Page, project: string, name: string) => {
-  await page.evaluate(() => Promise.all(document.getAnimations().map((item) => item.finished)));
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((item) => item.finished)));
   expect(await problemsOf(page), name).toEqual([]);
   if (process.env.E2E_SHOTS)
     await page.screenshot({ path: `${process.env.E2E_SHOTS}/${project}-series-${name}.png` });
@@ -39,6 +39,16 @@ test('a series grows out of order, with a novella between two books', async ({ p
   await expect(page.getByText('Book 3', { exact: false }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: 'Read the Chapter 4 recap' })).toBeVisible();
   await shot(page, project, 'home');
+
+  // The page about the first book, which the AI has written by now.
+  await page.getByRole('link', { name: 'What happened before this book' }).click();
+  await expect(page.getByRole('heading', { name: `Book 1: ${TITLE}` })).toBeVisible();
+  await expect(page.getByText('You have read it up to Chapter 4.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Prologue' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Where everyone is' })).toBeVisible();
+  await expect(page.getByText(/These are the last chapters/)).toHaveCount(0);
+  await shot(page, project, 'story');
+  await page.getByRole('link', { name: 'Home' }).first().click();
   await goTo(page, 'Cards');
   await expect(page.getByRole('link', { name: /Tessa Venn/ }).first()).toBeVisible();
   await shot(page, project, 'cards');
@@ -48,7 +58,13 @@ test('a series grows out of order, with a novella between two books', async ({ p
   await expect(number(page)).toHaveValue('2.5');
   await number(page).fill('2,5');
   await page.getByRole('button', { name: 'Continue' }).click();
-  await tickToChapter4(page, NOVELLA);
+  // The reader has only begun it, so Home starts with the end of the book before.
+  await tickOf(page, 'Prologue').check({ force: true });
+  await page.getByRole('button', { name: 'Save, read up to Prologue' }).click();
+  await expect(page.getByRole('heading', { name: NOVELLA, level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'The story so far' })).toBeVisible();
+  await expect(page.getByText(`${TITLE}, up to Chapter 4`)).toBeVisible();
+  await shot(page, project, 'begin');
   await expect(page.getByText('Book 2.5', { exact: false }).first()).toBeVisible();
 
   // The reader puts it elsewhere, sees who has the place, and takes a free one.

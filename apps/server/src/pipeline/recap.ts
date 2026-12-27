@@ -22,6 +22,7 @@ import { RECAP_PARTS_SYSTEM, RECAP_SYSTEM } from './prompts/recap';
 import { REWRITE_SYSTEM } from './prompts/rewrite';
 import { publishRecap, publishRecapParts } from './publish';
 import { runReview } from './review';
+import { runStory } from './story';
 import { attribute, plain, readUpTo } from './text';
 
 /** A long chapter with many cards can take several minutes. */
@@ -191,6 +192,7 @@ const setState = (db: Db, ownerId: Id, chapterId: Id, jobId: Id | null, state: '
 export const runRecapJob: JobHandler = async (run, services) => {
   try {
     if (run.chapterId) await makeRecap(run, services);
+    else if (run.targetId && run.targetId === run.bookId) await runStory(run, services);
     else if (run.targetId) await writePartsAgain(run, services);
     // The look at the whole book has no target of its own.
     else await runReview(run, services);

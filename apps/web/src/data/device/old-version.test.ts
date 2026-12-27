@@ -1,4 +1,4 @@
-import { newId, type OpInput } from '@epigraph/shared';
+import { type Book, newId, type OpInput } from '@epigraph/shared';
 import { allOrds, fixtureIds } from '@epigraph/shared/fixtures/tiny-novel';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { storeTinyNovel } from '../../../../server/src/db/visible-fixture';
@@ -23,6 +23,7 @@ const notesOnServer = () => server.db.prepare('SELECT text FROM notes ORDER BY t
 /** Without what version 1 does not know. */
 const shownOf = (rows: DeviceRows) => ({
   library: selectLibrary(rows),
+  books: [...rows.book.values()],
   recaps: [...rows.recap.values()],
   cards: [...rows.card.values()].map(({ textDeps, ...card }) => card),
   mysteries: [...rows.mystery.values()],
@@ -54,6 +55,12 @@ const useVersion1 = async (...ops: OpInput[]) => {
     .equals('card')
     .modify((row) => {
       delete (row.data as { textDeps?: unknown }).textDeps;
+    });
+  await db.rows
+    .where('type')
+    .equals('book')
+    .modify((row) => {
+      delete (row.data as { story?: unknown }).story;
     });
   await db.values.put({ key: 'rowsVersion', value: 1 });
   for (const op of ops) {
@@ -89,9 +96,11 @@ describe('the first start after an update from version 1', () => {
     expect(notesOnServer()).toEqual(['Not sent yet', 'Written now']);
     const db = await browser.open(server.ownerId);
     const cards = await db.rows.where('type').equals('card').toArray();
+    const books = await db.rows.where('type').equals('book').toArray();
     db.close();
     expect(cards.length).toBeGreaterThan(0);
     for (const { data } of cards) expect(data).toHaveProperty('textDeps');
+    expect(books.map(({ data }) => (data as Book).story)).toEqual([null]);
   });
 
   it('hides every name that may come from a chapter which is unticked before the server answers', async () => {

@@ -1,4 +1,14 @@
-import { type EntityMap, type Id, newId, now, type Op, type OpInput, SYNC_TYPES } from '@epigraph/shared';
+import {
+  type Book,
+  type BookStory,
+  type EntityMap,
+  type Id,
+  newId,
+  now,
+  type Op,
+  type OpInput,
+  SYNC_TYPES,
+} from '@epigraph/shared';
 import { allOrds, fixtureIds } from '@epigraph/shared/fixtures/tiny-novel';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import * as fc from 'fast-check';
@@ -72,6 +82,22 @@ describe('an untick without a connection', () => {
     expect(applyOp(before, untick).card.has(cardId)).toBe(false);
     applyOps(server.services, server.ownerId, [untick]);
     expect(pull(server, book).card.get(cardId)?.name).not.toBe('Zephyrine');
+  });
+
+  it('takes away the story of a book with any chapter it tells about', () => {
+    const { server, untick } = start();
+    const before = pull(server, book);
+    const story: BookStory = {
+      writtenBy: 'ai',
+      upTo: 'Chapter 5',
+      deps: [six],
+      parts: [{ title: 'The end', text: 'She lit the lamp.' }],
+      people: [],
+    };
+    before.book.set(book, { ...(before.book.get(book) as Book), story });
+    expect(applyOp(before, untick).book.get(book)?.story).toBeNull();
+    const five = op({ type: 'read.untick', payload: { bookId: book, chapterIds: [fixtureIds.chapter(5)] } });
+    expect(applyOp(before, five).book.get(book)?.story).toEqual(story);
   });
 
   it('takes away the title of a part with its last ticked chapter', () => {

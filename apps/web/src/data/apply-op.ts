@@ -344,6 +344,14 @@ const hideDependents = (rows: DeviceRows, unticked: ReadonlySet<Id>): void => {
       }),
     );
   }
+  if ([...rows.book.values()].some(({ story }) => story && !stays(story))) {
+    rows.book = new Map(
+      [...rows.book].map(([id, book]): [Id, Book] => [
+        id,
+        book.story && !stays(book.story) ? { ...book, story: null } : book,
+      ]),
+    );
+  }
   rows.recap = new Map([...rows.recap].filter(([, row]) => stays(row)));
   rows.relationship = new Map([...rows.relationship].filter(([, row]) => stays(row)));
   rows.image = new Map([...rows.image].filter(([, row]) => stays(row)));

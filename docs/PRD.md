@@ -367,6 +367,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | FR-06 | Hide titles of unread chapters and parts until the reader asks for them | M | Done | UC-02 |
 | FR-07 | Accept positions from a reading app and suggest ticks, never tick alone | S | Done | UC-03, UC-12 |
 | FR-08 | Group books in a series that shares cards and mysteries | S | Partly: built and tested with invented books, also with numbers such as 2.5 and books added out of order. Not yet used with a real second book | UC-01 |
+| FR-47 | Tell the earlier books of a series on one page, "The story so far", when the reader begins the next one | S | Partly: built and tested. The text was tried with a real first book and an invented second one | UC-01 |
 | FR-09 | Remove a book after a confirmation | S | Done | UC-13 |
 | **Recaps** | | | | |
 | FR-10 | Write a recap by itself after a chapter is ticked | M | Done | UC-14 |
@@ -432,7 +433,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | NFR-14 | Usability | Works from 390 px phones to laptops, by touch and keyboard | Browser tests on phone and laptop sizes | Partly: no systematic test on a real iPhone or iPad |
 | NFR-15 | Accessibility | No errors in the automatic check, text size can be changed, motion can be reduced | axe in the browser tests | Partly: no test with a screen reader user |
 | NFR-16 | Compatibility | Current Safari, Chrome and Firefox. Installable as a web app | Chromium in tests, daily use on iPhone and iPad | Partly: Safari and Firefox are not in the tests |
-| NFR-17 | Maintainability | Strict types from database to screen, one schema for both sides | TypeScript strict, Zod, 894 unit and integration tests, 5 browser tests in two screen sizes | Met |
+| NFR-17 | Maintainability | Strict types from database to screen, one schema for both sides | TypeScript strict, Zod, 923 unit and integration tests, 6 browser tests in two screen sizes | Met |
 | NFR-18 | Portability | An AI service is one class and one line | Two services for text, two for drawing, one fake for tests | Met |
 | NFR-19 | Operability | One command updates, and goes back by itself when the new version does not answer | `deploy/deploy.sh` | Met |
 | NFR-20 | Observability | Every AI call is logged with task, model, tokens and duration, never with story text | `ai_calls` | Met |
@@ -825,13 +826,14 @@ erDiagram
     }
 ```
 
-`deps.entity_id` points to a recap, card name, card fact, card summary, relationship, mystery, clue, mystery answer, question or picture. It has no foreign key, because the table depends on `entity`.
+`deps.entity_id` points to a recap, card name, card fact, card summary, relationship, mystery, clue, mystery answer, question, picture or story of a book. It has no foreign key, because the table depends on `entity`.
 
 ### 11.2 Recaps and cards
 
 ```mermaid
 erDiagram
     chapters ||--o| recaps : "is told in"
+    books ||--o{ book_stories : "is told in short by"
     recaps ||--o{ recap_edits : "changed by reader"
     cards ||--|{ card_names : "is called"
     cards ||--o{ card_facts : "is known by"
@@ -862,6 +864,12 @@ erDiagram
         text user_name "from the reader"
         text hero_image_id FK
         text user_hero_image_id FK
+    }
+    book_stories {
+        text id PK
+        text book_id FK
+        text written_by "ai or recaps"
+        text body
     }
     card_names {
         text id PK
@@ -1118,7 +1126,8 @@ The values are constants in `packages/shared/src/status.ts` and `apps/server/src
 | --- | --- | --- |
 | Library | Books on a shelf | UC-01 |
 | Add book | Upload, chapter check, series, position | UC-01 |
-| Book home | Position, Previously on, quick question, mysteries, changed cards | UC-02, UC-03, UC-13 |
+| Book home | Position, Previously on, quick question, mysteries, changed cards. In the first chapters of a later book also the end of the book before | UC-02, UC-03, UC-13 |
+| The story so far | The earlier books of the series in short, and where everyone is | UC-01 |
 | Chapters | All chapters by part, ticks, recap state | UC-02 |
 | Chapter recap | The explained chapter | UC-04 |
 | Ask | Questions and answers | UC-05 |
@@ -1283,7 +1292,7 @@ The most important ones. `DECISIONS.md` has all details.
 | Gap | Effect | Belongs to |
 | --- | --- | --- |
 | No backup away from the server | A lost disk loses everything. Needs a Google login by the owner | NFR-08 |
-| Nothing introduces a second book | Its first evening starts with an empty Home. A page with the story so far is not decided yet | FR-08 |
+| No real second book was read yet | The series and "The story so far" were only tried with invented second books | FR-08, FR-47 |
 | No alert when a backup fails | It could go unnoticed | NFR-08 |
 | No warning before the Claude login ends | Recaps and Ask stop until a new login | R9 |
 | If the spoiler check fails after the recap was written, the recap is paid twice | Wasted limit | NFR-13 |
