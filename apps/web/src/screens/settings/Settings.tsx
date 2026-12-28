@@ -132,7 +132,7 @@ const Usage = ({ ai }: { ai: AiStatus }) => {
       {ai.checkedAt && (
         <p className={`t-small ${styles.note}`}>
           Everything that uses this {nameOf(ai)} account counts. Read from {nameOf(ai)} at{' '}
-          {formatMoment(ai.checkedAt)}.
+          {formatMoment(ai.checkedAt)}, when the app last used it. {nameOf(ai)} tells its usage only then.
         </p>
       )}
     </>
