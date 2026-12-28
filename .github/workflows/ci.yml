@@ -1,14 +1,15 @@
 name: CI
 
+# A private repository has a monthly limit of minutes. `main` changes only through pull requests, so a run after the
+# merge would test the same code again. Start one by hand when several pull requests were merged together.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_dispatch:
 
-# A newer push to a pull request makes the older run useless. Runs of `main` always finish.
+# A newer push to a pull request makes the older run useless.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -36,7 +37,24 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
-      - run: shellcheck deploy/*.sh deploy/test/*.sh
-      - run: deploy/test/backup-test.sh
-      - run: deploy/test/setup-test.sh
-      - run: docker build -f deploy/Dockerfile -t epigraph:ci .
+        with:
+          fetch-depth: 0
+      # The job itself must run, because `main` requires it.
+      - id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE" ] && git diff --quiet "$BASE...HEAD" -- deploy .github/workflows .dockerignore .nvmrc \
+            package.json package-lock.json apps/server/package.json apps/server/migrations; then
+            echo "Nothing here is about the server or its image." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changed.outputs.deploy
+        run: shellcheck deploy/*.sh deploy/test/*.sh
+      - if: steps.changed.outputs.deploy
+        run: deploy/test/backup-test.sh
+      - if: steps.changed.outputs.deploy
+        run: deploy/test/setup-test.sh
+      - if: steps.changed.outputs.deploy
+        run: docker build -f deploy/Dockerfile -t epigraph:ci .
