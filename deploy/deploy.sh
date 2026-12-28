@@ -2,6 +2,8 @@
 # Runs on the laptop. Builds the image, copies it and the deployment files to the server over SSH,
 # starts it there, checks health and goes back to the previous version when the check fails.
 # Usage: deploy/deploy.sh <ssh-host>
+# Names and paths of this side are meant to be filled in before a command goes to the server.
+# shellcheck disable=SC2029
 set -euo pipefail
 host="${1:?usage: deploy/deploy.sh <ssh-host>}"
 cd "$(dirname "$0")/.."

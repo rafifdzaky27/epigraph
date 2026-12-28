@@ -64,6 +64,8 @@ test('the installed app fills the window and reacts to touch', async ({ page }) 
   expect(heights[0]).toBe(heights[1]);
   await add.click();
   await expect(page).toHaveURL(/\/add$/);
+  // The styles of the next screens may still be on their way.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 /** The document id of KOReader: an MD5 of 1 KB pieces at growing distances. */
