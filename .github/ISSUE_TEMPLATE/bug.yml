@@ -1,0 +1,30 @@
+name: Something is wrong
+description: A fault in the app or on the server
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please leave out story details of books, addresses of your server and anything secret.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      placeholder: |
+        1. Open a recap
+        2. Tap a name
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      description: Say whether the app is on the home screen.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: It stands at the end of Settings.

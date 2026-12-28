@@ -16,10 +16,10 @@ A new number never changes a book that is there already: nothing is written, sea
 
 ### Releasing
 
-1. Typecheck, lint, unit tests and browser tests pass.
-2. Raise the version in every `package.json` and add it to [CHANGELOG.md](../CHANGELOG.md).
-3. Commit, push, run `deploy/deploy.sh SERVER`, and check the app.
-4. Only then set the tag, so that a tag always means "this really ran". A tag never moves.
+1. The pull request raises the version in every `package.json` and adds it to [CHANGELOG.md](../CHANGELOG.md). Several small changes can share a version.
+2. CI passes, and the pull request is merged. Nothing reaches `main` in another way, see [CONTRIBUTING](../CONTRIBUTING.md).
+3. Run `deploy/deploy.sh SERVER` on the merged commit, and check the app.
+4. Only then set the tag and publish a GitHub release with the text of the changelog, so that a tag always means "this really ran". A tag never moves.
 
 A version that does not start is replaced by the one before it on its own. To go back later: `activate.sh OLD_SHA`, see [deploy/README.md](../deploy/README.md#updating-and-going-back).
 
