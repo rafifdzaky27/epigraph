@@ -2,6 +2,15 @@
 
 Every version here has run on the server. The tag `vX.Y.Z` names its commit. The AI logic has its own number, see [versions](docs/RELEASE.md#versions).
 
+## 0.3.6 (28 December 2026), AI logic 2
+
+- The way back leads to the screen the reader came from, at the same line. It stays in reach while scrolling, and wide windows, Ask, Notes and Settings have it too.
+- A tab goes on where it was left, also after a reload. Tapping the open tab leads to its first screen.
+- Swipe left and right through all pictures of a card or a recap. Arrow keys and buttons do the same. Hidden pictures are left out.
+- A fan art search says what it does and for how long already. Before, the page looked empty until the pictures came.
+- A fan art search no longer waits behind the pictures of a recap. It shares its place with questions, so a question can wait up to half a minute for it when recaps run at the same time.
+- Settings say that Claude tells its usage only when the app uses it.
+
 ## 0.3.5 (28 December 2026), AI logic 2
 
 - A card whose new drawing was refused twice is not drawn again after every restart of the server. It keeps its old picture, and the reader can regenerate it.

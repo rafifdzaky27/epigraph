@@ -37,7 +37,15 @@ test('every screen of a book opens with real data and is accessible', async ({ p
     await page.goto(address);
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
     await page.waitForLoadState('load');
-    await page.evaluate(() => Promise.all(document.getAnimations().map((item) => item.finished)));
+    // What moves for as long as something is searched has no end, and may be gone in the middle of it.
+    await page.evaluate(() =>
+      Promise.allSettled(
+        document
+          .getAnimations()
+          .filter((item) => item.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY)
+          .map((item) => item.finished),
+      ),
+    );
     const found = await problemsOf(page);
     if (found.length > 0) problems[name] = found;
     if (process.env.E2E_SHOTS) {

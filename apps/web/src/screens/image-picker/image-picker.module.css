@@ -27,8 +27,33 @@
 .options > span {
   background: var(--color-fill-12);
 }
+/* As large as the pictures that take their place, so that nothing jumps. */
 .placeholders span {
-  height: 130px;
+  aspect-ratio: 1.15;
+}
+/* It moves only while a search runs. */
+.moving span {
+  animation: wait 1.4s ease-in-out infinite alternate;
+}
+.moving span:nth-child(2n) {
+  animation-delay: 0.35s;
+}
+@keyframes wait {
+  to {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .moving span {
+    animation: none;
+  }
+}
+.elapsed {
+  display: block;
+  padding-top: 4px;
+  font: 400 var(--text-small) / 1.4 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-soft);
 }
 .options > span {
   aspect-ratio: 1;

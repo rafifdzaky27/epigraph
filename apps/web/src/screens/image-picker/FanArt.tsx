@@ -3,8 +3,9 @@ import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
 import { EyeSlashIcon } from '@phosphor-icons/react/dist/csr/EyeSlash';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGlass';
 import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
+import { useEffect, useState } from 'react';
 import { imageSource } from '../../data';
-import { credit, formatMoment, PictureTile, QuietLine, StatusMessage, TileGrid } from '../../ui';
+import { credit, cx, formatMoment, PictureTile, QuietLine, StatusMessage, TileGrid } from '../../ui';
 import styles from './image-picker.module.css';
 
 interface Props {
@@ -19,6 +20,37 @@ interface Props {
   onReview(candidate: PictureCandidate): void;
   onSearchAgain(): void;
 }
+
+/** Longer than almost every search. After that the reader should not stay for it. */
+const LONG_SECONDS = 45;
+
+/** Says what happens and for how long already, because a search is silent for half a minute. */
+const Searching = ({ search }: { search: PictureRequest | null | undefined }) => {
+  const [openedAt] = useState(Date.now);
+  const [now, setNow] = useState(openedAt);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  // The reader may come back to a search that began earlier. The clock of the server can be ahead.
+  const since = search ? Math.min(Date.parse(search.createdAt), openedAt) : openedAt;
+  const seconds = Math.max(0, Math.floor((now - since) / 1000));
+  const isLong = seconds >= LONG_SECONDS;
+  return (
+    <StatusMessage icon={MagnifyingGlassIcon}>
+      {search?.state === 'queued' && isLong
+        ? 'The search starts as soon as other work is done.'
+        : 'Looking for fan art, then checking every picture for spoilers.'}{' '}
+      {isLong
+        ? 'You can leave this page. The pictures will be here when you come back.'
+        : 'This takes about half a minute.'}
+      {/* A screen reader would say every second. */}
+      <span className={styles.elapsed} aria-hidden>
+        {seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`}
+      </span>
+    </StatusMessage>
+  );
+};
 
 export const FanArt = ({ search, problem, offline, name, onChoose, onReview, onSearchAgain }: Props) => {
   const failure = problem ?? (search?.state === 'failed' ? ERRORS[search.error ?? 'internal'].message : null);
@@ -48,9 +80,11 @@ export const FanArt = ({ search, problem, offline, name, onChoose, onReview, onS
               Limit reached. The search continues at {formatMoment(search.resumesAt)}.
             </StatusMessage>
           ) : (
-            <StatusMessage icon={MagnifyingGlassIcon}>Searching for fan art.</StatusMessage>
+            <Searching search={search} />
           )}
-          <div className={styles.placeholders} aria-hidden>
+          <div className={cx(styles.placeholders, !search?.resumesAt && styles.moving)} aria-hidden>
+            <span />
+            <span />
             <span />
             <span />
           </div>

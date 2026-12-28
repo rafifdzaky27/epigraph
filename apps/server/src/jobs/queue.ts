@@ -47,8 +47,14 @@ interface Running {
   isRestarted: boolean;
 }
 
-/** One slot takes only questions, so that they never wait behind recaps. The other one takes everything. */
-const SLOTS: readonly { kinds: readonly JobKind[] }[] = [{ kinds: ['question'] }, { kinds: JOB_KINDS }];
+/**
+ * One slot takes only what a reader waits for on the screen and what is over within a minute, so that it never waits
+ * behind recaps and drawings, which take minutes. The other one takes everything.
+ */
+const SLOTS: readonly { kinds: readonly JobKind[] }[] = [
+  { kinds: ['question', 'picture_search'] },
+  { kinds: JOB_KINDS },
+];
 
 const MINUTE = 60_000;
 /** Wait before the second and the third try. */
