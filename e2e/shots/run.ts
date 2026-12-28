@@ -152,7 +152,7 @@ const shoot = async (page: Page, address: string, { name, path, at }: (typeof sh
         figure.style.scrollMarginTop = '7rem';
         figure.scrollIntoView();
       });
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(1500);
   }
   await page.evaluate(() => Promise.all(document.getAnimations().map((item) => item.finished)));
   await sharp(await page.screenshot())
