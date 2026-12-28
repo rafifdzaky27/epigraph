@@ -147,6 +147,7 @@ docs              Requirements, architecture, decisions
 
 ### Rules for changes
 
+- Every change arrives on `main` through a pull request with a green CI, see [CONTRIBUTING](CONTRIBUTING.md).
 - Typecheck, lint and tests pass before a commit.
 - New content that comes from the book gets its chapters in `deps` and is read through `db/visible`.
 - A migration that ran in production never changes. Add a new one.
@@ -172,6 +173,7 @@ This builds the image, makes a backup, starts the new version and checks that it
 | [Decisions](docs/DECISIONS.md) | What wins when documents disagree |
 | [Modules](docs/MODULES.md) | Where each part lives |
 | [AI services compared](docs/AI-COMPARISON.md) | Cost, quality and limits of each service |
+| [Contributing](CONTRIBUTING.md) | Branches, pull requests, what CI checks |
 | [Versions and the way to 1.0](docs/RELEASE.md) | Numbers, quality checks, milestones |
 | [Changes](CHANGELOG.md) | What each version brought |
 | [Running it](deploy/README.md) | Installing, updating, backup and restore |
