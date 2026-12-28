@@ -17,6 +17,7 @@ import {
   runSearchJob,
 } from './pictures/index';
 import {
+  completeClues,
   planOutdated,
   planTies,
   resumeReviews,
@@ -54,6 +55,7 @@ const services: Services = { ...base, jobs: createJobQueue(base) };
 const app = createApp(services);
 serveWeb(app);
 await resumePictureWork(services);
+completeClues(db);
 resumeReviews(services);
 planTies(services);
 planOutdated(services);

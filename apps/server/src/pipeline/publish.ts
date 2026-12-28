@@ -21,6 +21,7 @@ import {
   type Source,
   type TextBlock,
   uniqueSources,
+  wholeSentences,
 } from '@epigraph/shared';
 import { type Db, nextRev, transact } from '../db/index';
 import { setDeps, touchChapterDependents } from '../db/visible';
@@ -28,6 +29,7 @@ import { POSITION } from '../db/visible-sql';
 import { JobError } from '../jobs/index';
 import { recapPicturesOrd } from '../pictures/card-wishes';
 import type { Services } from '../services';
+import { MAX_CLUE } from './clue-quotes';
 import { type KnownRefs, lookUp } from './context';
 import { areTicked, createEvidence, type Evidence, readScope } from './evidence';
 import { diagramTexts } from './items';
@@ -384,11 +386,20 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
       ).run(id, cardId, chapterId, inScope);
     }
     for (const clue of update.clues) {
+      const quote = evidence.here(clue.quote);
       const clueId = newId();
       db.prepare(
         `INSERT INTO clues (id, owner_id, mystery_id, chapter_id, text, quote, origin, created_at)
          VALUES (?, ?, ?, ?, ?, ?, 'ai', ?)`,
-      ).run(clueId, ownerId, id, chapterId, clue.text, evidence.here(clue.quote), at);
+      ).run(
+        clueId,
+        ownerId,
+        id,
+        chapterId,
+        clue.text,
+        quote && wholeSentences(evidence.chapter.text, quote, MAX_CLUE),
+        at,
+      );
       setDeps(db, 'clue', clueId, depsFor([clue.text]));
     }
   }

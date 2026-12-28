@@ -27,6 +27,7 @@ import {
   skippedChapters,
   splitMarks,
   suggestTicks,
+  wholeSentences,
 } from '../src/index';
 
 describe('findQuote', () => {
@@ -252,5 +253,19 @@ describe('contract', () => {
     expect(ok('/books/1')).toBe(true);
     for (const next of ['//evil.example', '/\\evil.example', 'https://evil.example'])
       expect(ok(next)).toBe(false);
+  });
+});
+
+describe('wholeSentences', () => {
+  const text = 'The lamp was out. “Who was it?” she asked the empty hall. Nobody answered.\n\nIt rained';
+  it('shows a quote with the sentences around it', () => {
+    expect(wholeSentences(text, 'she asked the empty', 400)).toBe('she asked the empty hall.');
+    expect(wholeSentences(text, 'lamp was out', 400)).toBe('The lamp was out.');
+    expect(wholeSentences(text, 'out. “Who was', 400)).toBe('The lamp was out. “Who was it?”');
+    expect(wholeSentences(text, 'it rained', 400)).toBe('It rained');
+  });
+  it('keeps a quote that it cannot complete', () => {
+    expect(wholeSentences(text, 'not in the text', 400)).toBe('not in the text');
+    expect(wholeSentences(text, 'lamp was out', 14)).toBe('lamp was out');
   });
 });

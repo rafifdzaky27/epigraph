@@ -17,6 +17,7 @@ import {
   rewritableText,
   subjectOf,
 } from './items';
+import { withKeptAnswer } from './kept';
 import { isOutdated } from './outdated';
 import { RECAP_PARTS_SYSTEM, RECAP_SYSTEM } from './prompts/recap';
 import { REWRITE_SYSTEM } from './prompts/rewrite';
@@ -244,7 +245,7 @@ const prepare = (services: Services, scope: ReadScope) => {
 
 /** Explains a chapter again whose recap comes from an earlier version. The old parts stay until it is done. */
 const writePartsAgain: JobHandler = async ({ ownerId, targetId, signal }, services) => {
-  const { db, engine } = services;
+  const { db } = services;
   const recap = db
     .prepare<[Id | null, Id], { id: Id; chapterId: Id }>(
       'SELECT id, chapter_id AS chapterId FROM recaps WHERE id = ? AND owner_id = ?',
@@ -254,43 +255,44 @@ const writePartsAgain: JobHandler = async ({ ownerId, targetId, signal }, servic
   if (!scope || !isOutdated(db, recap.id)) return;
   leaveRoomThisWeek(services, { extra: true });
   const task = prepare(services, scope);
-  const parts = unwrap(
-    await engine.run({
-      task: 'recap',
-      subject: scope.key,
-      system: RECAP_PARTS_SYSTEM,
-      prompt: `${task.material}\n\nExplain ${task.label}. The reader has read up to and including ${task.position}.`,
-      schema: AiRecapParts,
-      tier: 'main',
-      timeoutMs: RECAP_TIMEOUT_MS,
-      signal,
-    }),
-  );
-  const work = task.start(signal);
-  const quoted = checkQuotes({ ...NOTHING_ELSE, ...parts }, work.evidence);
-  if (quoted.points.length === 0) throw new JobError('ai_bad_output', { reason: 'bad_output', retry: true });
-  const flagged = await findFlagged(work, quoted);
-  const better =
-    flagged.size > 0 ? await rewriteOrLeaveOut(work, quoted, flagged) : { recap: quoted, flagged };
-  const { points, explained } = removeItems(better.recap, better.flagged);
-  if (points.length === 0) throw new JobError('ai_bad_output', { reason: 'bad_output', retry: true });
-  const { refs, names, chapterIds: contextChapterIds } = task.knowledge;
-  const { bookId, chapterId } = scope;
-  const output = { points, explained };
-  publishRecapParts(services, {
-    ownerId,
-    bookId,
-    chapterId,
-    recapId: recap.id,
-    output,
-    refs,
-    names,
-    contextChapterIds,
+  const request: AiRequest<AiRecapParts> = {
+    task: 'recap',
+    subject: scope.key,
+    system: RECAP_PARTS_SYSTEM,
+    prompt: `${task.material}\n\nExplain ${task.label}. The reader has read up to and including ${task.position}.`,
+    schema: AiRecapParts,
+    tier: 'main',
+    timeoutMs: RECAP_TIMEOUT_MS,
+    signal,
+  };
+  await withKeptAnswer(services, request, async (parts) => {
+    const work = task.start(signal);
+    const quoted = checkQuotes({ ...NOTHING_ELSE, ...parts }, work.evidence);
+    if (quoted.points.length === 0)
+      throw new JobError('ai_bad_output', { reason: 'bad_output', retry: true });
+    const flagged = await findFlagged(work, quoted);
+    const better =
+      flagged.size > 0 ? await rewriteOrLeaveOut(work, quoted, flagged) : { recap: quoted, flagged };
+    const { points, explained } = removeItems(better.recap, better.flagged);
+    if (points.length === 0) throw new JobError('ai_bad_output', { reason: 'bad_output', retry: true });
+    const { refs, names, chapterIds: contextChapterIds } = task.knowledge;
+    const { bookId, chapterId } = scope;
+    const output = { points, explained };
+    publishRecapParts(services, {
+      ownerId,
+      bookId,
+      chapterId,
+      recapId: recap.id,
+      output,
+      refs,
+      names,
+      contextChapterIds,
+    });
   });
 };
 
 const makeRecap: JobHandler = async (run, services) => {
-  const { db, engine, events } = services;
+  const { db, events } = services;
   const { ownerId, chapterId, signal } = run;
   if (!chapterId) throw new JobError('bad_request');
   const scope = readScope(db, ownerId, chapterId);
@@ -306,42 +308,41 @@ const makeRecap: JobHandler = async (run, services) => {
   events.publish(ownerId, { type: 'sync', rev: setState(db, ownerId, chapterId, run.id, 'running') });
 
   const task = prepare(services, scope);
-  const written = unwrap(
-    await engine.run({
-      task: 'recap',
-      subject: scope.key,
-      system: RECAP_SYSTEM,
-      prompt: `${task.material}\n\nWrite the notes for ${task.label}. The reader has read up to and including ${task.position}.`,
-      schema: AiRecap,
-      tier: 'main',
-      timeoutMs: RECAP_TIMEOUT_MS,
-      signal,
-    }),
-  );
+  const request: AiRequest<AiRecap> = {
+    task: 'recap',
+    subject: scope.key,
+    system: RECAP_SYSTEM,
+    prompt: `${task.material}\n\nWrite the notes for ${task.label}. The reader has read up to and including ${task.position}.`,
+    schema: AiRecap,
+    tier: 'main',
+    timeoutMs: RECAP_TIMEOUT_MS,
+    signal,
+  };
+  await withKeptAnswer(services, request, async (written) => {
+    const work = task.start(signal);
+    const { knowledge } = task;
+    const quoted = checkQuotes(written, work.evidence);
+    if (quoted.points.length === 0) throw new JobError('ai_bad_output', { reason: 'bad_output' });
 
-  const work = task.start(signal);
-  const { knowledge } = task;
-  const quoted = checkQuotes(written, work.evidence);
-  if (quoted.points.length === 0) throw new JobError('ai_bad_output', { reason: 'bad_output' });
-
-  const flagged = await findFlagged(work, quoted);
-  const better =
-    flagged.size > 0
-      ? await rewriteOrLeaveOut(work, quoted, flagged)
-      : { recap: quoted, flagged: new Set<string>() };
-  const safe = removeItems(better.recap, better.flagged);
-  // Without a single safe point there is nothing to read. The points are stored, but only the reader's own
-  // request shows them. Cards and mysteries never hold anything that was flagged.
-  const held = safe.points.length === 0;
-  const points = held ? better.recap.points.map((point) => ({ ...point, visual: null })) : safe.points;
-  publishRecap(services, {
-    ownerId,
-    bookId: scope.bookId,
-    chapterId,
-    output: tidy({ ...safe, points, summary: safe.summary.trim() || (points[0]?.text ?? '') }),
-    refs: knowledge.refs,
-    names: knowledge.names,
-    contextChapterIds: knowledge.chapterIds,
-    held,
+    const flagged = await findFlagged(work, quoted);
+    const better =
+      flagged.size > 0
+        ? await rewriteOrLeaveOut(work, quoted, flagged)
+        : { recap: quoted, flagged: new Set<string>() };
+    const safe = removeItems(better.recap, better.flagged);
+    // Without a single safe point there is nothing to read. The points are stored, but only the reader's own
+    // request shows them. Cards and mysteries never hold anything that was flagged.
+    const held = safe.points.length === 0;
+    const points = held ? better.recap.points.map((point) => ({ ...point, visual: null })) : safe.points;
+    publishRecap(services, {
+      ownerId,
+      bookId: scope.bookId,
+      chapterId,
+      output: tidy({ ...safe, points, summary: safe.summary.trim() || (points[0]?.text ?? '') }),
+      refs: knowledge.refs,
+      names: knowledge.names,
+      contextChapterIds: knowledge.chapterIds,
+      held,
+    });
   });
 };

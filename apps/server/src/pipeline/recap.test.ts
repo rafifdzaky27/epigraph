@@ -1439,6 +1439,18 @@ describe('the look at all cards of a book', () => {
     });
   });
 
+  it('does not pay for a recap again when a limit stops its check', async () => {
+    let isUsedUp = true;
+    const { services, db, ownerId } = setup(allOrds(1), {
+      fail: ({ task }) => (task === 'audit' && isUsedUp ? 'usage_limit' : null),
+    });
+    await expect(recap(services, ownerId, 1)).rejects.toMatchObject({ reason: 'usage_limit' });
+    isUsedUp = false;
+    await recap(services, ownerId, 1);
+    expect(countOf(db, 'recaps')).toBe(1);
+    expect(services.engine.calls.filter((call) => call.task === 'recap' && !isRewrite(call))).toHaveLength(1);
+  });
+
   it('drops a family tie that a later chapter corrects', async () => {
     const { services, db, ownerId } = setup(allOrds(2), engine);
     for (const ord of allOrds(2)) await recap(services, ownerId, ord);

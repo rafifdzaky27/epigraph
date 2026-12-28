@@ -3,7 +3,7 @@ import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
 import { EyeSlashIcon } from '@phosphor-icons/react/dist/csr/EyeSlash';
 import { ImageIcon } from '@phosphor-icons/react/dist/csr/Image';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, type SyntheticEvent, useState } from 'react';
 import { Link } from 'react-router';
 import { Button, Tap, type Target } from './buttons';
 import { cx } from './helpers';
@@ -18,6 +18,16 @@ export const Atmosphere = ({ backdrop }: { backdrop: string | null }) => (
     {backdrop && <img src={backdrop} alt="" />}
   </div>
 );
+
+/** Without a network a browser draws a broken frame. An empty place of the same size is calmer. */
+const hidesWhenBroken = {
+  onError: ({ currentTarget }: SyntheticEvent<HTMLImageElement>) => {
+    currentTarget.style.visibility = 'hidden';
+  },
+  onLoad: ({ currentTarget }: SyntheticEvent<HTMLImageElement>) => {
+    currentTarget.style.visibility = '';
+  },
+};
 
 export interface FadingPictureProps {
   src: string;
@@ -39,7 +49,7 @@ export interface FadingPictureProps {
  */
 export const FadingPicture = ({ src, alt, variant, focus = '50% 50%' }: FadingPictureProps) => (
   <div className={cx(styles.fading, styles[`${variant}Picture`])}>
-    <img src={src} alt={alt} style={{ objectPosition: focus }} />
+    <img src={src} alt={alt} style={{ objectPosition: focus }} {...hidesWhenBroken} />
   </div>
 );
 
@@ -91,7 +101,7 @@ export const InlinePicture = ({
         kind === 'book' ? { maxWidth: width } : { aspectRatio: Math.min(1.6, Math.max(1, width / height)) }
       }
     >
-      <img src={src} width={width} height={height} alt="" />
+      <img src={src} width={width} height={height} alt="" {...hidesWhenBroken} />
     </button>
     <figcaption>
       {caption && <span className={styles.caption}>{caption}</span>}
@@ -153,7 +163,11 @@ export const PictureTile = ({
         selected && (mark === 'badge' ? styles.inUse : styles.selected),
       )}
     >
-      {src ? <img src={src} alt="" loading="lazy" /> : <ImageIcon size={28} aria-hidden />}
+      {src ? (
+        <img src={src} alt="" loading="lazy" {...hidesWhenBroken} />
+      ) : (
+        <ImageIcon size={28} aria-hidden />
+      )}
       {hidden && <EyeSlashIcon size={28} className={styles.tileSign} aria-hidden />}
       {selected && mark === 'badge' && (
         <span className={styles.badge}>

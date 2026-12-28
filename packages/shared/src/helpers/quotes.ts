@@ -98,3 +98,26 @@ export const createQuoteFinder = (source: string): ((quote: string) => QuoteMatc
 
 export const findQuote = (source: string, quote: string): QuoteMatch | null =>
   createQuoteFinder(source)(quote);
+
+const SENTENCE_END = /[.!?…]["”’')\]]*(?=\s|$)|\n/g;
+
+/**
+ * The sentences that a quote stands in, for places that show it on its own. Half a sentence says little there.
+ * The quote itself when it is not in the text or when its sentences are longer than `max`.
+ */
+export const wholeSentences = (source: string, quote: string, max: number): string => {
+  const match = findQuote(source, quote);
+  if (!match) return quote;
+  let start = 0;
+  let end = source.length;
+  for (const mark of source.matchAll(SENTENCE_END)) {
+    const after = mark.index + mark[0].length;
+    if (after <= match.start) start = after;
+    else if (after >= match.end) {
+      end = mark[0] === '\n' ? mark.index : after;
+      break;
+    }
+  }
+  const text = source.slice(start, end).trim();
+  return text.length <= max ? text : match.text;
+};

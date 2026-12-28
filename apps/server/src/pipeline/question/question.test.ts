@@ -155,7 +155,7 @@ describe('a question the chapters do not answer', () => {
     expect(answer.asOfChapterId).toBe(chapter(7));
     expect(answer.clues[0]).toEqual({
       chapterId: chapter(0),
-      quote: 'That night the lamp burned all the same',
+      quote: 'That night the lamp burned all the same.',
     });
     expect(answer.clues).toHaveLength(3);
     expect(mysteryId).toBe(fixtureMysteryId(LAMP));
@@ -192,7 +192,7 @@ describe('a question the chapters do not answer', () => {
     expect(question.answer).toEqual({
       kind: 'not_revealed',
       asOfChapterId: chapter(3),
-      clues: [{ chapterId: chapter(0), quote: 'That night the lamp burned all the same' }],
+      clues: [{ chapterId: chapter(0), quote: 'That night the lamp burned all the same.' }],
     });
     expect(JSON.stringify(question)).not.toContain('high shelf');
   });

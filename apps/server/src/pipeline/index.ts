@@ -1,4 +1,5 @@
 export { type AuditItem, type AuditRequest, auditContent } from './audit';
+export { completeClues } from './clue-quotes';
 export { planOutdated } from './outdated';
 export { publishRecap, type RecapDraft } from './publish';
 export { askQuestion, questionRoutes, runQuestionJob } from './question';

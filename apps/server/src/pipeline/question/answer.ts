@@ -12,6 +12,7 @@ import {
   resolveDiagram,
   type Source,
   uniqueSources,
+  wholeSentences,
 } from '@epigraph/shared';
 import type { AuditItem } from '../audit';
 import { diagramTexts, fitDiagram } from '../items';
@@ -93,7 +94,10 @@ export const checkAnswer = (
     const clues = sourcesOf(output.clues).slice(0, MAX_CLUES);
     return {
       blocks: [],
-      clues: clues.flatMap(({ chapterId, quote }) => (quote === null ? [] : [{ chapterId, quote }])),
+      clues: clues.flatMap(({ chapterId, quote }) => {
+        const text = prompt.chapters.find((chapter) => chapter.id === chapterId)?.text ?? '';
+        return quote === null ? [] : [{ chapterId, quote: wholeSentences(text, quote, MAX_QUOTE) }];
+      }),
       mysteryId,
       suspicious: false,
     };

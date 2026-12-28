@@ -28,6 +28,7 @@ import {
   type SyncType,
   type TextBlock,
   uniqueSources,
+  wholeSentences,
 } from '../../src/index';
 import { recapOutputs } from './ai-outputs';
 import { BOOK_AUTHOR, BOOK_TITLE, chapters, chapterText, PART_TITLES, SERIES_NAME } from './chapters';
@@ -84,6 +85,13 @@ export const findFixtureQuote = (quote: AiQuote): (QuoteMatch & { ord: number })
   const ord = parseChapterKey(quote.chapter)?.ord;
   const match = ord === undefined ? null : (finders.get(ord)?.(quote.quote) ?? null);
   return ord === undefined || !match ? null : { ...match, ord };
+};
+
+/** A clue is stored with the sentences around it. */
+const wholeFixtureQuote = (ord: number, quote: string): string | null => {
+  const chapter = chapters.find((one) => one.ord === ord);
+  const found = findFixtureQuote({ chapter: chapterKey(ord), quote });
+  return chapter && found ? wholeSentences(chapterText(chapter), found.text, 400) : null;
 };
 
 /** Card and mystery ids by every name or question that the AI outputs use for them. */
@@ -462,7 +470,7 @@ export const tinyNovelRows = (options: TinyNovelOptions): SyncRow[] => {
           chapterId,
           deps: [chapterId],
           text: clue.text,
-          quote: findFixtureQuote({ chapter: chapterKey(ord), quote: clue.quote })?.text ?? null,
+          quote: wholeFixtureQuote(ord, clue.quote),
           origin: 'ai',
           addedAt: time(ord, index),
         }),
