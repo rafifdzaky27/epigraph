@@ -12,6 +12,7 @@ import {
   now,
   type Palette,
 } from '@epigraph/shared';
+import { AI_LOGIC, estimates } from '../ai-modes';
 import { type Db, nextRev, transact } from '../db/index';
 import { touchChapterDependents } from '../db/visible';
 import { kosyncDocument, type ParsedEpub, parseEpub } from '../epub/index';
@@ -20,11 +21,12 @@ import { linkPositions } from '../kosync/index';
 import { untickChapters } from '../ops/reads';
 import { describePicture, storeImage } from '../pictures/index';
 import { planStories } from '../pipeline/story-plan';
-import type { Services } from '../services';
+import { drawingEngineOf, type Services } from '../services';
 import { findSeries } from './find-series';
 import { toPassages } from './passages';
 import { changeSeries, chooseSeries, listSeries, placeBook } from './series';
 import { receiveUpload } from './upload';
+import { usageOf } from './usage';
 
 interface BookRow {
   id: Id;
@@ -150,6 +152,8 @@ export const getDraft = (
         included: row.included === 1,
       };
     }),
+    services: { text: services.engine.title, pictures: drawingEngineOf(services).title },
+    estimates: estimates(rows.reduce((sum, row) => sum + (row.included === 1 ? row.words : 0), 0)),
   };
 };
 
@@ -338,8 +342,9 @@ export const confirmBook = (services: Services, ownerId: Id, bookId: Id, input: 
     const seriesId = chooseSeries(db, ownerId, series, next);
     placeBook(db, ownerId, bookId, seriesId, series.kind === 'none' ? null : series.number, next);
     db.prepare(
-      "UPDATE books SET state = 'active', title = ?, author = ?, rev = ? WHERE id = ? AND owner_id = ?",
-    ).run(input.title, input.author || null, next, bookId, ownerId);
+      `UPDATE books SET state = 'active', title = ?, author = ?, ai_mode = ?, ai_logic = ?, rev = ?
+       WHERE id = ? AND owner_id = ?`,
+    ).run(input.title, input.author || null, input.aiMode, AI_LOGIC, next, bookId, ownerId);
     const update = db.prepare(
       'UPDATE chapters SET kind = ?, number = ?, included = ?, rev = ? WHERE id = ? AND owner_id = ?',
     );
@@ -486,6 +491,10 @@ export const bookRoutes = (app: App, services: Services): void => {
   route(app, api.bookDraft, ({ ownerId, params, query }) =>
     getDraft(services, ownerId, params.id, new Set(query.read?.split(',').map(Number))),
   );
+  route(app, api.bookUsage, ({ ownerId, params }) => {
+    findBook(services.db, ownerId, params.id);
+    return usageOf(services, params.id);
+  });
   route(app, api.confirmBook, ({ ownerId, params, body }) => {
     confirmBook(services, ownerId, params.id, body);
     return { bookId: params.id };

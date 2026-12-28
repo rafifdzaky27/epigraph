@@ -1,4 +1,5 @@
 import { AiPictureCheck, type Id } from '@epigraph/shared';
+import type { Effort } from '../ai/index';
 import { aiJobError } from '../jobs/index';
 import type { Services } from '../services';
 import { smallJpeg } from './prepare';
@@ -190,6 +191,7 @@ export const checkPictures = async (
     needs?: Id[];
     signal?: AbortSignal;
     tier?: 'main' | 'light';
+    effort?: Effort;
     /** The app drew the pictures, so mistakes of the drawing count too. */
     isDrawing?: boolean;
     /** The words with which the drawing was ordered. */
@@ -209,6 +211,7 @@ export const checkPictures = async (
     needs = [],
     signal,
     tier = 'main',
+    effort,
     isDrawing = false,
     isProven = false,
     order,
@@ -262,6 +265,7 @@ export const checkPictures = async (
       images: [...referenceImages, ...images],
       schema: AiPictureCheck,
       tier,
+      ...(effort && { effort }),
       timeoutMs: TIMEOUT_MS,
       ...(signal && { signal }),
     });
@@ -305,8 +309,11 @@ export const checkPictures = async (
   return verdicts;
 };
 
+/** Most pictures on the web are plainly wrong, which the small model sees without long thought. */
+export const FIRST_LOOK = { tier: 'light', effort: 'low' } as const;
+
 /** As many pictures as one card or one moment can use. */
-const FINALISTS = 3;
+export const FINALISTS = 3;
 
 /**
  * Looks at many pictures for little: the small model at all of them, and the main one only at the best that would
@@ -320,7 +327,7 @@ export const screenPictures = async (
   pictures: ToCheck[],
   options: { signal?: AbortSignal } = {},
 ): Promise<(Verdict | null)[]> => {
-  const first = await checkPictures(services, ownerId, subject, pictures, { ...options, tier: 'light' });
+  const first = await checkPictures(services, ownerId, subject, pictures, { ...options, ...FIRST_LOOK });
   const fine = first.flatMap(({ verdict, fit }, index) =>
     verdict === 'safe' && fit >= USABLE_FIT ? [{ index, fit }] : [],
   );

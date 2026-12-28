@@ -19,6 +19,7 @@ import type { AiEngine } from '../ai/index';
 import { transact } from '../db/index';
 import { describeError } from '../describe-error';
 import type { Services } from '../services';
+import { recordCall } from './calls';
 import { EngineState, isPauseReason } from './engine-state';
 import { showOnTarget } from './targets';
 import { JobError, type JobHandler, type JobQueue, type JobRun } from './types';
@@ -241,30 +242,19 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
         const result = await engine.run({ ...request, signal: signals });
         // After `stop` gave up waiting the database may be closed.
         if (!db.open) return result;
-        const usage = result.ok ? result.usage : null;
-        const { windows } = engine.status();
-        db.prepare(
-          `INSERT INTO ai_calls
-           (id, owner_id, job_id, engine, task, tier, failure, input_tokens, output_tokens, duration_ms, at,
-            model, cache_read_tokens, cache_write_tokens, windows)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(
-          newId(),
-          job.owner_id,
-          job.id,
-          engine.name,
-          request.task,
-          request.tier,
-          result.ok ? null : result.reason,
-          usage?.inputTokens ?? 0,
-          usage?.outputTokens ?? 0,
-          usage?.durationMs ?? Date.now() - started,
-          now(),
-          usage?.model ?? null,
-          usage?.cacheReadTokens ?? 0,
-          usage?.cacheWriteTokens ?? 0,
-          windows.length > 0 ? JSON.stringify(windows) : null,
-        );
+        recordCall(db, {
+          ownerId: job.owner_id,
+          jobId: job.id,
+          bookId: job.book_id,
+          engine: engine.name,
+          task: request.task,
+          tier: request.tier,
+          effort: request.effort ?? null,
+          failure: result.ok ? null : result.reason,
+          usage: result.ok ? result.usage : null,
+          durationMs: Date.now() - started,
+          windows: engine.status().windows,
+        });
         ai.learn(before, result.ok);
         hasAnswered ||= result.ok;
         if (!result.ok) {

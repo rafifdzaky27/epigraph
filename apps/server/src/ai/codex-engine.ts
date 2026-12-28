@@ -85,6 +85,7 @@ export class CodexEngine implements AiEngine {
   private async ask<T>(request: AiRequest<T>): Promise<AiResult<T>> {
     const started = Date.now();
     const { task, tier, signal, images = [], timeoutMs } = request;
+    const { effort = tier === 'main' ? 'medium' : 'low' } = request;
     const fail = (reason: AiFailureReason, detail: string, resetsAt: Timestamp | null = null) =>
       ({ ok: false, reason, resetsAt, message: `${task}: ${detail}` }) as const;
     const model = this.models[tier];
@@ -99,7 +100,7 @@ export class CodexEngine implements AiEngine {
         ...images.map(({ data }, index) => writeFile(pictures[index] as string, data)),
       ]);
       const args = [
-        ...execArgs(model, tier === 'main' ? 'medium' : 'low', folder, WITHOUT),
+        ...execArgs(model, effort, folder, WITHOUT),
         ...['--config', `model_instructions_file=${JSON.stringify(inFolder('system.md'))}`],
         ...['--output-schema', inFolder('schema.json')],
         ...pictures.flatMap((path) => ['--image', path]),

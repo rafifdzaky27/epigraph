@@ -2,6 +2,7 @@ import { api } from '@epigraph/shared';
 import { type App, route } from '../http/route';
 import type { Services } from '../services';
 
+export { recordCall } from './calls';
 export { aiStatus, hasManyPictures, leaveRoomThisWeek, ownUsage } from './engine-state';
 export { createJobQueue } from './queue';
 export { aiJobError, JobError, type JobHandler, type JobInput, type JobQueue, type JobRun } from './types';

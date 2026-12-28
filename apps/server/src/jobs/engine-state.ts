@@ -2,6 +2,7 @@ import {
   type AiFailureReason,
   AiStatus,
   endsSoon,
+  type Id,
   improvementsWaitUntil,
   type JobKind,
   MANY_PICTURES,
@@ -85,7 +86,41 @@ const PRICES = { main: [2, 10], light: [0.1, 0.5] } as const;
  * while usage counted half. That offer ends on 4 January 2027, 00:00 UTC, so later weeks hold half as much. The
  * service publishes no number, so expect an error of up to 25%.
  */
-const weekIsWorth = (start: number): number => (start < Date.UTC(2027, 0, 3) ? 160 : 80);
+const HALVED_FROM = Date.UTC(2027, 0, 3);
+const weekIsWorth = (start: number): number => (start < HALVED_FROM ? 160 : 80);
+const { main, light } = PRICES;
+/** Price of one row of `ai_calls`, times a million. */
+const PRICE = `CASE tier
+  WHEN 'main' THEN input_tokens * ${main[0]} + output_tokens * ${main[1]}
+  ELSE input_tokens * ${light[0]} + output_tokens * ${light[1]} END`;
+
+/**
+ * What one call and one drawing of Codex take of its week. It tells no prices, so this comes from six windows of 25
+ * to 28 December 2026, with 1,293 calls and 356 drawings. Expect an error of up to half.
+ */
+const CODEX_SHARE = { call: 0.0003, drawing: 0.0009 };
+
+/** Estimated share of a week that an engine spent on one book. */
+export const shareOfWeek = (db: Services['db'], engine: string, bookId: Id): number => {
+  if (engine === 'codex') {
+    return db
+      .prepare<[string, Id], number>(
+        `SELECT coalesce(sum(CASE task WHEN 'drawing' THEN ${CODEX_SHARE.drawing} ELSE ${CODEX_SHARE.call} END), 0)
+         FROM ai_calls WHERE engine = ? AND book_id = ? AND failure IS NULL`,
+      )
+      .pluck()
+      .get(engine, bookId) as number;
+  }
+  const halved = new Date(HALVED_FROM).toISOString();
+  return db
+    .prepare<[string, string, Id], number>(
+      `SELECT coalesce(sum(${PRICE} / 1e6 / CASE WHEN at < ? THEN ${weekIsWorth(0)} ELSE ${weekIsWorth(HALVED_FROM)} END), 0)
+       FROM ai_calls WHERE engine = ? AND book_id = ?`,
+    )
+    .pluck()
+    .get(halved, engine, bookId) as number;
+};
+
 /** Pictures of minor cards and old recaps wait from this share of the week on. */
 const OWN_LIMIT = 0.2;
 const WEEK = 7 * 24 * 60 * MINUTE;
@@ -96,14 +131,10 @@ export const ownUsage = (services: EngineServices): OwnUsage => {
   let resetsAt = known ? Date.parse(known) : Date.now();
   // The windows are only as new as the last call, but they come back every seven days.
   while (resetsAt <= Date.now()) resetsAt += WEEK;
-  const [main, light] = [PRICES.main, PRICES.light];
   const start = resetsAt - WEEK;
   const price = services.db
     .prepare<[string, string], number>(
-      `SELECT coalesce(sum(CASE tier
-         WHEN 'main' THEN input_tokens * ${main[0]} + output_tokens * ${main[1]}
-         ELSE input_tokens * ${light[0]} + output_tokens * ${light[1]} END), 0) / 1e6
-       FROM ai_calls WHERE engine = ? AND at >= ?`,
+      `SELECT coalesce(sum(${PRICE}), 0) / 1e6 FROM ai_calls WHERE engine = ? AND at >= ?`,
     )
     .pluck()
     .get(services.engine.name, new Date(start).toISOString()) as number;

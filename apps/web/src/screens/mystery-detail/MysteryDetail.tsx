@@ -29,6 +29,7 @@ import {
   EmptyState,
   IconButton,
   MyNotes,
+  quoted,
   ReadingLine,
   RichTextView,
   RowList,
@@ -90,7 +91,7 @@ const ClueRow = ({
           <RichTextView value={text} bookId={bookId} />
         </p>
         {clue.quote && (clue.origin === 'user' || clue.quote !== clue.text) && (
-          <blockquote className={styles.quote}>“{clue.quote}”</blockquote>
+          <blockquote className={styles.quote}>{quoted(clue.quote)}</blockquote>
         )}
       </div>
       <div className={styles.clueSide}>

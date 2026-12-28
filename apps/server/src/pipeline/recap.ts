@@ -1,6 +1,7 @@
 import { AiQuote, AiRecap, AiRecapParts, ApiError, chapterLabel, type Id } from '@epigraph/shared';
 import { z } from 'zod';
 import type { AiRequest, AiResult } from '../ai/index';
+import { rulesOf } from '../ai-modes';
 import { type Db, nextRev, transact } from '../db/index';
 import { aiJobError, JobError, type JobHandler, leaveRoomThisWeek } from '../jobs/index';
 import type { Services } from '../services';
@@ -19,7 +20,7 @@ import {
 } from './items';
 import { withKeptAnswer } from './kept';
 import { isOutdated } from './outdated';
-import { RECAP_PARTS_SYSTEM, RECAP_SYSTEM } from './prompts/recap';
+import { RECAP_PARTS_SYSTEM, recapSystem } from './prompts/recap';
 import { REWRITE_SYSTEM } from './prompts/rewrite';
 import { publishRecap, publishRecapParts } from './publish';
 import { runReview } from './review';
@@ -83,8 +84,8 @@ const findFlagged = async (work: Work, recap: AiRecap, only?: ReadonlySet<string
   ]
     .map((quote) => work.chapterIdOf(quote.chapter))
     .filter((id) => id !== undefined);
-  const audit = unwrap(
-    await auditContent(work.services, {
+  const ask = () =>
+    auditContent(work.services, {
       ownerId: work.ownerId,
       bookId: work.bookId,
       chapterIds: [...new Set([work.evidence.chapter.id, ...cited])],
@@ -92,8 +93,10 @@ const findFlagged = async (work: Work, recap: AiRecap, only?: ReadonlySet<string
       items,
       known: work.known,
       signal: work.signal,
-    }),
-  );
+    });
+  const first = await ask();
+  // An answer in the wrong form is worth a second question, because the job would write the whole recap again.
+  const audit = unwrap(!first.ok && first.reason === 'bad_output' ? await ask() : first);
   const strange = [...itemsWithUnknownNames(recap, work.material)].filter(wanted);
   return new Set([...audit.items.map((item) => item.key), ...strange]);
 };
@@ -153,13 +156,28 @@ const rewrite = async (
   };
 };
 
+/** A card without a summary says too little, so its texts are written again in every mode. */
+const WORTH_A_REWRITE = {
+  cards: /^cards\./,
+  shown: /^(?:cards|points|explained)\.|^summary$/,
+  all: /./,
+};
+
 /**
  * The recap is good without the flagged statements, so a limit or a slow answer at this step does not cost
  * the long first call. Without a single good point it is worth another try.
  */
 const rewriteOrLeaveOut: typeof rewrite = async (work, recap, flagged) => {
+  const { rewrites } = rulesOf(work.services.db, work.bookId);
+  // Without one good point there is nothing to read, so then every mode asks again.
+  const isEmpty = removeItems(recap, flagged).points.length === 0;
+  const wanted = [...flagged].filter((key) => isEmpty || WORTH_A_REWRITE[rewrites].test(key));
   try {
-    return await rewrite(work, recap, flagged);
+    const better = await rewrite(work, recap, new Set(wanted));
+    return {
+      ...better,
+      flagged: new Set([...flagged].filter((k) => !wanted.includes(k) || better.flagged.has(k))),
+    };
   } catch (error) {
     const stopped = !(error instanceof JobError) || error.reason === null || error.reason === 'cancelled';
     if (stopped || removeItems(recap, flagged).points.length === 0) throw error;
@@ -311,7 +329,7 @@ const makeRecap: JobHandler = async (run, services) => {
   const request: AiRequest<AiRecap> = {
     task: 'recap',
     subject: scope.key,
-    system: RECAP_SYSTEM,
+    system: recapSystem(rulesOf(db, scope.bookId)),
     prompt: `${task.material}\n\nWrite the notes for ${task.label}. The reader has read up to and including ${task.position}.`,
     schema: AiRecap,
     tier: 'main',

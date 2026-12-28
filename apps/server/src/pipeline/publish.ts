@@ -23,6 +23,7 @@ import {
   uniqueSources,
   wholeSentences,
 } from '@epigraph/shared';
+import { AI_LOGIC, modeOf } from '../ai-modes';
 import { type Db, nextRev, transact } from '../db/index';
 import { setDeps, touchChapterDependents } from '../db/visible';
 import { POSITION } from '../db/visible-sql';
@@ -474,8 +475,9 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
   const cited = citedBy(body);
 
   db.prepare(
-    `INSERT INTO recaps (id, owner_id, book_id, chapter_id, body, held, pictures_state, wishes, rev, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO recaps (id, owner_id, book_id, chapter_id, body, held, pictures_state, wishes, rev, created_at,
+                         ai_mode, ai_logic)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     recapId,
     ownerId,
@@ -487,6 +489,8 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
     JSON.stringify(wishes),
     rev,
     at,
+    modeOf(db, bookId),
+    AI_LOGIC,
   );
   setDeps(db, 'recap', recapId, depsFor([...textsOf(body), ...wordsOf(wishes)], cited));
   db.prepare('UPDATE chapters SET recap_state = ?, recap_error = NULL, rev = ? WHERE id = ?').run(

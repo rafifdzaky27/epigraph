@@ -19,6 +19,7 @@ const books = vi.hoisted(() => ({
   discard: vi.fn(),
   remove: vi.fn(),
   confirm: vi.fn(),
+  usage: vi.fn(),
   series: vi.fn(async (): Promise<SeriesInLibrary[]> => []),
   findSeries: vi.fn(async (): Promise<SuggestedSeries | null> => null),
   changeSeries: vi.fn(),
@@ -49,6 +50,12 @@ const draft = (titles: (string | null)[]): BookDraft => ({
   cover: null,
   suggestedSeries: null,
   chapters: titles.map((title, ord) => chapter(ord, title)),
+  services: { text: 'Claude', pictures: 'Codex' },
+  estimates: [
+    { mode: 'low', text: 0.1, pictures: 0.1 },
+    { mode: 'medium', text: 0.2, pictures: 0.4 },
+    { mode: 'high', text: 0.3, pictures: 1.25 },
+  ],
 });
 
 const open = (address = paths.addBook()) =>
@@ -85,7 +92,11 @@ it('leads from the file to the library with titles only for ticked chapters', as
   expect(await screen.findByText('Slackwater')).toBeInTheDocument();
   expect(screen.queryByText('Three Knocks')).not.toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: 'Save, read up to Chapter 2' }));
+  await user.click(screen.getByRole('button', { name: 'Continue, read up to Chapter 2' }));
+  expect(screen.getByRole('radio', { name: /Medium/ })).toBeChecked();
+  expect(screen.getByText(/30% of a week of Claude and about 1\.3 weeks of Codex/)).toBeInTheDocument();
+  await user.click(screen.getByRole('radio', { name: /Low/ }));
+  await user.click(screen.getByRole('button', { name: 'Add this book' }));
   expect(books.confirm).toHaveBeenCalledWith(
     'b1',
     expect.objectContaining({ readChapterIds: ['c0', 'c1'], series: { kind: 'none' }, corrections: [] }),
@@ -120,8 +131,9 @@ it('goes on where the reader was after the page was loaded again, and forgets th
 
   open(address);
   expect(await screen.findByText('Slackwater')).toBeInTheDocument();
-  expect(screen.getByText('Step 4 of 4')).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Save, read up to Chapter 2' }));
+  expect(screen.getByText('Step 4 of 5')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Continue, read up to Chapter 2' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Add this book' }));
   expect(books.confirm).toHaveBeenCalledWith(
     'b1',
     expect.objectContaining({
@@ -154,13 +166,13 @@ it('goes back step by step, and the book that waits can be continued or removed'
   const press = async (name: string) => userEvent.click(await screen.findByRole('button', { name }));
   await press('Yes, continue');
   await press('Continue');
-  expect(screen.getByText('Step 4 of 4')).toBeInTheDocument();
+  expect(screen.getByText('Step 4 of 5')).toBeInTheDocument();
   await press('Back');
-  expect(screen.getByText('Step 3 of 4')).toBeInTheDocument();
+  expect(screen.getByText('Step 3 of 5')).toBeInTheDocument();
   await press('Back');
   expect(screen.getByRole('button', { name: 'Yes, continue' })).toBeInTheDocument();
   await press('Back');
-  expect(screen.getByText('Step 1 of 4')).toBeInTheDocument();
+  expect(screen.getByText('Step 1 of 5')).toBeInTheDocument();
   expect(screen.getByText('You have not finished adding Gull Rock.')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Continue' })).toHaveAttribute('href', paths.addBook('b1'));
   await press('Remove');

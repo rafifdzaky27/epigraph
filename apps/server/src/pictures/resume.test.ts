@@ -1,10 +1,13 @@
 import { type Id, newId, RECAP_VERSION, type RecapBody } from '@epigraph/shared';
 import { allOrds, fixtureCardId, fixtureIds, fixtureImage } from '@epigraph/shared/fixtures/tiny-novel';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { AI_LOGIC } from '../ai-modes';
 import type { Db } from '../db/index';
 import { setDeps, visibleRow } from '../db/visible';
 import { insertRow, storeTinyNovel } from '../db/visible-fixture';
 import { temporaryFolder } from '../epub/test-epub';
+import { planOutdated } from '../pipeline/outdated';
+import { resumeReviews } from '../pipeline/review-plan';
 import { JUDGE_VERSION } from '../pipeline/wishes';
 import { createTestServices } from '../testing/index';
 import { nextRequestAt, pictureQuota } from './quota';
@@ -40,6 +43,24 @@ it('gives colours to pictures without them, and to the book that shows one', asy
   const book = visibleRow(db, ownerId, 'book', fixtureIds.book);
   expect(book?.data).toMatchObject({ palette: { accent: expect.stringMatching(/^#[0-9a-f]{6}$/) } });
   expect(book?.rev).toBeGreaterThan(before);
+});
+
+it('starts no AI work for a book that was added with an earlier logic', async () => {
+  const { services, db, ownerId } = createTestServices({ dataDir: temp.folder });
+  storeTinyNovel(db, ownerId, allOrds());
+  // Everything that a new version would like to do better: no faces, and searches of an older kind.
+  db.prepare('UPDATE cards SET hero_image_id = NULL, user_hero_image_id = NULL').run();
+  db.prepare("UPDATE recaps SET pictures_state = 'done', body = json_set(body, '$.version', 1)").run();
+  const plan = async (logic: number) => {
+    db.prepare('UPDATE books SET ai_logic = ?').run(logic);
+    services.jobs.added.length = 0;
+    planOutdated(services);
+    resumeReviews(services);
+    await resumePictureWork(services);
+    return services.jobs.added.length;
+  };
+  expect(await plan(AI_LOGIC - 1)).toBe(0);
+  expect(await plan(AI_LOGIC)).toBeGreaterThan(0);
 });
 
 it('takes the remark of a checker off a caption, and nothing else', async () => {

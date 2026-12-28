@@ -8,6 +8,8 @@ export interface ImageInput {
   data: Uint8Array;
 }
 
+export type Effort = 'low' | 'medium';
+
 export interface AiRequest<T> {
   /** For the log, for usage and for the fake engine. Not sent to the AI. */
   task: AiTask;
@@ -19,6 +21,8 @@ export interface AiRequest<T> {
   schema: ZodType<T>;
   /** `main` writes recaps and answers. `light` is a smaller model for checks. */
   tier: 'main' | 'light';
+  /** How long the model thinks. Without it each engine takes what suits the tier. */
+  effort?: Effort;
   signal?: AbortSignal;
   timeoutMs: number;
 }

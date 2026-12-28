@@ -1,7 +1,16 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, BookDraft, type ConfirmBook, ErrorBody, newId, now, SyncResponse } from '@epigraph/shared';
+import {
+  api,
+  BookDraft,
+  BookUsage,
+  type ConfirmBook,
+  ErrorBody,
+  newId,
+  now,
+  SyncResponse,
+} from '@epigraph/shared';
 import {
   buildTinyNovelEpub,
   chapters,
@@ -9,7 +18,9 @@ import {
   PART_TITLES,
 } from '@epigraph/shared/fixtures/tiny-novel';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AI_LOGIC } from '../ai-modes';
 import { temporaryFolder } from '../epub/test-epub';
+import { recordCall } from '../jobs/index';
 import { createKosyncKey, kosyncStatus } from '../kosync/index';
 import { createTestServices } from '../testing/index';
 import { getDraft } from './index';
@@ -76,6 +87,7 @@ const setUp = () => {
       series: { kind: 'new', name: 'Harrow Quay', number: 1 },
       corrections: [],
       readChapterIds: [],
+      aiMode: 'high',
       ...input,
     });
   const count = (table: string) => db.prepare(`SELECT count(*) FROM ${table}`).pluck().get() as number;
@@ -206,6 +218,49 @@ describe('chapter check', () => {
     ]);
     expect(services.jobs.added[0]).toMatchObject({ chapterId: id(0), dedupeKey: `recap:${id(0)}` });
     expect(rows(db, "SELECT ord FROM chapters WHERE recap_state = 'queued' ORDER BY ord")).toHaveLength(3);
+  });
+
+  it('says what each mode costs, keeps the choice, and counts what the book used', async () => {
+    const { app, db, draft, confirm, ownerId } = setUp();
+    const book = await draft();
+    const [low, medium, high] = book.estimates;
+    expect([low?.mode, medium?.mode, high?.mode]).toEqual(['low', 'medium', 'high']);
+    expect(low?.text).toBeGreaterThan(0);
+    expect(low?.text).toBeLessThan(medium?.text ?? 0);
+    expect(medium?.pictures).toBeLessThan(high?.pictures ?? 0);
+    expect((await confirm(book, { aiMode: 'low' })).status).toBe(200);
+    expect(rows(db, 'SELECT ai_mode AS mode, ai_logic AS logic FROM books')).toEqual([
+      { mode: 'low', logic: AI_LOGIC },
+    ]);
+    const call = { ownerId, jobId: newId(), bookId: book.id, effort: null, durationMs: 1, windows: [] };
+    const usage = {
+      inputTokens: 1_000_000,
+      outputTokens: 100_000,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      durationMs: 1,
+      model: null,
+    };
+    const text = { ...call, engine: 'claude-cli', task: 'recap', tier: 'main', usage } as const;
+    recordCall(db, { ...text, failure: null });
+    recordCall(db, { ...call, engine: 'codex', task: 'drawing', tier: 'main', usage: null, failure: null });
+    recordCall(db, {
+      ...call,
+      engine: 'codex',
+      task: 'drawing',
+      tier: 'main',
+      usage: null,
+      failure: 'failed',
+    });
+    recordCall(db, { ...text, bookId: null, failure: null });
+    const used = BookUsage.parse(await (await app.request(`/api/books/${book.id}/usage`)).json());
+    expect(used).toMatchObject({ mode: 'low', recaps: 0 });
+    expect(used.services).toHaveLength(2);
+    expect(used.services).toContainEqual(expect.objectContaining({ calls: 0, drawings: 1 }));
+    // Two dollars for the input and one for the output, of a week that is worth 160 or 80.
+    const share = used.services.find(({ calls }) => calls === 1)?.share ?? 0;
+    expect([3 / 160, 3 / 80]).toContain(share);
+    expect((await app.request(`/api/books/${newId()}/usage`)).status).toBe(404);
   });
 
   it('uses a reading position that arrived before the book', async () => {

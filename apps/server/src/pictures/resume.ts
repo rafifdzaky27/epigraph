@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Id, RecapBody } from '@epigraph/shared';
+import { hasNewestLogic, rulesOf } from '../ai-modes';
 import { type Db, nextRev, transact } from '../db/index';
 import { type PictureWish, SEARCH_VERSION } from '../pipeline/wishes';
 import type { Services } from '../services';
@@ -20,7 +21,7 @@ import { oldDrawings } from './old-drawings';
 import { removeOrnaments } from './ornaments';
 import { painterOf } from './painter';
 import { paletteOfCopy } from './prepare';
-import { ENOUGH, spreadPictures } from './recap-pictures';
+import { spreadPictures } from './recap-pictures';
 
 /** Gives every picture without colours new ones, and passes them on to the books that show it. */
 const fillPalettes = async ({ db, files }: Services): Promise<void> => {
@@ -55,9 +56,9 @@ const fillPalettes = async ({ db, files }: Services): Promise<void> => {
  */
 const openForSearch = (db: Db): void => {
   const recaps = db
-    .prepare<[], { id: Id; ownerId: Id; body: string; wishes: string }>(
-      `SELECT x.id, x.owner_id AS ownerId, x.body, x.wishes FROM recaps x
-       WHERE x.pictures_state IN ('done', 'searching') AND json_array_length(coalesce(x.wishes, '[]')) > 0`,
+    .prepare<[], { id: Id; ownerId: Id; bookId: Id; body: string; wishes: string }>(
+      `SELECT x.id, x.owner_id AS ownerId, x.book_id AS bookId, x.body, x.wishes FROM recaps x
+       WHERE ${hasNewestLogic('x.book_id')} AND x.pictures_state IN ('done', 'searching') AND json_array_length(coalesce(x.wishes, '[]')) > 0`,
     )
     .all();
   const isDrawn = db.prepare<[Id], 1>("SELECT 1 FROM images WHERE id = ? AND origin = 'ai'").pluck();
@@ -82,7 +83,7 @@ const openForSearch = (db: Db): void => {
       const inPlace = new Set(blocks.map(({ id }) => id));
       const open = wishes.filter(({ blockId }) => !inPlace.has(blockId));
       const isOld = open.some(({ searched }) => searched && searched !== SEARCH_VERSION);
-      if (!isOld || wishes.length - open.length >= ENOUGH) continue;
+      if (!isOld || wishes.length - open.length >= rulesOf(db, recap.bookId).picturesPerRecap) continue;
       for (const wish of open) {
         delete wish.searched;
         delete wish.found;
@@ -103,7 +104,7 @@ const openForReview = (services: Services): void => {
   const recaps = db
     .prepare<[], { id: Id; chapterId: Id; body: string; wishes: string }>(
       `SELECT id, chapter_id AS chapterId, body, wishes FROM recaps
-       WHERE pictures_state = 'done' AND json_array_length(coalesce(wishes, '[]')) > 0`,
+       WHERE ${hasNewestLogic('book_id')} AND pictures_state = 'done' AND json_array_length(coalesce(wishes, '[]')) > 0`,
     )
     .all();
   const open = db.prepare("UPDATE recaps SET pictures_state = 'searching' WHERE id = ?");
@@ -185,7 +186,7 @@ const judgeAgain = ({ db, jobs }: { db: Db; jobs: Services['jobs'] }): void => {
        JOIN card_facts f ON f.card_id = c.id
        JOIN chapters ch ON ch.id = f.chapter_id
        JOIN reads r ON r.owner_id = c.owner_id AND r.chapter_id = ch.id
-       WHERE c.user_hero_image_id IS NULL AND c.user_hero_removed = 0
+       WHERE ${hasNewestLogic('ch.book_id')} AND c.user_hero_image_id IS NULL AND c.user_hero_removed = 0
          AND NOT EXISTS (SELECT 1 FROM picture_candidates p WHERE p.screen_file_id = i.screen_file_id)
        GROUP BY c.id`,
     )
@@ -215,14 +216,15 @@ const drawCardsAgain = (services: Services): void => {
        JOIN card_facts f ON f.card_id = c.id
        JOIN chapters ch ON ch.id = f.chapter_id
        JOIN reads r ON r.owner_id = c.owner_id AND r.chapter_id = ch.id
-       GROUP BY c.id`,
+       WHERE ${hasNewestLogic('ch.book_id')} GROUP BY c.id`,
     )
     .all();
   const wasSearched = db.prepare<[Id], 1>('SELECT 1 FROM picture_rounds WHERE card_id = ?').pluck();
   for (const { id, ownerId, bookId, chapterId } of cards) {
     const needsEarly = (cardId: Id) => wantsEarlyPicture(db, ownerId, cardId);
     // Words for ideas could not get a picture before, so no recap asked for one.
-    const isNew = () => cardsWithoutPicture(db, ownerId, [id]).length > 0 && !wasSearched.get(id);
+    const { searchFrom } = rulesOf(db, bookId);
+    const isNew = () => cardsWithoutPicture(db, ownerId, [id], searchFrom).length > 0 && !wasSearched.get(id);
     if (
       !hasPoorDrawing(db, id, painter) &&
       !(painter?.drawsFromPortraits && unprovenDrawings(db, id).length > 0) &&

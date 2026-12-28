@@ -13,6 +13,8 @@ Upload an EPUB, tick the chapters you have finished, and Epigraph writes recaps,
 | [Decisions](docs/DECISIONS.md) | What wins when documents disagree |
 | [Modules](docs/MODULES.md) | Where each part lives |
 | [AI services compared](docs/AI-COMPARISON.md) | Cost, quality and limits of each service |
+| [Versions and the way to 1.0](docs/RELEASE.md) | Numbers, quality checks, milestones |
+| [Changes](CHANGELOG.md) | What each version brought |
 | [Running it](deploy/README.md) | Installing, updating, backup and restore |
 
 ## What it does

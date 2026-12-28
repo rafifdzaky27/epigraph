@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { type Card, type Id, now, type RecapBody } from '@epigraph/shared';
+import { rulesOf } from '../ai-modes';
 import { type Db, nextRev, transact } from '../db/index';
 import { setDeps, visibleRow } from '../db/visible';
 import { POSITION } from '../db/visible-sql';
@@ -60,7 +61,9 @@ export const wantsEarlyPicture = (db: Db, ownerId: Id, cardId: Id): boolean => {
     .pluck()
     .get(EARLY_VERSION, cardId);
   const first = isOpen && firstChapterOf(db, ownerId, cardId);
-  return Boolean(first) && !cardIn(db, ownerId, cardId, first as Id)?.heroImageId;
+  if (!first) return false;
+  const bookId = db.prepare<[Id], Id>('SELECT book_id FROM chapters WHERE id = ?').pluck().get(first);
+  return rulesOf(db, bookId ?? null).drawsForStart && !cardIn(db, ownerId, cardId, first)?.heroImageId;
 };
 
 export const rememberEarly = (db: Db, cardId: Id): void => {

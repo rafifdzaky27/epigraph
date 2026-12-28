@@ -39,7 +39,16 @@ STYLE
 
 const MENTIONS = `- mentions: phrases in your own text that name a card or a mystery. "phrase" must be copied exactly from the text it belongs to. "ref" is the key of a known card or mystery, or the exact name or question of one you create here.`;
 
-export const RECAP_SYSTEM = `You write the notes of a reading companion. The reader has just finished one chapter of a novel and wants to understand it. The reader has read nothing after it.
+const SCENES = {
+  long: 'the longer version, scene by scene, for the reader who wants details. Several sentences for each scene. The title is a few plain words with a capital letter only at the start and in names.',
+  none: 'always an empty list.',
+};
+
+export const recapSystem = ({
+  hasScenes,
+}: {
+  hasScenes: boolean;
+}): string => `You write the notes of a reading companion. The reader has just finished one chapter of a novel and wants to understand it. The reader has read nothing after it.
 
 ${RULES}
 
@@ -47,7 +56,7 @@ FIELDS
 - summary: one or two sentences for a "Previously on" line.
 ${PARTS}
 - missed: two to four small things that are easy to miss: a detail, a contradiction, a link to something in <known>. State the detail. Do not say what it might lead to, and do not pick a detail only because it could matter later.
-- scenes: the longer version, scene by scene, for the reader who wants details. Several sentences for each scene. The title is a few plain words with a capital letter only at the start and in names.
+- scenes: ${hasScenes ? SCENES.long : SCENES.none}
 ${MENTIONS}
 - Reasons, order and roles: write "because", "to" or "so that" only when the text gives that reason. Keep the order in which things happen, and who says, suggests or does each of them.
 - cards: characters, places, groups, creatures, objects and terms that this chapter says something new about.

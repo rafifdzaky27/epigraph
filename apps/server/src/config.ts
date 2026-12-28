@@ -13,8 +13,8 @@ const Env = z
     AI_ENGINE: z.enum(['fake', 'cli', 'codex']).default('fake'),
     DRAWING_AI_ENGINE: z.preprocess(empty, z.enum(['cli', 'codex']).optional()),
     CLAUDE_CONFIG_DIR: optional,
-    CLAUDE_MODEL: z.preprocess(empty, z.string().default('sonnet')),
-    CLAUDE_MODEL_LIGHT: z.preprocess(empty, z.string().default('haiku')),
+    CLAUDE_MODEL: z.preprocess(empty, z.string().default('claude-sonnet-5-5')),
+    CLAUDE_MODEL_LIGHT: z.preprocess(empty, z.string().default('claude-haiku-5-5')),
     ACCESS_TEAM_DOMAIN: optional,
     ACCESS_AUDIENCE: optional,
     ACCESS_SYNC_AUDIENCE: optional,
@@ -71,7 +71,7 @@ export interface Config {
     /** Who orders and checks pictures. */
     drawingEngine: EngineKind;
     claudeConfigDir: string | null;
-    /** Model for each tier: an alias such as "sonnet" or a full model id. */
+    /** Model for each tier. A full id, because an alias such as "sonnet" moves on to a newer model by itself. */
     models: { main: string; light: string };
     /** Set when Codex does any of the work. `home` is the folder with its login. */
     codex: {

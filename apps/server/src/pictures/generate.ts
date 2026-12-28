@@ -8,9 +8,10 @@ import {
   type Image,
   SESSION_FOR_MANY_PICTURES,
 } from '@epigraph/shared';
+import { rulesOf } from '../ai-modes';
 import { nextRev, transact } from '../db/index';
 import { promptContext, visibleRow } from '../db/visible';
-import { hasManyPictures, JobError, type JobHandler, type JobRun } from '../jobs/index';
+import { hasManyPictures, JobError, type JobHandler, type JobRun, recordCall } from '../jobs/index';
 import { drawingEngineOf, type Services } from '../services';
 import { writeBrief } from './brief';
 import { checkPictures, USABLE_FIT, type Verdict } from './check';
@@ -50,7 +51,6 @@ const LIMITS_MAX_AGE_MS = 3 * 60_000;
 const DIFFERENT = 14;
 const VERY_CLOSE = 10;
 /** A small model often draws an extra arm or head. So many tries for one that is right. */
-const DRAWING_TRIES = 3;
 /** Of the daily requests, half are for pictures that the reader asks for. */
 const KEPT_FOR_READER = 0.5;
 
@@ -201,7 +201,23 @@ const generateAll = async (
     for (let attempt = 0; attempt < 2 && !quotaReached; attempt++) {
       requireTicked(services.db, run.ownerId, needs);
       const seed = randomInt(2 ** 31);
+      const started = Date.now();
       const answer = await painter.draw({ ...request, seed }, run.signal);
+      if (services.db.open) {
+        recordCall(services.db, {
+          ownerId: run.ownerId,
+          jobId: run.id,
+          bookId: run.bookId,
+          engine: painter.name,
+          task: 'drawing',
+          tier: 'main',
+          effort: null,
+          failure: answer.ok ? null : answer.reason,
+          usage: null,
+          durationMs: Date.now() - started,
+          windows: [],
+        });
+      }
       if (!answer.ok) {
         quotaReached ||= answer.reason === 'quota';
         continue;
@@ -377,9 +393,10 @@ const drawOne = async (
   if (painter.account()) await requireRoom(services, painter);
   else requireQuota(services, run.ownerId);
   const world = await worldFor(services, run, subject, [subject.name, ...order.lines].join(' '));
+  const { drawingTries } = rulesOf(services.db, run.bookId);
   let refusal: string | null = null;
   let told = await tell(services, run, subject, order, portraits, null, world);
-  for (let attempt = 0; attempt < DRAWING_TRIES; attempt++) {
+  for (let attempt = 0; attempt < drawingTries; attempt++) {
     // The same words lead to the same mistake.
     if (refusal) told = await tell(services, run, subject, order, portraits, refusal, world);
     if (!told) return null;

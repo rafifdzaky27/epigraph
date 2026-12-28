@@ -524,7 +524,15 @@ const ThisDevice = () => {
         }
         trailing={pending > 0 ? `${pending} to send` : undefined}
       />
-      <Setting name="Version" trailing={session?.version.slice(0, 12)} />
+      <Setting
+        name="Version"
+        detail={
+          session?.aiLogic
+            ? `New books get AI logic ${session.aiLogic}. Build ${session.version.slice(0, 7)}`
+            : undefined
+        }
+        trailing={session?.release.startsWith('0.') ? `${session.release} beta` : session?.release}
+      />
     </>
   );
 };

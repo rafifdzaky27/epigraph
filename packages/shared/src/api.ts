@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { BookPicture, Chapter, Image, ImageFiles, Question, Series } from './entities';
-import { ChapterKind, ImageOrigin, type ImageVariant } from './enums';
+import { AiMode, ChapterKind, ImageOrigin, type ImageVariant } from './enums';
 import { ErrorCode } from './errors';
 import { Id, SeriesPlace, Timestamp } from './ids';
 import { OpsRequest, OpsResponse } from './ops';
@@ -39,7 +39,14 @@ export const Session = z.object({
   authMode: z.enum(['dev', 'access']),
   /** A demo account cannot ask freely or upload. The interface explains it instead of hiding it. */
   features: z.object({ ask: z.boolean(), upload: z.boolean(), generatePictures: z.boolean() }),
+  /** The commit that runs. */
   version: z.string(),
+  /**
+   * Its number in CHANGELOG.md, and the number of the AI logic that new books get. A device that starts offline
+   * after an update still holds the session of the version before.
+   */
+  release: z.string().default(''),
+  aiLogic: z.int().default(0),
 });
 export type Session = z.infer<typeof Session>;
 
@@ -79,6 +86,10 @@ export const BookDraft = z.object({
   /** From the metadata of the file, when it names a series. */
   suggestedSeries: SuggestedSeries.nullable(),
   chapters: z.array(DraftChapter).min(1),
+  /** The names of the services that write and draw. */
+  services: z.object({ text: z.string(), pictures: z.string() }),
+  /** Estimated shares of a week of those services, for the whole book. 1 is a full week. */
+  estimates: z.array(z.object({ mode: AiMode, text: z.number().min(0), pictures: z.number().min(0) })),
 });
 export type BookDraft = z.infer<typeof BookDraft>;
 
@@ -104,8 +115,26 @@ export const ConfirmBook = z.object({
   ),
   /** "Where are you now?" Empty for "I have not started yet". Single chapters may be missing. */
   readChapterIds: z.array(Id),
+  aiMode: AiMode,
 });
 export type ConfirmBook = z.infer<typeof ConfirmBook>;
+
+/** What the AI did for one book. */
+export const BookUsage = z.object({
+  mode: AiMode,
+  /** Recaps so far. */
+  recaps: z.int().min(0),
+  services: z.array(
+    z.object({
+      name: z.string(),
+      calls: z.int().min(0),
+      drawings: z.int().min(0),
+      /** Estimated share of a week. */
+      share: z.number().min(0),
+    }),
+  ),
+});
+export type BookUsage = z.infer<typeof BookUsage>;
 
 export const PictureTarget = z.discriminatedUnion('type', [
   z.object({ type: z.literal('card'), cardId: Id }),
@@ -209,6 +238,7 @@ export const api = {
   }),
   /** Only for drafts. A confirmed book answers with conflict. */
   discardDraft: define({ method: 'DELETE', path: '/api/books/:id/draft', params: ById, response: Ok }),
+  bookUsage: define({ method: 'GET', path: '/api/books/:id/usage', params: ById, response: BookUsage }),
   /** Takes a confirmed book off every device, with everything made from it. */
   removeBook: define({ method: 'DELETE', path: '/api/books/:id', params: ById, response: Ok }),
   listSeries: define({

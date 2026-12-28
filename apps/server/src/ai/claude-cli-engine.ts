@@ -161,8 +161,7 @@ export class ClaudeCliEngine implements AiEngine {
       bin,
       [
         ['-p', '--model', models[request.tier]],
-        // Smaller models do not all know effort levels.
-        request.tier === 'main' ? ['--effort', 'medium'] : [],
+        ['--effort', request.effort ?? 'medium'],
         ['--tools', '', '--strict-mcp-config', '--setting-sources', ''],
         ['--disable-slash-commands', '--no-session-persistence', '--permission-prompts', 'none'],
         ['--system-prompt', request.system, '--json-schema', schema],

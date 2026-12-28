@@ -9,7 +9,6 @@ import { distance } from './prepare';
 import { SAME_PICTURE } from './search';
 
 /** With fewer pictures than this, a recap gets a drawing of a moment that nobody has painted. */
-export const ENOUGH = 2;
 /** At least so many other recaps stand between two that show the same picture. In most books it comes only once. */
 const RECAPS_BETWEEN = 100;
 

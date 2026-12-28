@@ -74,7 +74,7 @@ With the same login Codex can also do what an AI reads and writes. `DRAWING_AI_E
 
 ## Updating and going back
 
-`deploy/deploy.sh SERVER` needs a clean commit. It builds the image here, copies it over SSH, backs up, starts the new version and waits about 90 seconds for it to answer with its commit. If it does not, the previous version and its Compose file are started again.
+`deploy/deploy.sh SERVER` needs a clean commit. It builds the image here, sends what differs from the running one with rsync, backs up, starts the new version and waits about 90 seconds for it to answer with its commit. If it does not, the previous version and its Compose file are started again.
 
 Migrations only add, so an older version runs on the newer database. To go back by hand:
 

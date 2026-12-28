@@ -194,6 +194,7 @@ const bookImport: BookImport = {
     await device.request(api.confirmBook, { params: { id }, body: input });
     await device.sync();
   },
+  usage: (id) => device.request(api.bookUsage, { params: { id } }),
   series: async () => (await device.request(api.listSeries)).series,
   findSeries: async (id) => (await device.request(api.findSeries, { params: { id } })).series,
   changeSeries: async (id, series) => {

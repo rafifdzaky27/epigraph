@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { visibleRow } from '../db/visible';
 import { JobError } from '../jobs/index';
 import type { Services } from '../services';
-import { checkPictures, screenPictures, USABLE_FIT, type Verdict } from './check';
+import { checkPictures, FINALISTS, FIRST_LOOK, screenPictures, USABLE_FIT, type Verdict } from './check';
 import { download } from './download';
 import { createRanking } from './named';
 import { distance, type Prepared, preparePicture } from './prepare';
@@ -143,6 +143,9 @@ export const searchWeb = async (
 
 export interface FoundPicture extends Verdict {
   picture: Prepared;
+  /** Where the picture itself lies, and what the search calls it. */
+  address: string;
+  title: string | null;
   artist: string | null;
   sourceName: string;
   sourceUrl: string;
@@ -200,14 +203,17 @@ export const findFanArt = async (
     taken?: readonly string[];
     /** Hears about every picture that is not used. */
     onRefused?: (address: string, isFinal: boolean) => void;
-    /** The reader looks at all results of an own search, so the main model judges each. */
-    isOwnSearch?: boolean;
+    /**
+     * Who looks: the small model at all and the main one at the best (`both`), only the small one, whose answer
+     * needs `lookAgain`, or the main one at each, because the reader sees all results of an own search.
+     */
+    look?: 'both' | 'first' | 'main';
     /** Addresses that were tried before. They are left out, and the new ones are added. */
     seen?: Set<string>;
   },
 ): Promise<FoundPicture[]> => {
   const { limit, fresh = false, signal, queries = [subject.query], seen = new Set() } = options;
-  const { keep = () => true, taken = [], onRefused, isOwnSearch = false } = options;
+  const { keep = () => true, taken = [], onRefused, look = 'both' } = options;
   const check = () => requireTicked(services.db, ownerId, chaptersOf(subject));
   const search = { fresh, check, ...(signal && { signal }) };
   const rank = createRanking(services.db, ownerId, subject.bookId, queries);
@@ -228,13 +234,12 @@ export const findFanArt = async (
       if (!isCopy) loaded.push(item);
     }
   }
-  const look = isOwnSearch ? checkPictures : screenPictures;
-  const verdicts = await look(
+  const verdicts = await (look === 'both' ? screenPictures : checkPictures)(
     services,
     ownerId,
     subject,
     loaded.map(({ hit, picture }) => ({ data: picture.screen, title: hit.title, page: hit.page })),
-    signal && { signal },
+    { ...(signal && { signal }), ...(look === 'first' && FIRST_LOOK) },
   );
   return loaded.flatMap(({ hit, picture }, index): FoundPicture[] => {
     const verdict = verdicts[index];
@@ -246,11 +251,41 @@ export const findFanArt = async (
       {
         ...verdict,
         picture,
+        address: hit.image,
+        title: hit.title,
         artist: hit.artist,
         sourceName: new URL(hit.page).hostname.replace(/^www\./, ''),
         sourceUrl: hit.page,
       },
     ];
+  });
+};
+
+/**
+ * The look of the main model at the best of `found`, which it takes out of the list. The small one has let them
+ * through, and both together accept almost nothing wrong. Unrelated ones are left out.
+ */
+export const lookAgain = async (
+  services: Services,
+  ownerId: Id,
+  subject: Subject,
+  found: FoundPicture[],
+  options: { signal?: AbortSignal; onRefused?: (address: string, isFinal: boolean) => void },
+): Promise<FoundPicture[]> => {
+  const best = found.sort((a, b) => b.fit - a.fit).splice(0, FINALISTS);
+  const verdicts = await checkPictures(
+    services,
+    ownerId,
+    subject,
+    best.map(({ picture, title, sourceUrl }) => ({ data: picture.screen, title, page: sourceUrl })),
+    options.signal && { signal: options.signal },
+  );
+  return best.flatMap((item, index) => {
+    const verdict = verdicts[index];
+    if (!verdict || verdict.verdict !== 'safe' || verdict.fit < USABLE_FIT) {
+      options.onRefused?.(item.address, verdict?.verdict === 'unrelated');
+    }
+    return verdict && verdict.verdict !== 'unrelated' ? [{ ...item, ...verdict }] : [];
   });
 };
 

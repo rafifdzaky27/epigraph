@@ -45,6 +45,11 @@ export const IMAGE_VARIANTS = ['blur', 'thumb', 'screen', 'original'] as const;
 export const ImageVariant = z.enum(IMAGE_VARIANTS);
 export type ImageVariant = z.infer<typeof ImageVariant>;
 
+/** How much AI work a book gets, chosen when it is added. */
+export const AI_MODES = ['low', 'medium', 'high'] as const;
+export const AiMode = z.enum(AI_MODES);
+export type AiMode = z.infer<typeof AiMode>;
+
 export const Origin = z.enum(['ai', 'user']);
 export type Origin = z.infer<typeof Origin>;
 

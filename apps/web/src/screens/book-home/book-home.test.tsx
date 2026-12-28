@@ -234,10 +234,23 @@ it('says that a wrong address is no book', () => {
   expect(screen.getByRole('link', { name: 'Open library' })).toHaveAttribute('href', paths.library());
 });
 
-it('asks before it removes a book, and Keep changes nothing', async () => {
+it('tells what the book has used, asks before it removes it, and Keep changes nothing', async () => {
   const remove = vi.fn(async () => undefined);
-  vi.mocked(useBookImport).mockReturnValue({ remove } as unknown as ReturnType<typeof useBookImport>);
+  const usage = vi.fn(async () => ({
+    mode: 'medium' as const,
+    recaps: 12,
+    services: [
+      { name: 'Claude', calls: 40, drawings: 0, share: 0.021 },
+      { name: 'Codex', calls: 9, drawings: 4, share: 0.004 },
+    ],
+  }));
+  vi.mocked(useBookImport).mockReturnValue({ remove, usage } as unknown as ReturnType<typeof useBookImport>);
   open();
+  expect(
+    await screen.findByText(
+      'Medium AI use. 12 recaps took about 2% of a week of Claude and less than 1% of a week of Codex so far.',
+    ),
+  ).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Remove book' }));
   await userEvent.click(screen.getByRole('button', { name: 'Keep book' }));
   expect(remove).not.toHaveBeenCalled();

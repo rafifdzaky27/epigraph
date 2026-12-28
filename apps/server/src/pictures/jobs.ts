@@ -11,6 +11,7 @@ import {
   type RecapBody,
   sureNames,
 } from '@epigraph/shared';
+import { rulesOf } from '../ai-modes';
 import { holdsName } from '../db/holds-name';
 import { type Db, nextRev, transact } from '../db/index';
 import { visibleIds, visibleRow } from '../db/visible';
@@ -50,10 +51,10 @@ import { createNamedTest } from './named';
 import { oldDrawings } from './old-drawings';
 import { removeOrnaments } from './ornaments';
 import { painterOf } from './painter';
-import { ENOUGH, nameIn, recapsOf, spreadPictures } from './recap-pictures';
+import { nameIn, recapsOf, spreadPictures } from './recap-pictures';
 import { beginRequest, finishRequest, isRepeated } from './requests';
 import { isAmong, paintingOf, paintingsNear } from './same';
-import { type FoundPicture, findFanArt, storeFanArt } from './search';
+import { type FoundPicture, findFanArt, lookAgain, storeFanArt } from './search';
 import {
   forgetSearch,
   refusedAddresses,
@@ -82,7 +83,7 @@ export const runSearchJob: JobHandler = async (run, services) => {
   const found = await findFanArt(services, run.ownerId, subject, {
     limit: SEARCH_LIMIT,
     fresh: isRepeated(db, run.ownerId, request.id),
-    isOwnSearch: true,
+    look: 'main',
     signal: run.signal,
   });
   await finishRequest(
@@ -255,15 +256,32 @@ const fanArtFor = async (
   if (!config.pictures.searxngUrl) return { imageId: null, left: 0 };
   const subject = wishSubject(db, run.ownerId, recap, wish);
   const seen = new Set<string>();
+  /** The small model let these through, and the main one has not seen them. */
+  const waiting: FoundPicture[] = [];
   const usable: FoundPicture[] = [];
   let left = 0;
-  for (const query of new Set([subject.query, ...(subject.otherQueries ?? [])])) {
-    const options = { limit: MOMENT_LIMIT, signal: run.signal, queries: [query], seen };
-    const found = await findFanArt(services, run.ownerId, subject, options);
+  const sort = (found: FoundPicture[], into: FoundPicture[]) => {
     left += found.filter((item) => item.verdict === 'doubtful').length;
-    usable.push(...found.filter((item) => item.verdict === 'safe' && item.fit >= USABLE_FIT));
+    into.push(...found.filter((item) => item.verdict === 'safe' && item.fit >= USABLE_FIT));
+  };
+  const judge = async () =>
+    sort(await lookAgain(services, run.ownerId, subject, waiting, { signal: run.signal }), usable);
+  const { otherQueries } = rulesOf(db, recap.bookId);
+  for (const query of new Set([subject.query, ...(subject.otherQueries ?? []).slice(0, otherQueries)])) {
+    const options = {
+      limit: MOMENT_LIMIT,
+      signal: run.signal,
+      queries: [query],
+      seen,
+      look: 'first',
+    } as const;
+    sort(await findFanArt(services, run.ownerId, subject, options), waiting);
+    // A weak picture waits until all words were tried, because the next ones may find a better one.
+    if (!waiting.some((item) => item.fit >= GOOD_FIT)) continue;
+    await judge();
     if (usable.some((item) => item.fit >= GOOD_FIT)) break;
   }
+  if (usable.length === 0) await judge();
   const near = usable.length > 0 ? await paintingsNear(services, run.ownerId, recap, wish.blockId) : [];
   for (const item of usable.sort((a, b) => b.fit - a.fit).slice(0, KEEP_FOR_CARD)) {
     const painting = await paintingOf(item.picture.thumb);
@@ -299,7 +317,8 @@ const fanArtOfCard = async (
   const { db } = services;
   const isMain = card.facts.length >= MAIN_FACTS;
   const lookAt = isMain ? LOOK_AT.main : LOOK_AT.other;
-  const words = [subject.query, ...(subject.otherQueries ?? [])];
+  const others = isMain ? rulesOf(db, run.bookId).otherQueries : undefined;
+  const words = [subject.query, ...(subject.otherQueries ?? []).slice(0, others)];
   const options = {
     limit: CARD_BATCH,
     signal: run.signal,
@@ -309,15 +328,27 @@ const fanArtOfCard = async (
     ...(card.kind === 'character' &&
       !isMain && { keep: createNamedTest(db, run.ownerId, subject.bookId, card) }),
   };
+  const goal = goalOf(card.facts.length);
+  /** The small model let these through, and the main one has not seen them. */
+  const waiting: FoundPicture[] = [];
   const faces: FoundPicture[] = [];
+  const judge = async () => {
+    const judged = await lookAgain(services, run.ownerId, subject, waiting, options);
+    faces.push(...facesFor(db, run.ownerId, card.id, judged));
+    faces.sort((a, b) => b.fit - a.fit);
+  };
   for (const queries of isMain ? words.map((query) => [query]) : [words]) {
     try {
       for (let looked = 0; looked < lookAt; looked += CARD_BATCH) {
         const before = options.seen.size;
-        const found = await findFanArt(services, run.ownerId, subject, { ...options, queries });
-        faces.push(...facesFor(db, run.ownerId, card.id, found));
-        faces.sort((a, b) => b.fit - a.fit);
-        if ((faces[0]?.fit ?? 0) >= goalOf(card.facts.length)) return faces.slice(0, KEEP_FOR_CARD);
+        const found = await findFanArt(services, run.ownerId, subject, {
+          ...options,
+          queries,
+          look: 'first',
+        });
+        waiting.push(...facesFor(db, run.ownerId, card.id, found));
+        if (waiting.some(({ fit }) => fit >= goal)) await judge();
+        if ((faces[0]?.fit ?? 0) >= goal) return faces.slice(0, KEEP_FOR_CARD);
         if (options.seen.size === before) break;
       }
     } catch (error) {
@@ -327,6 +358,7 @@ const fanArtOfCard = async (
       throw new JobError('search_blocked', { waitUntil });
     }
   }
+  if (faces.length === 0) await judge();
   return faces.slice(0, KEEP_FOR_CARD);
 };
 
@@ -439,7 +471,9 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
   )
     return;
   // A card that only waits for its drawing was searched before.
-  const isSearched = config.pictures.searxngUrl !== null && (isWanted || hero !== undefined);
+  const { searchFrom, drawFrom } = rulesOf(db, run.bookId);
+  const isKnownEnough = card.facts.length >= searchFrom;
+  const isSearched = config.pictures.searxngUrl !== null && isKnownEnough && (isWanted || hero !== undefined);
   const extra = card.facts.length < MAIN_FACTS;
   if (isSearched) leaveRoomThisWeek(services, { extra });
   const found = isSearched ? await fanArtOfCard(run, services, subject, card) : [];
@@ -457,7 +491,7 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
     events.publish(run.ownerId, { type: 'sync', rev: takeFromCard(db, run.ownerId, cardId, poor) });
   }
   const old = find()?.heroImageId;
-  if (old && !isPoorlyDrawn()) return;
+  if ((old && !isPoorlyDrawn()) || card.facts.length < drawFrom) return;
 
   leaveRoomThisWeek({ db, engine: drawingEngineOf(services) }, { extra });
   const drawn = await drawCard(services, run, subject, card);
@@ -725,6 +759,7 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
   const placed: Placed[] = [];
   const inPlace = new Set(body?.blocks.map((block) => block.id));
   const wishes = pictureWishes(db, run.ownerId, recap.id);
+  const rules = rulesOf(db, recap.bookId);
   let left = body?.doubtfulPictures ?? 0;
   if (body) {
     const late = lateWishes(db, recap, body, wishes);
@@ -741,7 +776,14 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
   /** Pictures that somebody who has only come to this chapter does not see. They explain nothing there. */
   const late = body ? lateWishes(db, recap, body, wishes, { withTried: true }) : [];
 
-  /** False when the recap was hidden meanwhile. */
+  /** Stores what there is so far. A drawing takes minutes, and a restart or an error must not lose it. */
+  const save = (state: 'done' | 'searching') => {
+    const rev = placePictures(db, run.ownerId, recap.id, placed, wishes, left, state);
+    if (rev === null) return;
+    events.publish(run.ownerId, { type: 'sync', rev: spreadPictures(db, run.ownerId) ?? rev });
+  };
+
+  /** Null when the recap was hidden meanwhile. */
   const fill = async (
     wish: PictureWish,
     find: (used: ReadonlySet<Id>) => Promise<Found>,
@@ -772,7 +814,10 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
   };
 
   // The first recaps asked for faces. Those stand in the list of people now.
-  const open = wishes.filter(({ blockId, subject }) => !inPlace.has(blockId) && subject !== 'character');
+  const open = wishes
+    .filter(({ subject }) => subject !== 'character')
+    .slice(0, rules.wishes)
+    .filter(({ blockId }) => !inPlace.has(blockId));
   for (const wish of open.filter(({ searched }) => !searched)) {
     const result = await fill(wish, async (used) => {
       const ofBook = await bookPicture(services, run, recap, wish, used);
@@ -786,6 +831,8 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
     if (!result) return;
     if (result.ended) wish.searched = SEARCH_VERSION;
     left += result.left;
+    // Each search costs several looks, and a limit in the next one must not lose it.
+    save('searching');
   }
 
   const visuals = body?.blocks.filter((block) => block.type !== 'text') ?? [];
@@ -809,12 +856,6 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
     }
   }
 
-  /** Stores what there is so far. A drawing takes minutes, and a restart or an error must not lose it. */
-  const save = (state: 'done' | 'searching') => {
-    const rev = placePictures(db, run.ownerId, recap.id, placed, wishes, left, state);
-    if (rev === null) return;
-    events.publish(run.ownerId, { type: 'sync', rev: spreadPictures(db, run.ownerId) ?? rev });
-  };
   if (placed.length > 0) save('searching');
 
   let noQuota: JobError | null = null;
@@ -822,7 +863,7 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
     wishes.filter((wish) => inPlace.has(wish.blockId) && !late.includes(wish)).length + fromWishes();
   const fromWishes = () => placed.filter(({ wish }) => wishes.includes(wish)).length;
   for (const wish of open) {
-    if (noQuota || explains() >= ENOUGH || room() <= 0) break;
+    if (noQuota || explains() >= rules.picturesPerRecap || room() <= 0) break;
     if (!wish.drawing || placed.some((item) => item.wish === wish)) continue;
     const { drawing } = wish;
     try {
@@ -875,7 +916,7 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
   }
   save(noQuota ? 'searching' : 'done');
   transact(db, () => {
-    for (const cardId of cardsWithoutPicture(db, run.ownerId, body?.cardIds ?? [])) {
+    for (const cardId of cardsWithoutPicture(db, run.ownerId, body?.cardIds ?? [], rules.searchFrom)) {
       jobs.enqueue(run.ownerId, {
         kind: 'recap_pictures',
         bookId: recap.bookId,

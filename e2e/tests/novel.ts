@@ -34,11 +34,12 @@ export const tickToChapter4 = async (page: Page, title = TITLE) => {
   await tickOf(page, 'Chapter 4').check({ force: true });
   await expect(page.getByText(titleOf(4))).toBeVisible();
   await expect(page.getByText(titleOf(5))).toHaveCount(0);
-  await page.getByRole('button', { name: 'Save, read up to Chapter 4' }).click();
+  await page.getByRole('button', { name: 'Continue, read up to Chapter 4' }).click();
+  await page.getByRole('button', { name: 'Add this book' }).click();
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
 };
 
-/** Adds the fixture novel through the four steps, read up to Chapter 4. */
+/** Adds the fixture novel through all steps, read up to Chapter 4. */
 export const addNovel = async (page: Page) => {
   await uploadNovel(page, novelFile());
   await page.getByRole('button', { name: 'Continue' }).click();

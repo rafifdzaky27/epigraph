@@ -2,6 +2,7 @@ import type {
   Book,
   BookDraft,
   BookStory,
+  BookUsage,
   Card,
   CardKind,
   Chapter,
@@ -191,6 +192,8 @@ export interface BookImport {
   /** Takes a book of the library away, on every device. */
   remove(bookId: Id): Promise<void>;
   confirm(bookId: Id, input: ConfirmBook): Promise<void>;
+  /** What the AI did for a book so far. */
+  usage(bookId: Id): Promise<BookUsage>;
   series(): Promise<SeriesInLibrary[]>;
   /** Asks free catalogues on the internet. Null when none of them knows. */
   findSeries(bookId: Id): Promise<SuggestedSeries | null>;

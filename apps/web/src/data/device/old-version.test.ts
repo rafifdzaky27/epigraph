@@ -1,4 +1,4 @@
-import { type Book, newId, type OpInput } from '@epigraph/shared';
+import { type Book, newId, type OpInput, Session } from '@epigraph/shared';
 import { allOrds, fixtureIds } from '@epigraph/shared/fixtures/tiny-novel';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { storeTinyNovel } from '../../../../server/src/db/visible-fixture';
@@ -72,6 +72,16 @@ const useVersion1 = async (...ops: OpInput[]) => {
   db.close();
   return before;
 };
+
+it('still knows the reader without a connection when the session was saved by an earlier version', () => {
+  const saved = {
+    user: { id: newId(), name: 'Reader', email: 'reader@example.org' },
+    authMode: 'access',
+    features: { ask: true, upload: true, generatePictures: true },
+    version: 'abc',
+  };
+  expect(Session.parse(saved)).toMatchObject(saved);
+});
 
 describe('the first start after an update from version 1', () => {
   it('shows the same library without a connection, and keeps and sends what was waiting', async () => {

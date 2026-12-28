@@ -1,5 +1,6 @@
 import {
   type AiAudit,
+  type AiMode,
   type AiRecap,
   type Block,
   type Id,
@@ -28,13 +29,13 @@ import { describe, expect, it } from 'vitest';
 import type { AiRequest, FakeEngineOptions } from '../ai/index';
 import type { Db } from '../db/index';
 import { changedRows, setDeps } from '../db/visible';
-import { insertRow } from '../db/visible-fixture';
+import { insertRow, storeTinyNovel } from '../db/visible-fixture';
 import { JobError } from '../jobs/index';
 import { createTestServices, type TestServices } from '../testing/index';
 import { auditContent } from './audit';
 import { planOutdated } from './outdated';
 import { runRecapJob } from './recap';
-import { reviewKey } from './review-plan';
+import { planReview, reviewKey } from './review-plan';
 import { pictureWishes } from './wishes';
 
 const AT = '2026-01-01T00:00:00.000Z';
@@ -480,6 +481,81 @@ describe('an engine that tells chapter 9 while only 5 chapters are ticked', () =
     expect(dataOf(rows, 'recap')).toMatchObject([{ body: null }]);
     expect(dataOf(rows, 'chapter')[0]?.recapState).toBe('held');
     expect(dataOf(rows, 'card')).toHaveLength(2);
+  });
+});
+
+describe('the mode of a book', () => {
+  const LEAK = 'Isolde is alive.';
+  /** Flags one point, one small thing and one summary of a card, and answers every second try. */
+  const flagging = (request: AiRequest<unknown>) => {
+    if (request.task === 'audit') {
+      const items = [...request.prompt.matchAll(/<item key="([^"]+)"[^>]*>([^<]*)<\/item>/g)];
+      return {
+        items: items
+          .filter(([, , text]) => text?.includes(LEAK))
+          .map(([, key]) => ({ key: key as string, verdict: 'leak' as const })),
+      };
+    }
+    if (isRewrite(request)) return { items: [] };
+    const good = base(1);
+    const quotes = good.points[0]?.quotes ?? [];
+    return {
+      ...good,
+      points: [...good.points, { title: 'More', text: LEAK, quotes, mentions: [], visual: null }],
+      missed: [...good.missed, { text: LEAK, quotes, mentions: [] }],
+      cards: good.cards.map((card, n) => (n === 0 ? { ...card, summary: LEAK } : card)),
+    };
+  };
+  const inMode = async (mode: AiMode) => {
+    const { services, db, ownerId } = setup([0, 1], { answer: flagging });
+    db.prepare('UPDATE books SET ai_mode = ?').run(mode);
+    await recap(services, ownerId, 1);
+    const second = services.engine.calls.find(isRewrite)?.prompt ?? '';
+    return {
+      wantsScenes: !services.engine.calls[0]?.system.includes('scenes: always an empty list'),
+      again: [...second.matchAll(/<item key="(\w+)/g)].map(([, part]) => part).sort(),
+      stamp: db.prepare('SELECT ai_mode AS mode, ai_logic AS logic FROM recaps').get(),
+      stored: JSON.stringify(rowsOf(db, ownerId)),
+    };
+  };
+
+  it('decides how much is written, and never lets a flagged sentence through', async () => {
+    const [low, medium, high] = [await inMode('low'), await inMode('medium'), await inMode('high')];
+    expect(low).toMatchObject({ wantsScenes: false, again: ['cards'], stamp: { mode: 'low', logic: 1 } });
+    expect(medium).toMatchObject({ wantsScenes: true, again: ['cards', 'points'] });
+    expect(high).toMatchObject({ wantsScenes: true, again: ['cards', 'missed', 'points'] });
+    for (const { stored } of [low, medium, high]) expect(stored).not.toContain(LEAK);
+  });
+
+  it('asks the check once more when its answer has the wrong form', async () => {
+    let answers = 0;
+    const { services, db, ownerId } = setup([0, 1], {
+      fail: ({ task }) => {
+        if (task !== 'audit') return null;
+        answers += 1;
+        return answers === 1 ? 'bad_output' : null;
+      },
+    });
+    await recap(services, ownerId, 1);
+    expect(countOf(db, 'recaps')).toBe(1);
+    expect(services.engine.calls.filter(({ task }) => task === 'recap')).toHaveLength(1);
+  });
+
+  it('looks at the whole book when it is finished, however few recaps are new', () => {
+    const plans = (read: number[]) => {
+      const { services, db, ownerId } = createTestServices();
+      storeTinyNovel(db, ownerId, read);
+      db.prepare("UPDATE books SET ai_mode = 'low'").run();
+      db.prepare("UPDATE recaps SET created_at = '2026-01-02T00:00:00.000Z'").run();
+      db.prepare(
+        `INSERT INTO jobs (id, owner_id, kind, priority, book_id, dedupe_key, state, created_at)
+         VALUES ('019c0000-0009-7000-8000-000000000001', ?, 'recap', 0, ?, ?, 'done', '2026-01-01T00:00:00.000Z')`,
+      ).run(ownerId, fixtureIds.book, reviewKey(fixtureIds.book));
+      planReview(services, ownerId, fixtureIds.book);
+      return services.jobs.added.length;
+    };
+    expect(plans(allOrds(5))).toBe(0);
+    expect(plans(allOrds())).toBe(1);
   });
 });
 

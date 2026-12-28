@@ -187,6 +187,20 @@ These win over the design specification and the research notes when they disagre
 - The series comes from the file. Without it the server asks Wikidata by title and author, then the own search engine once. Both only suggest, and the reader confirms. Without `WIKIDATA_URL` and `SEARXNG_URL` nothing is asked.
 - Outside a book, a chapter is named with its book: "Book 2.5, Chapter 3".
 
+## AI use of a book
+
+| Topic | Decision |
+| --- | --- |
+| Modes | Low, Medium and High, chosen as the last step of Add book and stored in `books.ai_mode`. Fixed for the book, because a change in the middle would mix two kinds of recaps. `MODE_RULES` in `ai-modes.ts` is the only place with the differences |
+| What no mode touches | Ticks, quote check, name check, spoiler check and both looks at fan art. A cheaper mode says and shows less, and is not wrong more often |
+| Low | No scene by scene version. Two wishes of a recap are searched, with one set of words. Cards from four facts on get fan art and are never drawn |
+| Medium | Full recaps. Cards from two facts on are searched, and from four on drawn when there is no fan art |
+| High | Everything, as before the modes. Books that were there already have this mode |
+| Look at the whole book | Every 25, 12 or 8 recaps, and always when the last chapter has its recap |
+| Effort | `medium` for all calls of Claude, `low` for the first look at fan art |
+| New logic | Work for old books starts only when their `ai_logic` is the newest one. So an update by itself starts no AI work for them |
+| Use of a book | `ai_calls` stores book, mode, logic and effort of every call, and each drawing. Claude: tokens at API prices as a part of a week. Codex tells no tokens for drawings, so its share is an estimate for each call and drawing |
+
 ## Removing a book
 
 - "Remove book" stands at the end of Home and always asks first. It needs a connection.

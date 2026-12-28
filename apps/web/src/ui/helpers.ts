@@ -46,3 +46,13 @@ export const formatMoment = (iso: string, now = new Date()): string => {
   if (date.toDateString() === now.toDateString()) return time;
   return `${date.toLocaleDateString('en-GB', { weekday: 'short' })} ${time}`;
 };
+
+/** "about 13% of a week of Claude", or "about 1.4 weeks of Claude" when a week is not enough. */
+export const shareText = (service: string, share: number): string => {
+  if (share > 1) return `about ${share.toFixed(1)} weeks of ${service}`;
+  const percent = Math.round(share * 100);
+  return `${percent === 0 ? 'less than 1' : `about ${percent}`}% of a week of ${service}`;
+};
+
+/** Words of the book in quotation marks. Dialogue brings its own. */
+export const quoted = (quote: string): string => (/^["“]|["”]$/.test(quote) ? quote : `“${quote}”`);

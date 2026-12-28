@@ -228,6 +228,9 @@
   }
 }
 
+.use {
+  padding-top: 24px;
+}
 .remove {
   display: grid;
   gap: 12px;

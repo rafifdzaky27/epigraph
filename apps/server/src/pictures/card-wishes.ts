@@ -56,9 +56,10 @@ export const hasPoorDrawing = (db: Db, cardId: Id, painter: Painter | null): boo
     .get(cardId, painter.name) !== undefined;
 
 /**
- * Cards of a recap that need a picture: without any, or with a drawing for which fan art may be found now.
+ * Cards of a recap that need a picture: without any, or with a drawing for which fan art may be found now. Those
+ * with fewer facts than `searchFrom` have to wait.
  */
-export const cardsWithoutPicture = (db: Db, ownerId: Id, cardIds: readonly Id[]): Id[] => {
+export const cardsWithoutPicture = (db: Db, ownerId: Id, cardIds: readonly Id[], searchFrom = 0): Id[] => {
   const chosen = db
     .prepare<[Id], number>(
       'SELECT user_hero_removed = 1 OR user_hero_image_id IS NOT NULL FROM cards WHERE id = ?',
@@ -66,7 +67,7 @@ export const cardsWithoutPicture = (db: Db, ownerId: Id, cardIds: readonly Id[])
     .pluck();
   return cardIds.filter((id) => {
     const card = visibleRow(db, ownerId, 'card', id)?.data;
-    if (!card || chosen.get(id) === 1) return false;
+    if (!card || chosen.get(id) === 1 || card.facts.length < searchFrom) return false;
     return (!card.heroImageId || isDrawn(db, card.heroImageId)) && wantsSearch(db, card);
   });
 };

@@ -1,6 +1,8 @@
 import { ApiError, api, newId, now } from '@epigraph/shared';
 import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
+import release from '../../../../package.json' with { type: 'json' };
+import { AI_LOGIC } from '../ai-modes';
 import type { Config } from '../config';
 import { type Db, nextRev, transact } from '../db/index';
 import { type App, type AppEnv, route, type User } from '../http/route';
@@ -100,6 +102,8 @@ export const authRoutes = (app: App, services: Services): void => {
         generatePictures: painterOf(services) !== null || services.config.ai.engine === 'fake',
       },
       version: services.config.version,
+      release: release.version,
+      aiLogic: AI_LOGIC,
     };
   });
   route(app, api.renewSession, ({ c, query }) => {

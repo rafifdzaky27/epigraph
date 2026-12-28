@@ -60,7 +60,8 @@ test('a series grows out of order, with a novella between two books', async ({ p
   await page.getByRole('button', { name: 'Continue' }).click();
   // The reader has only begun it, so Home starts with the end of the book before.
   await tickOf(page, 'Prologue').check({ force: true });
-  await page.getByRole('button', { name: 'Save, read up to Prologue' }).click();
+  await page.getByRole('button', { name: 'Continue, read up to Prologue' }).click();
+  await page.getByRole('button', { name: 'Add this book' }).click();
   await expect(page.getByRole('heading', { name: NOVELLA, level: 1 })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'The story so far' })).toBeVisible();
   await expect(page.getByText(`${TITLE}, up to Chapter 4`)).toBeVisible();

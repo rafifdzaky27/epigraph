@@ -14,6 +14,7 @@ import {
 } from '../../ui';
 import { RefusedNotice } from '../notes/RefusedTexts';
 import { BookBlock } from './BookBlock';
+import { BookUse } from './BookUse';
 import styles from './book-home.module.css';
 import { RemoveBook } from './RemoveBook';
 import { Sections } from './Sections';
@@ -53,6 +54,7 @@ export const BookHome = () => {
             ) : (
               chapters && <Sections bookId={book.id} chapters={chapters} />
             )}
+            <BookUse bookId={book.id} />
             <RemoveBook book={book} />
           </div>
         </div>

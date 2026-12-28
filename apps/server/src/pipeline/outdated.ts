@@ -1,4 +1,5 @@
 import { type Id, RECAP_VERSION } from '@epigraph/shared';
+import { hasNewestLogic } from '../ai-modes';
 import type { Db } from '../db/index';
 import type { Services } from '../services';
 
@@ -24,7 +25,7 @@ export const planOutdated = ({ db, jobs }: Pick<Services, 'db' | 'jobs'>): void 
        JOIN reads r ON r.owner_id = x.owner_id AND r.chapter_id = x.chapter_id
        JOIN chapters ch ON ch.id = x.chapter_id AND ch.included = 1
        JOIN books b ON b.id = x.book_id AND b.state = 'active' AND b.deleted_at IS NULL
-       WHERE ${OUTDATED} AND NOT EXISTS (
+       WHERE ${OUTDATED} AND ${hasNewestLogic('b.id')} AND b.ai_mode <> 'low' AND NOT EXISTS (
          SELECT 1 FROM jobs j WHERE j.owner_id = x.owner_id AND j.state = 'failed'
            AND j.dedupe_key = 'recap_parts:' || x.id)
        ORDER BY ch.ord DESC LIMIT ?`,

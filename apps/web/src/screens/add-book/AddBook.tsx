@@ -29,6 +29,7 @@ import styles from './AddBook.module.css';
 import { BookRow } from './BookRow';
 import { ChapterCorrection, ChapterSummary } from './ChapterCheck';
 import { changes, corrected, isEpub, seriesChoice } from './draft';
+import { ModeStep } from './ModeStep';
 import { Position } from './Position';
 import { firstChoice, SeriesStep } from './SeriesStep';
 import { useSeries } from './use-series';
@@ -205,9 +206,18 @@ const STEP_BEFORE: Record<Choices['step'], Choices['step'] | null> = {
   correct: 'check',
   series: 'check',
   position: 'series',
+  mode: 'position',
 };
 
-/** Steps 2 to 4, for one uploaded book that is not in the library yet. */
+const STEP_NUMBER: Record<Choices['step'], number> = {
+  check: 2,
+  correct: 2,
+  series: 3,
+  position: 4,
+  mode: 5,
+};
+
+/** Steps 2 to 5, for one uploaded book that is not in the library yet. */
 const Draft = ({ initial, onLeave }: { initial: BookDraft; onLeave(): void }) => {
   // Kept from the first render, so that effects do not run again for a new object with the same calls.
   const [books] = useState(useBookImport());
@@ -217,7 +227,13 @@ const Draft = ({ initial, onLeave }: { initial: BookDraft; onLeave(): void }) =>
   const [base, setBase] = useState(initial);
   const [titled, setTitled] = useState(initial);
   const choices = useChoices(initial.id);
-  const { step, corrections, series: choice, ticked: tickedIds } = choices.value ?? NOTHING_CHOSEN;
+  const {
+    step,
+    corrections,
+    series: choice,
+    ticked: tickedIds,
+    aiMode = 'medium',
+  } = choices.value ?? NOTHING_CHOSEN;
   const ticked = useMemo(() => new Set(tickedIds), [tickedIds]);
   const choose = (next: Partial<Choices>) => choices.save({ ...(choices.value ?? NOTHING_CHOSEN), ...next });
   const { series, suggested, isLooking } = useSeries(books, initial.id, initial.suggestedSeries);
@@ -283,6 +299,7 @@ const Draft = ({ initial, onLeave }: { initial: BookDraft; onLeave(): void }) =>
         series: chosen,
         corrections: changes(initial.chapters, corrections),
         readChapterIds: read.map((chapter) => chapter.id),
+        aiMode,
       });
       choices.clear();
       waiting.clear();
@@ -297,12 +314,19 @@ const Draft = ({ initial, onLeave }: { initial: BookDraft; onLeave(): void }) =>
   };
 
   const furthest = furthestRead(read.map((chapter) => ({ ...chapter, read: true })));
+  const next = (
+    <div className={styles.buttons}>
+      <Button variant="main" icon={ArrowRightIcon} onClick={() => choose({ step: 'mode' })}>
+        {furthest ? `Continue, read up to ${chapterLabel(furthest)}` : 'I have not started yet'}
+      </Button>
+    </div>
+  );
   const save = saving ? (
     <StatusMessage icon={HourglassMediumIcon}>Adding your book.</StatusMessage>
   ) : (
     <div className={styles.buttons}>
-      <Button variant="main" icon={furthest ? CheckIcon : ArrowRightIcon} onClick={() => void confirm()}>
-        {furthest ? `Save, read up to ${chapterLabel(furthest)}` : 'I have not started yet'}
+      <Button variant="main" icon={CheckIcon} onClick={() => void confirm()}>
+        Add this book
       </Button>
     </div>
   );
@@ -316,10 +340,12 @@ const Draft = ({ initial, onLeave }: { initial: BookDraft; onLeave(): void }) =>
 
   return (
     <AddBookPage
-      step={step === 'series' ? 3 : step === 'position' ? 4 : 2}
+      // Each step starts at its top.
+      key={step}
+      step={STEP_NUMBER[step]}
       onBack={saving ? undefined : back}
       // The list goes on far below the last ticked chapter, so the answer stays in reach.
-      dock={step === 'position' ? save : undefined}
+      dock={step === 'position' ? next : undefined}
     >
       {(step === 'check' || step === 'correct') && <BookRow book={initial} />}
       {step === 'check' && (
@@ -364,6 +390,12 @@ const Draft = ({ initial, onLeave }: { initial: BookDraft; onLeave(): void }) =>
           onShowTitle={(id) => void showTitle(id)}
         />
       )}
+      {step === 'mode' && (
+        <>
+          <ModeStep draft={initial} value={aiMode} onChange={(mode) => choose({ aiMode: mode })} />
+          {save}
+        </>
+      )}
       {notice}
     </AddBookPage>
   );
@@ -386,7 +418,7 @@ const AddBookPage = ({
     {...(dock !== undefined && { dock })}
   >
     <div className={styles.head}>
-      <ScreenTitle detail={`Step ${step} of 4`}>Add book</ScreenTitle>
+      <ScreenTitle detail={`Step ${step} of 5`}>Add book</ScreenTitle>
       {onBack && (
         <Button variant="outline" icon={ArrowLeftIcon} onClick={onBack}>
           Back

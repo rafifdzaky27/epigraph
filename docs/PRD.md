@@ -200,7 +200,7 @@ Mermaid has no use case shape. Circles are actors, rounded boxes are use cases.
 | Actor | Reader |
 | Goal | Get a novel into the library with the right chapters and the present position |
 | Before | The reader is signed in and has an EPUB without DRM, at most 100 MB |
-| Main flow | 1. The reader chooses the file. 2. The server reads the chapters, the cover and the pictures. 3. The app shows the chapter list with hidden titles. 4. The reader corrects kinds or numbers if needed. 5. The reader confirms the series and the number that the file or the internet suggests, chooses others, or says that there is none. 6. The reader answers "Where are you now?" 7. The book appears in Library, and recaps are queued in reading order |
+| Main flow | 1. The reader chooses the file. 2. The server reads the chapters, the cover and the pictures. 3. The app shows the chapter list with hidden titles. 4. The reader corrects kinds or numbers if needed. 5. The reader confirms the series and the number that the file or the internet suggests, chooses others, or says that there is none. 6. The reader answers "Where are you now?" 7. The reader chooses how much AI the book may use, with an estimate for each mode. 8. The book appears in Library, and recaps are queued in reading order |
 | Other flows | 2a. DRM, a damaged file or no chapters: the reason is shown and nothing is kept. 2b. The same file exists: the app offers the book that is there. 6a. "I have not started yet": nothing is ticked and no AI runs |
 | After | The book is active and on every device |
 
@@ -368,6 +368,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | FR-07 | Accept positions from a reading app and suggest ticks, never tick alone | S | Done | UC-03, UC-12 |
 | FR-08 | Group books in a series that shares cards and mysteries | S | Partly: built and tested with invented books, also with numbers such as 2.5 and books added out of order. Not yet used with a real second book | UC-01 |
 | FR-47 | Tell the earlier books of a series on one page, "The story so far", when the reader begins the next one | S | Partly: built and tested. The text was tried with a real first book and an invented second one | UC-01 |
+| FR-50 | Choose Low, Medium or High AI use for a book, with an estimate before and the use so far after | S | Done, the estimates wait for a first whole book | UC-01, UC-11 |
 | FR-09 | Remove a book after a confirmation | S | Done | UC-13 |
 | **Recaps** | | | | |
 | FR-10 | Write a recap by itself after a chapter is ticked | M | Done | UC-14 |
@@ -438,7 +439,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | NFR-17 | Maintainability | Strict types from database to screen, one schema for both sides | TypeScript strict, Zod, 942 unit and integration tests, 6 browser tests in two screen sizes | Met |
 | NFR-18 | Portability | An AI service is one class and one line | Two services for text, two for drawing, one fake for tests | Met |
 | NFR-19 | Operability | One command updates, and goes back by itself when the new version does not answer | `deploy/deploy.sh` | Met |
-| NFR-20 | Observability | Every AI call is logged with task, model, tokens and duration, never with story text | `ai_calls` | Met |
+| NFR-20 | Observability | Every AI call is logged with book, mode, task, model, effort, tokens and duration, never with story text | `ai_calls` | Met |
 | NFR-21 | Scalability | One reader and tens of books | One process and one SQLite file. Every row has an owner, so more readers are possible later | Met for today |
 
 ## 7. Spoiler rules
@@ -1205,7 +1206,7 @@ Tests are under `apps/server/src` and `apps/web/src` unless stated.
 | G3 | FR-24 to FR-33, FR-48 | UC-08, UC-15 | `pictures` | `pictures.test`, `world.test`, `codex.test`, `named.test`, `same.test`, `resume.test`, `image-picker.test` |
 | G1 | FR-34 to FR-37 | UC-09, UC-10 | `ops`, `screens/mysteries`, `notes` | `ops.test`, `mysteries.test`, `notes.test` |
 | G4 | FR-38, FR-39, FR-43, NFR-03 | All | `data/device`, `pwa`, `sync` | `sync.test`, `faults.test`, `old-version.test`, `sw.test`, `update.test` |
-| G5 | FR-40, FR-41, FR-46, FR-49, NFR-12, NFR-13 | UC-11 | `jobs`, `settings` | `queue.test`, `settings.test`, `backup.test` |
+| G5 | FR-40, FR-41, FR-46, FR-49, FR-50, NFR-12, NFR-13 | UC-11 | `jobs`, `settings` | `queue.test`, `settings.test`, `backup.test` |
 | G6 | FR-42, NFR-18 | | `ai`, `pictures/painter` | `claude-cli-engine.test`, `codex-engine.test`, `config.test` |
 
 ### Who creates and changes which data
@@ -1304,7 +1305,7 @@ The most important ones. `DECISIONS.md` has all details.
 | No backup away from the server | A lost disk loses everything. Needs a Google login by the owner | NFR-08 |
 | No real second book was read yet | The series and "The story so far" were only tried with invented second books | FR-08, FR-47 |
 | Warnings about the backup and the login appear only inside the app | Nobody notices while the app stays closed, or while the server is down | NFR-08, R9 |
-| If the spoiler check fails after the recap was written, the recap is paid twice | Wasted limit | NFR-13 |
+| An empty answer of the spoiler check counts as "nothing found" | A check that did not really look is not noticed | NFR-02 |
 | Some cards have no picture or no scene | Less help for the imagination | FR-23, FR-24 |
 | A drawing shows only what the book describes. Where a chapter says nothing about a place, its background is plain | Pictures of such places say little | FR-48 |
 | Some answered mysteries stay open | The reader must solve them by hand | FR-35 |

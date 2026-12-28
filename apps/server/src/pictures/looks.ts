@@ -52,6 +52,13 @@ export const looksInText = async (
     room -= chapter.text.length;
     return [{ ...names, text: chapter.text, find: createQuoteFinder(chapter.text) }];
   });
+  // The chapters never change, so what was read in them once holds for every later drawing of the card.
+  const asked = JSON.stringify([subject.name, ...chapters.map(({ id }) => id)]);
+  const saved = db
+    .prepare<[Id | null, string], string>('SELECT facts FROM card_looks WHERE card_id = ? AND asked = ?')
+    .pluck()
+    .get(subject.cardId, asked);
+  if (saved) return JSON.parse(saved) as VisualFact[];
   const result = await drawingEngineOf(services).run({
     task: 'visual_facts',
     subject: subject.name,
@@ -69,7 +76,7 @@ export const looksInText = async (
   });
   if (!result.ok) throw aiJobError(result);
   const known = chapters.map((chapter) => chapter.text).join(' ');
-  return result.data.facts
+  const facts = result.data.facts
     .flatMap(({ fact, chapter: key, quote }): VisualFact[] => {
       const chapter = chapters.find((item) => item.key === key.trim());
       const proven = normalizeText(quote).split(' ').length >= 3 && chapter?.find(quote);
@@ -77,6 +84,12 @@ export const looksInText = async (
       return [{ text: fact.trim(), deps: [chapter.id] }];
     })
     .slice(0, MAX_LOOKS);
+  if (subject.cardId) {
+    db.prepare(
+      'INSERT INTO card_looks (card_id, asked, facts) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET facts = excluded.facts',
+    ).run(subject.cardId, asked, JSON.stringify(facts));
+  }
+  return facts;
 };
 
 /** The facts of a card about looks. */

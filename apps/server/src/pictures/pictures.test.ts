@@ -2,6 +2,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
   type AiDrawingBrief,
+  type AiMode,
   type AiPictureCheck,
   type AiVisualFacts,
   DRAWINGS_WAIT_FROM,
@@ -42,6 +43,7 @@ import {
   runRecapPicturesJob,
   runSearchJob,
 } from './index';
+import { looksInText } from './looks';
 import { removeOrnaments } from './ornaments';
 import type { DrawingRequest, Painter } from './painter';
 import { resumePictureWork } from './resume';
@@ -1388,6 +1390,86 @@ describe('pictures of a recap', () => {
     const id = visibleRow(db, ownerId, 'card', cardId)?.data.heroImageId;
     return id ? visibleRow(db, ownerId, 'image', id)?.data : undefined;
   };
+
+  const useMode = ({ db }: ReturnType<typeof setUp>, mode: AiMode) =>
+    db.prepare('UPDATE books SET ai_mode = ?').run(mode);
+
+  it('leaves a card without fan art as it is in the cheapest mode, and draws only known ones in the next', async () => {
+    const forms = async (mode: AiMode, facts: number) => {
+      const test = setUp();
+      useMode(test, mode);
+      const { id, ...fact } = test.db.prepare('SELECT * FROM card_facts LIMIT 1').get() as { id: Id };
+      test.db.prepare('DELETE FROM card_facts WHERE card_id = ?').run(pim);
+      for (let n = 0; n < facts; n += 1) {
+        const id = newId();
+        insertRow(test.db, 'card_facts', { ...fact, id, card_id: pim, text: `He has ${n} lamps.` });
+        setDeps(test.db, 'card_fact', id, [fixtureIds.chapter(0)]);
+      }
+      web.requests.length = 0;
+      const before = web.forms.length;
+      await illustrate(test, pim);
+      const searches = web.requests.filter((url) => url.startsWith('/search')).length;
+      return { drawings: web.forms.length - before, isSearched: searches > 0 };
+    };
+    expect(await forms('low', 3)).toEqual({ drawings: 0, isSearched: false });
+    expect(await forms('low', 6)).toEqual({ drawings: 0, isSearched: true });
+    expect(await forms('medium', 1)).toEqual({ drawings: 0, isSearched: false });
+    expect(await forms('medium', 3)).toEqual({ drawings: 0, isSearched: true });
+    expect(await forms('medium', 6)).toEqual({ drawings: 1, isSearched: true });
+    expect(await forms('high', 1)).toEqual({ drawings: 1, isSearched: true });
+  });
+
+  it('searches only the first two wishes of a recap in the cheapest mode', async () => {
+    const searched = async (mode: AiMode) => {
+      const test = setUp({ requestsPerDay: 0 });
+      useMode(test, mode);
+      const { wish, work, read } = withWish(test, null);
+      const wishes = [1, 2, 3].map((n) => ({ ...wish, blockId: newId(), search: `ledger number${n}` }));
+      test.db
+        .prepare('UPDATE recaps SET wishes = ? WHERE id = ?')
+        .run(JSON.stringify(wishes), read()?.id as Id);
+      web.requests.length = 0;
+      await work().catch(() => undefined);
+      return [1, 2, 3].filter((n) => web.requests.some((url) => url.includes(`number${n}`)));
+    };
+    expect(await searched('low')).toEqual([1, 2]);
+    expect(await searched('high')).toEqual([1, 2, 3]);
+  });
+
+  it('keeps what the first searches found when a later one is blocked', async () => {
+    offer(1);
+    const test = setUp();
+    const { wish, work, read } = withWish(test, null);
+    const second = { ...wish, blockId: newId(), search: 'girl harbour' };
+    test.db
+      .prepare('UPDATE recaps SET wishes = ? WHERE id = ?')
+      .run(JSON.stringify([wish, second]), read()?.id as Id);
+    const answer = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+      if (String(input).includes('harbour')) web.search.status = 503;
+      return answer(input, init);
+    });
+    expect(await codeOf(work())).toBe('search_blocked');
+    const pictures = () => read()?.body?.blocks.filter(({ type }) => type === 'picture');
+    expect(pictures()).toHaveLength(1);
+    expect(read()?.picturesState).toBe('searching');
+    const checks = () => test.services.engine.calls.filter(({ task }) => task === 'picture_check').length;
+    const paid = checks();
+    await codeOf(work());
+    expect(checks()).toBe(paid);
+  });
+
+  it('reads the looks of somebody in the text once, until other chapters tell of them', async () => {
+    const test = setUp({ facts: { facts: [], unknown: [] } });
+    const subject = subjectOf(test.db, test.ownerId, { type: 'card', cardId: tessa });
+    const run = { ownerId: test.ownerId, signal: new AbortController().signal };
+    const asked = () => test.services.engine.calls.filter(({ task }) => task === 'visual_facts').length;
+    await looksInText(test.services, run, subject);
+    await looksInText(test.services, run, subject);
+    expect(asked()).toBe(1);
+    await looksInText(test.services, run, { ...subject, chapterIds: subject.chapterIds.slice(1) });
+    expect(asked()).toBe(2);
+  });
 
   it('lets the small model look at everything, and the main one only at the best three', async () => {
     offer(6);

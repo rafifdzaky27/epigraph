@@ -48,6 +48,14 @@ The same 75 pictures from a web search, labelled by hand. 51 must be refused, be
 - **Codex did not pass.** Together its models throw away more good pictures. Alone, Sol let through three pictures with a glow that the labels refuse. So Claude goes on judging fan art.
 - GPT-6.1 Terra was not finished: it reached its limit per minute in the test.
 
+**Low effort is enough for the first look** (28 December 2026, 90 labelled pictures, 59 of them wrong, Claude Haiku 5.5):
+
+| | Good pictures kept | Wrong pictures accepted | Output tokens |
+| --- | --- | --- | --- |
+| Low effort, two runs | 27 and 28 of 31 | 4 and 4 of 59 | about 65,000 |
+| Medium effort | 22 of 31 | 5 of 59 | 85,000 |
+| Low effort, then Claude Sonnet 5.5, two runs | 25 and 24 of 31 | 0 and 0 of 59 | |
+
 ## Ordering and checking drawings
 
 A drawing is ordered with words that come only from ticked chapters, so the risk is smaller than with fan art.
@@ -75,6 +83,19 @@ A drawing is ordered with words that come only from ticked chapters, so the risk
 | Self-hosted | None, only the speed of your computer | Not needed |
 
 Source for Codex: <https://learn.chatgpt.com/docs/pricing>.
+
+## Three modes for a book
+
+Estimated for a novel of 75 chapters and about 250,000 words, without questions. The calls of 25 to 28 December 2026 are the base, with the savings of version 0.3.0. The first week counts until 3 January 2027, while Claude allows twice as much.
+
+| Mode | Claude, share of a week | Codex, share of a week |
+| --- | --- | --- |
+| Before 0.3.0 | 14%, then 29% | 66% (between 45% and 91%) |
+| High | 12%, then 23% | 55% |
+| Medium | 9%, then 19% | 28% |
+| Low | 7%, then 13% | 13% |
+
+The first whole book replaces these numbers with real ones, see [the quality check](RELEASE.md#quality-check-with-two-whole-books).
 
 ## Packages (planned)
 
