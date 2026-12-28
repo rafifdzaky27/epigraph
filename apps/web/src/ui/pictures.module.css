@@ -241,7 +241,7 @@
   flex-direction: column;
   gap: 9px;
 }
-.inline button {
+.inline > button {
   position: relative;
   width: 100%;
   overflow: hidden;
@@ -267,7 +267,13 @@
 }
 .inline figcaption {
   display: flex;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.inline figcaption > span {
+  display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 .caption {
   font: 600 var(--text-small) / 1.4 var(--font-ui);

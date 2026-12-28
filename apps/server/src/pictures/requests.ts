@@ -6,6 +6,7 @@ import {
   newId,
   now,
   type PictureCandidate,
+  type PictureComplaint,
   type PictureRequest,
   type PictureTarget,
 } from '@epigraph/shared';
@@ -17,6 +18,7 @@ import { download } from './download';
 import { painterOf } from './painter';
 import { type Prepared, preparePicture } from './prepare';
 import { nextRequestAt, pictureQuota } from './quota';
+import { saveRating, touchInsteadOf } from './ratings';
 import {
   addToCard,
   columnList,
@@ -41,6 +43,7 @@ interface RequestRow {
   state: PictureRequest['state'];
   error: PictureRequest['error'];
   job_id: Id | null;
+  instead_of: Id | null;
   created_at: string;
 }
 
@@ -129,6 +132,7 @@ const toRequest = ({ db, jobs }: Services, ownerId: Id, row: RequestRow): Pictur
     jobId: row.job_id,
     candidates: visibleCandidates(db, ownerId, row.id).map(toCandidate),
     references: referencesOf(db, ownerId, row.id),
+    insteadOf: row.instead_of,
     createdAt: row.created_at,
   };
 };
@@ -160,6 +164,8 @@ export const latestRequest = (
 
 const isOpen = (row: RequestRow): boolean => row.state === 'queued' || row.state === 'running';
 
+type Instead = PictureComplaint & { imageId: Id };
+
 const create = (
   services: Services,
   ownerId: Id,
@@ -167,20 +173,37 @@ const create = (
     target,
     bookId,
     kind,
-    anotherAngleOf,
+    anotherAngleOf = null,
+    instead,
   }: Pick<PictureRequest, 'target' | 'bookId' | 'kind'> & {
-    anotherAngleOf: Id | null;
+    anotherAngleOf?: Id | null;
+    instead?: Instead | undefined;
   },
 ): PictureRequest => {
   const { db, jobs, events } = services;
   const id = newId();
   const key = targetKey(target);
+  let rev: number | null = null;
   transact(db, () => {
     db.prepare(
       `INSERT INTO picture_requests
-         (id, owner_id, book_id, kind, target, target_key, another_angle_of, state, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?)`,
-    ).run(id, ownerId, bookId, kind, JSON.stringify(target), key, anotherAngleOf, now());
+         (id, owner_id, book_id, kind, target, target_key, another_angle_of, instead_of, state, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`,
+    ).run(
+      id,
+      ownerId,
+      bookId,
+      kind,
+      JSON.stringify(target),
+      key,
+      anotherAngleOf,
+      instead?.imageId ?? null,
+      now(),
+    );
+    if (instead) {
+      saveRating(db, ownerId, { ...instead, target, liked: false, requestId: id });
+      rev = touchInsteadOf(db, ownerId, id);
+    }
     const jobKind = kind === 'search' ? 'picture_search' : 'picture_generate';
     // One key per target, so that a new request takes the place of one that failed.
     const job = jobs.enqueue(ownerId, {
@@ -192,6 +215,7 @@ const create = (
     db.prepare('UPDATE picture_requests SET job_id = ? WHERE id = ?').run(job.id, id);
   });
   events.publish(ownerId, { type: 'status' });
+  if (rev !== null) events.publish(ownerId, { type: 'sync', rev });
   jobs.wake();
   return getRequest(services, ownerId, id);
 };
@@ -206,7 +230,7 @@ export const startSearch = (
   const last = newest(db, ownerId, target, 'search');
   if (last && (isOpen(last) || (last.state === 'done' && !fresh))) return toRequest(services, ownerId, last);
   if (!config.pictures.searxngUrl) throw new ApiError('search_blocked');
-  return create(services, ownerId, { target, bookId, kind: 'search', anotherAngleOf: null });
+  return create(services, ownerId, { target, bookId, kind: 'search' });
 };
 
 /** A finished search is only searched again when the reader wants new results, so stored ones do not count. */
@@ -225,10 +249,18 @@ export const isRepeated = (db: Db, ownerId: Id, requestId: Id): boolean => {
 export const startGeneration = (
   services: Services,
   ownerId: Id,
-  { target, anotherAngleOf }: { target: PictureTarget; anotherAngleOf: Id | null },
+  {
+    target,
+    anotherAngleOf,
+    instead,
+  }: { target: PictureTarget; anotherAngleOf: Id | null; instead?: Instead | undefined },
 ): PictureRequest => {
   const { db } = services;
   const { bookId } = subjectOf(db, ownerId, target);
+  if (instead) {
+    if (target.type === 'book') throw new ApiError('bad_request');
+    if (!visibleRow(db, ownerId, 'image', instead.imageId)) throw new ApiError('not_found');
+  }
   if (anotherAngleOf) {
     const earlier = findRequest(db, ownerId, anotherAngleOf);
     if (earlier.kind !== 'generate' || earlier.target_key !== targetKey(target)) {
@@ -236,14 +268,24 @@ export const startGeneration = (
     }
   }
   const last = newest(db, ownerId, target, 'generate');
-  if (last && isOpen(last)) return toRequest(services, ownerId, last);
+  if (last && isOpen(last)) {
+    // The words still reach a drawing that has not begun, and are kept in any case.
+    if (instead) {
+      const rev = transact(db, () => {
+        saveRating(db, ownerId, { ...instead, target, liked: false, requestId: last.id });
+        return touchInsteadOf(db, ownerId, last.id);
+      });
+      if (rev !== null) services.events.publish(ownerId, { type: 'sync', rev });
+    }
+    return toRequest(services, ownerId, last);
+  }
   if (!painterOf(services)) throw new ApiError('generation_unavailable');
   const quota = pictureQuota(services, ownerId);
   if (quota.refusedUntil || quota.used >= quota.limit) {
     const resetsAt = quota.painter ? quota.resetsAt : nextRequestAt(services, ownerId, quota.limit);
     throw new ApiError('picture_quota', undefined, { resetsAt });
   }
-  return create(services, ownerId, { target, bookId, kind: 'generate', anotherAngleOf });
+  return create(services, ownerId, { target, bookId, kind: 'generate', anotherAngleOf, instead });
 };
 
 /** The candidate and its request, when the reader may see both. */
@@ -353,6 +395,24 @@ const useFor = (
   return image;
 };
 
+/** A disliked picture leaves the gallery of its card once there is another one in its place. */
+const letGo = ({ db, events }: Services, ownerId: Id, request: RequestRow, imageId: Id): void => {
+  const target = targetOf(request);
+  const rev = transact(db, () => {
+    const next = nextRev(db, ownerId);
+    if (target.type === 'card') {
+      const { cardId } = target;
+      db.prepare('DELETE FROM card_images WHERE card_id = ? AND image_id = ?').run(cardId, imageId);
+      db.prepare(
+        `UPDATE cards SET rev = :next, hero_image_id = CASE hero_image_id WHEN :imageId THEN NULL ELSE hero_image_id END
+         WHERE id = :cardId`,
+      ).run({ next, imageId, cardId });
+    }
+    return touchInsteadOf(db, ownerId, request.id) ?? next;
+  });
+  events.publish(ownerId, { type: 'sync', rev });
+};
+
 export const chooseCandidate = async (
   services: Services,
   ownerId: Id,
@@ -363,6 +423,7 @@ export const chooseCandidate = async (
   if (isBlurOnly(row)) throw new ApiError('content_hidden');
   const imageId = await storeCandidate(services, ownerId, candidateId);
   const image = useFor(services, ownerId, targetOf(request), imageId, as);
+  if (request.instead_of && as === 'hero') letGo(services, ownerId, request, request.instead_of);
   services.events.publish(ownerId, { type: 'picture_request', id: request.id });
   return image;
 };
@@ -422,7 +483,7 @@ export const finishRequest = async (
       chapterIds,
     });
   }
-  transact(db, () => {
+  const rev = transact(db, () => {
     db.prepare('DELETE FROM picture_candidates WHERE request_id = ?').run(requestId);
     const insert = db.prepare(
       `INSERT INTO picture_candidates (id, owner_id, request_id, ord, chapter_ids, created_at, ${columnList})
@@ -440,8 +501,10 @@ export const finishRequest = async (
       });
     });
     db.prepare("UPDATE picture_requests SET state = 'done', error = NULL WHERE id = ?").run(requestId);
+    return touchInsteadOf(db, ownerId, requestId);
   });
   events.publish(ownerId, { type: 'picture_request', id: requestId });
+  if (rev !== null) events.publish(ownerId, { type: 'sync', rev });
 };
 
 /** Marks a request as running. Null when it is gone or finished already. */
@@ -449,15 +512,20 @@ export const beginRequest = (
   { db, events }: Services,
   ownerId: Id,
   requestId: Id | null,
-): { id: Id; target: PictureTarget; anotherAngleOf: Id | null } | null => {
+): { id: Id; target: PictureTarget; anotherAngleOf: Id | null; insteadOf: Id | null } | null => {
   if (!requestId) return null;
   const row = db
-    .prepare<[Id, Id], { target: string; another_angle_of: Id | null }>(
+    .prepare<[Id, Id], { target: string; another_angle_of: Id | null; instead_of: Id | null }>(
       `UPDATE picture_requests SET state = 'running', error = NULL
-       WHERE id = ? AND owner_id = ? AND state <> 'done' RETURNING target, another_angle_of`,
+       WHERE id = ? AND owner_id = ? AND state <> 'done' RETURNING target, another_angle_of, instead_of`,
     )
     .get(requestId, ownerId);
   if (!row) return null;
   events.publish(ownerId, { type: 'picture_request', id: requestId });
-  return { id: requestId, target: targetOf(row), anotherAngleOf: row.another_angle_of };
+  return {
+    id: requestId,
+    target: targetOf(row),
+    anotherAngleOf: row.another_angle_of,
+    insteadOf: row.instead_of,
+  };
 };

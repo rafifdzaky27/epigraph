@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Settings } from './entities';
+import { PictureComplaint, PictureTarget, Settings } from './entities';
 import { MysteryStatus, NoteTarget } from './enums';
 import { ErrorCode } from './errors';
 import { Id, Timestamp } from './ids';
@@ -95,6 +95,13 @@ export const OP_SCHEMAS = {
   /** Undoes `recap.remove_picture`. */
   'recap.restore_picture': z.object({ recapId: Id, blockId: Id }),
   'recap.set_picture': z.object({ recapId: Id, blockId: Id, imageId: Id }),
+
+  /** Null takes the rating back. The target is the place where the reader looked at the picture. */
+  'picture.rate': PictureComplaint.extend({
+    imageId: Id,
+    target: PictureTarget,
+    liked: z.boolean().nullable(),
+  }),
 
   /** The reader confirmed that possible spoilers may be shown. */
   'held.reveal': z.object({ targetType: z.enum(['recap', 'question', 'image']), targetId: Id }),

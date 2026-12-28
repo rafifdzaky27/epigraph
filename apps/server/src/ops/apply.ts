@@ -16,6 +16,7 @@ import {
 import { type Db, nextRev } from '../db/index';
 import { setDeps, touchCards, touchChapterDependents, visibleRow } from '../db/visible';
 import { holdsHiddenNameSql, visibleSummarySql } from '../db/visible-sql';
+import { saveRating } from '../pictures/ratings';
 import type { Services } from '../services';
 import { tickChapters, untickChapters } from './reads';
 
@@ -276,6 +277,40 @@ const editPicture = (
        SET removed = excluded.removed, image_id = coalesce(excluded.image_id, image_id), at = excluded.at`,
     )
     .run({ recapId, blockId, removed: change.removed, imageId: change.imageId ?? null, at: context.at });
+  update(context, 'recaps', recapId, {});
+};
+
+/**
+ * A liked picture counts as the choice of the reader, which the app never replaces by itself. Without the like the
+ * card shows the same picture, but a better one may take its place.
+ */
+const keepOnCard = (context: Context, cardId: Id, imageId: Id, isLiked: boolean): void => {
+  const { db, ownerId } = context;
+  check(context, 'cards', cardId);
+  if (visibleRow(db, ownerId, 'card', cardId)?.data.heroImageId !== imageId) return;
+  const own = db.prepare<[Id], Id | null>('SELECT hero_image_id FROM cards WHERE id = ?').pluck().get(cardId);
+  if (isLiked) update(context, 'cards', cardId, { user_hero_image_id: imageId, user_hero_removed: 0 });
+  else if (own === imageId) update(context, 'cards', cardId, { user_hero_image_id: null });
+};
+
+const keepInRecap = (
+  context: Context,
+  { recapId, blockId }: { recapId: Id; blockId: Id },
+  imageId: Id,
+  isLiked: boolean,
+): void => {
+  const shown = visibleRow(context.db, context.ownerId, 'recap', recapId)?.data.body?.blocks.find(
+    ({ id }) => id === blockId,
+  );
+  if (shown?.type !== 'picture' || shown.imageId !== imageId) return;
+  if (isLiked) {
+    editPicture(context, recapId, blockId, { removed: 0, imageId });
+    return;
+  }
+  const body = JSON.parse(find<{ body: string }>(context, 'recaps', 'body', recapId).body) as RecapBody;
+  const own = body.blocks.find(({ id }) => id === blockId);
+  if (own?.type !== 'picture' || own.imageId !== imageId) return;
+  context.db.prepare('DELETE FROM recap_edits WHERE recap_id = ? AND block_id = ?').run(recapId, blockId);
   update(context, 'recaps', recapId, {});
 };
 
@@ -553,6 +588,16 @@ const handlers: { [T in OpType]: (context: Context, payload: OpPayload<T>) => vo
   'recap.set_picture': (context, { recapId, blockId, imageId }) => {
     check(context, 'images', imageId);
     editPicture(context, recapId, blockId, { removed: 0, imageId });
+  },
+
+  'picture.rate': (context, { imageId, target, liked, faults, note }) => {
+    check(context, 'images', imageId);
+    const { db, ownerId, at } = context;
+    if (liked === null) db.prepare('DELETE FROM picture_ratings WHERE image_id = ?').run(imageId);
+    else saveRating(db, ownerId, { imageId, target, liked, faults, note, at });
+    update(context, 'images', imageId, {});
+    if (target.type === 'card') keepOnCard(context, target.cardId, imageId, liked === true);
+    if (target.type === 'recap_block') keepInRecap(context, target, imageId, liked === true);
   },
 
   'held.reveal': (context, { targetType, targetId }) => {

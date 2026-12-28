@@ -2,6 +2,15 @@
 
 Every version here has run on the server. The tag `vX.Y.Z` names its commit. The AI logic has its own number, see [versions](docs/RELEASE.md#versions).
 
+## 0.3.3 (28 December 2026), AI logic 2
+
+**New**
+
+- Like and dislike for every picture of a card or a recap that is not from the book.
+- A liked picture stays. The app never puts another one in its place by itself.
+- Dislike asks what is wrong: a few choices and a line of text. **Regenerate** draws a new picture with this answer, and the check refuses one with the same fault. The old picture stays until the reader chooses the new one.
+- Every answer is kept with the number of the AI logic, so that faults that come again can be found.
+
 ## 0.3.2 (28 December 2026), AI logic 2
 
 The last change of the AI logic before the first [quality check](docs/RELEASE.md#quality-check-with-two-whole-books).

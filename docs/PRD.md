@@ -273,7 +273,7 @@ Mermaid has no use case shape. Circles are actors, rounded boxes are use cases.
 | Actors | Reader, Picture search, Drawing AI |
 | Goal | A better picture for a card, a recap or the book |
 | Main flow | 1. The reader opens the picker. 2. The app searches for fan art and checks each result. 3. Clear results are shown, doubtful ones are blurred. 4. The reader chooses one. 5. A copy is stored with its artist and source |
-| Other flows | 2a. Nothing fits: the reader generates four pictures. 3a. The reader confirms and sees a blurred one. 4a. The reader pastes a link. 2b. The quota is used up: the app says when it is free again |
+| Other flows | 2a. Nothing fits: the reader generates four pictures. 3a. The reader confirms and sees a blurred one. 4a. The reader pastes a link. 2b. The quota is used up: the app says when it is free again. 1a. The reader dislikes the picture that is there and says why: the app draws a new one with these words, and the reader chooses between both |
 
 #### UC-09 Track a mystery
 
@@ -395,6 +395,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | FR-48 | Draw the land, plants, animals and buildings of the book, read from its text before the first drawing | M | Done | UC-15 |
 | FR-28 | Blur doubtful pictures until the reader confirms. The clear file is not sent before | M | Done | UC-08 |
 | FR-29 | Choose, generate, paste or remove a picture | S | Done | UC-08 |
+| FR-51 | Like or dislike a picture. A liked one stays. Regenerate a disliked one with what the reader says is wrong | S | Done | UC-08 |
 | FR-30 | Store artist and source with each picture that has them | M | Done | UC-08 |
 | FR-31 | Use the cover and pictures inside the EPUB. Open them with their chapter | S | Done | UC-01 |
 | FR-32 | Never give the same picture to two cards | S | Done | UC-15 |
@@ -751,7 +752,7 @@ stateDiagram-v2
 
 ## 11. Data model
 
-SQLite with 40 tables, besides `migrations` and those of the full text search. The diagrams show the keys and the most important columns. All rows of the reader have `owner_id`, which is left out below unless it is part of the key. Ids are UUIDv7. `apps/server/migrations/0001_init.sql` explains each column.
+SQLite with 41 tables, besides `migrations` and those of the full text search. The diagrams show the keys and the most important columns. All rows of the reader have `owner_id`, which is left out below unless it is part of the key. Ids are UUIDv7. `apps/server/migrations/0001_init.sql` explains each column.
 
 ### 11.1 Reading and visibility
 
@@ -975,6 +976,8 @@ erDiagram
     cards ||--o{ card_images : "shows"
     images ||--o{ image_references : "drawn from"
     books ||--o{ picture_requests : "asked for"
+    images ||--o| picture_ratings : "rated"
+    picture_requests ||--o{ picture_ratings : "draws again"
     picture_requests ||--o{ picture_candidates : "found"
     picture_requests ||--o{ picture_references : "based on"
     images |o--o{ picture_candidates : "chosen as"
@@ -1008,6 +1011,14 @@ erDiagram
     image_references {
         text image_id PK
         text reference_image_id PK
+    }
+    picture_ratings {
+        text image_id PK
+        json target
+        int liked
+        json faults
+        text note
+        text request_id FK
     }
     picture_requests {
         text id PK
@@ -1203,7 +1214,7 @@ Tests are under `apps/server/src` and `apps/web/src` unless stated.
 | G1, G3 | FR-10 to FR-14 | UC-04, UC-14 | `pipeline/recap`, `publish`, `diagrams` | `recap.test`, `chapter-recap.test`, `DiagramView.test`, `layouts.test` |
 | G1, G2 | FR-15 to FR-17 | UC-05 | `pipeline/question` | `question.test`, `passages.test`, `Ask.test` |
 | G1 | FR-18 to FR-23 | UC-06, UC-07 | `pipeline/items`, `review`, `screens/cards`, `relationship-map` | `recap.test`, `cards.test`, `map.test`, `RelationshipMap.test` |
-| G3 | FR-24 to FR-33, FR-48 | UC-08, UC-15 | `pictures` | `pictures.test`, `world.test`, `codex.test`, `named.test`, `same.test`, `resume.test`, `image-picker.test` |
+| G3 | FR-24 to FR-33, FR-48, FR-51 | UC-08, UC-15 | `pictures` | `pictures.test`, `world.test`, `codex.test`, `named.test`, `same.test`, `resume.test`, `image-picker.test`, `picture-rating.test` |
 | G1 | FR-34 to FR-37 | UC-09, UC-10 | `ops`, `screens/mysteries`, `notes` | `ops.test`, `mysteries.test`, `notes.test` |
 | G4 | FR-38, FR-39, FR-43, NFR-03 | All | `data/device`, `pwa`, `sync` | `sync.test`, `faults.test`, `old-version.test`, `sw.test`, `update.test` |
 | G5 | FR-40, FR-41, FR-46, FR-49, FR-50, NFR-12, NFR-13 | UC-11 | `jobs`, `settings` | `queue.test`, `settings.test`, `backup.test` |

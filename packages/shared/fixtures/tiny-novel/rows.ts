@@ -257,6 +257,7 @@ export const tinyNovelRows = (options: TinyNovelOptions): SyncRow[] => {
       artist: null,
       sourceName: null,
       sourceUrl: null,
+      rating: null,
       width: size[0],
       height: size[1],
       palette,

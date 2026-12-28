@@ -16,6 +16,7 @@ import {
   Sheet,
   TileGrid,
 } from '../../ui';
+import { PictureRating, RedrawLine } from '../picture-rating/PictureRating';
 
 export type RecapPicture = { block: PictureBlock; image: Image };
 
@@ -48,6 +49,7 @@ interface PictureProps {
 export const Picture = ({ picture: { block, image }, bookId, recapId, onRemove }: PictureProps) => {
   const [open, setOpen] = useState(false);
   const card = useCard(block.cardId ?? '')?.card;
+  const rated = { image, bookId, target: { type: 'recap_block', recapId, blockId: block.id } } as const;
   const shared = {
     src: imageSource(image, 'screen'),
     width: image.width,
@@ -62,7 +64,10 @@ export const Picture = ({ picture: { block, image }, bookId, recapId, onRemove }
         {...shared}
         kind={image.origin === 'book' ? 'book' : 'scene'}
         onOpen={() => setOpen(true)}
-      />
+      >
+        {image.origin !== 'book' && <PictureRating {...rated} />}
+      </InlinePicture>
+      <RedrawLine {...rated} />
       {open && (
         <PictureViewer
           {...shared}

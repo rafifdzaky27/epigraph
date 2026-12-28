@@ -589,6 +589,65 @@ describe('recaps', () => {
   });
 });
 
+describe('what the reader thinks of a picture', () => {
+  const words = { faults: ['clothes' as const], note: 'She wears a coat' };
+
+  it('keeps a liked picture on its card until the like is taken back', () => {
+    const { db, send, row, first } = novel();
+    const { id: cardId, heroImageId } = first('card', (card) => card.heroImageId !== null);
+    const imageId = heroImageId ?? '';
+    const own = () =>
+      db.prepare('SELECT user_hero_image_id FROM cards WHERE id = ?').pluck().get(cardId) ?? null;
+    const target = { type: 'card' as const, cardId };
+    const rate = (liked: boolean | null, more: object = { faults: [], note: null }) =>
+      send({ type: 'picture.rate', payload: { imageId, target, liked, ...words, ...more } });
+
+    expect(rate(true)).toBeNull();
+    expect(row('image', imageId)?.rating).toEqual({ liked: true, faults: [], note: null, redraw: null });
+    expect(own()).toBe(imageId);
+
+    expect(rate(false, words)).toBeNull();
+    expect(row('image', imageId)?.rating).toEqual({ liked: false, ...words, redraw: null });
+    expect(own()).toBeNull();
+    // It still shows until there is a better one.
+    expect(row('card', cardId)?.heroImageId).toBe(imageId);
+
+    expect(rate(null)).toBeNull();
+    expect(row('image', imageId)?.rating).toBeNull();
+  });
+
+  it('keeps a liked picture in its recap', () => {
+    const { db, send, row } = novel();
+    const recapId = fixtureIds.recap(3);
+    const block = row('recap', recapId)?.body?.blocks.find((item) => item.type === 'picture');
+    if (block?.type !== 'picture') throw new Error('No picture in the recap');
+    const target = { type: 'recap_block' as const, recapId, blockId: block.id };
+    const rate = (liked: boolean | null) =>
+      send({
+        type: 'picture.rate',
+        payload: { imageId: block.imageId, target, liked, faults: [], note: null },
+      });
+    const edits = () => db.prepare('SELECT image_id, removed FROM recap_edits').all();
+    expect(rate(true)).toBeNull();
+    expect(edits()).toEqual([{ image_id: block.imageId, removed: 0 }]);
+    expect(rate(null)).toBeNull();
+    expect(edits()).toEqual([]);
+    expect(row('recap', recapId)?.body?.blocks).toContainEqual(block);
+  });
+
+  it('refuses a picture that the reader cannot see, and hides the words together with the picture', () => {
+    const { send, row, first } = novel();
+    const image = first('image', (item) => item.deps.length > 0);
+    const target = { type: 'card' as const, cardId: first('card').id };
+    const rate = (imageId: Id) =>
+      send({ type: 'picture.rate', payload: { imageId, target, liked: false, ...words } });
+    expect(rate(newId())).toBe('not_found');
+    expect(rate(image.id)).toBeNull();
+    expect(send({ type: 'read.untick', payload: { bookId, chapterIds: image.deps } })).toBeNull();
+    expect(row('image', image.id)).toBeNull();
+  });
+});
+
 describe('content held back by the spoiler check', () => {
   it('is sent only after the reader asked for it', () => {
     const at = novel();

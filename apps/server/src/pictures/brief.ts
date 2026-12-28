@@ -87,6 +87,8 @@ export const writeBrief = async (
   /** Why the picture from an earlier text was refused. */
   refusal: string | null = null,
   world: WorldFact[] = [],
+  /** What the reader said about the picture that this one replaces. */
+  complaint: string | null = null,
 ): Promise<Brief> => {
   const { db } = services;
   const plain = lines.map((line) => (/[.!?]$/.test(line) ? line : `${line}.`)).join(' ');
@@ -114,6 +116,11 @@ export const writeBrief = async (
             `A picture from an earlier text was refused: <refusal>${inElement(refusal)}</refusal>\nWrite the text so that this cannot happen again: leave the thing out or say plainly how it really is. Do not mention the refusal.`,
           ]
         : []),
+      ...(complaint
+        ? [
+            `The reader did not like the present picture: <complaint>${inElement(complaint)}</complaint>\nWrite the text so that the new picture is right in this. What the reader wishes goes before the first text, but not before the facts: when both speak of the same thing, the facts are right. Say how it is and do not mention the complaint.`,
+          ]
+        : []),
       ...(subject.cardId === null ? [] : [FOR_CARD[subject.kind] ?? []].flat()),
     ].join('\n\n'),
     schema: AiDrawingBrief,
@@ -129,7 +136,10 @@ export const writeBrief = async (
   const isUsable =
     text !== '' &&
     text.length <= MAX_BRIEF &&
-    !namesSomethingUnknown(text, [known.words, plain, ...world.map((fact) => fact.text)].join(' '));
+    !namesSomethingUnknown(
+      text,
+      [known.words, plain, complaint ?? '', ...world.map((fact) => fact.text)].join(' '),
+    );
   if (!isUsable) return withoutBrief;
   // Only people who are really in the text go along, and the numbers follow the order in which they are sent.
   const numbers = [...new Set([...text.matchAll(REFERENCE)].map((match) => Number(match[1])))];

@@ -46,6 +46,7 @@ import {
 import { looksInText } from './looks';
 import { removeOrnaments } from './ornaments';
 import type { DrawingRequest, Painter } from './painter';
+import { saveRating } from './ratings';
 import { resumePictureWork } from './resume';
 import { storeImage } from './store';
 import { knownFacts, type Subject, subjectOf } from './subject';
@@ -1197,6 +1198,74 @@ describe('pictures of a recap', () => {
     expect(quota).toMatchObject({ used: quota.limit, resetsAt });
   });
 
+  describe('in place of one that the reader dislikes', () => {
+    const complaint = { faults: ['clothes'], note: 'She wears a long grey coat' };
+    const disliked = async (fits: number[]) => {
+      const test = setUp({
+        brief: BRIEF,
+        check: () => {
+          const fit = fits.shift() ?? 5;
+          return fit < 3 ? { fit, mistake: 'the coat is red' } : { fit };
+        },
+      });
+      const { recap } = withPerson(test);
+      await recap.work();
+      const block = recap.read()?.body?.blocks.find((item) => item.type === 'picture');
+      if (block?.type !== 'picture') throw new Error('No picture in the recap');
+      const target = { type: 'recap_block', recapId: recap.read()?.id ?? '', blockId: block.id } as const;
+      const instead = { imageId: block.imageId, ...complaint };
+      const ratingOf = () => visibleRow(test.db, test.ownerId, 'image', block.imageId)?.data.rating;
+      const calls = (task: string) => test.services.engine.calls.filter((call) => call.task === task);
+      return { test, recap, target, instead, ratingOf, calls, blockId: block.id };
+    };
+
+    it('draws one, tells the order and the check why, and leaves the choice to the reader', async () => {
+      const { test, recap, target, instead, ratingOf, calls, blockId } = await disliked([]);
+      const drawn = web.forms.length;
+      const { id } = await test.start('generate', target, { instead });
+      expect(ratingOf()).toEqual({ liked: false, ...complaint, redraw: 'drawing' });
+      await test.run(runGenerateJob, { targetId: id });
+      expect(web.forms).toHaveLength(drawn + 1);
+      for (const task of ['drawing_brief', 'picture_check']) {
+        expect(calls(task).at(-1)?.prompt).toMatch(/<complaint>.*clothes.*long grey coat<\/complaint>/);
+        expect(calls(task)[0]?.prompt).not.toContain('<complaint>');
+      }
+      const request = await test.get(id);
+      expect(request).toMatchObject({ state: 'done', insteadOf: instead.imageId });
+      expect(request.candidates).toHaveLength(1);
+      expect(ratingOf()?.redraw).toBe('ready');
+      const shown = () => {
+        const block = recap.read()?.body?.blocks.find((item) => item.id === blockId);
+        return block?.type === 'picture' ? block.imageId : null;
+      };
+      expect(shown()).toBe(instead.imageId);
+
+      const chosen = await imageIn(
+        await test.post(`/api/pictures/candidates/${request.candidates[0]?.id}/choose`, { as: 'hero' }),
+      );
+      expect(shown()).toBe(chosen.id);
+      // What the reader said stays, so that mistakes that come again can be found.
+      expect(ratingOf()).toEqual({ liked: false, ...complaint, redraw: null });
+    });
+
+    it('offers both tries when the first has the same fault, the better one first', async () => {
+      const { test, target, instead, calls } = await disliked([5, 2, 5]);
+      const request = await test.generate(target, { instead });
+      expect(request.candidates).toHaveLength(2);
+      expect(calls('drawing_brief').at(-1)?.prompt).toContain('<refusal>the coat is red');
+    });
+
+    it('draws nothing when the reader has kept the picture in the meantime', async () => {
+      const { test, target, instead } = await disliked([]);
+      const drawn = web.forms.length;
+      const { id } = await test.start('generate', target, { instead });
+      test.db.prepare('DELETE FROM picture_ratings').run();
+      await test.run(runGenerateJob, { targetId: id });
+      expect(web.forms).toHaveLength(drawn);
+      expect(await test.get(id)).toMatchObject({ state: 'done', candidates: [] });
+    });
+  });
+
   it('judges old fan art again, and takes away only what is poor twice', async () => {
     offer(1);
     let fits: number[] = [];
@@ -1620,6 +1689,19 @@ describe('pictures of a recap', () => {
     db.prepare("UPDATE images SET description = 'A character sheet titled Odile Venn' WHERE id = ?").run(
       sheet,
     );
+    const like = (liked: boolean) =>
+      saveRating(db, ownerId, {
+        imageId: sheet ?? '',
+        target: { type: 'card', cardId: odile },
+        liked,
+        faults: [],
+        note: null,
+      });
+    // Whatever the rules say, a picture that the reader likes stays.
+    like(true);
+    await resumePictureWork(services);
+    expect(cardNow()?.heroImageId).toBe(sheet);
+    like(false);
     await resumePictureWork(services);
     expect(cardNow()?.images).toHaveLength(1);
     expect(cardNow()?.heroImageId).not.toBe(sheet);

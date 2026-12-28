@@ -7,7 +7,9 @@ import {
   MysteryStatus,
   NoteTarget,
   Origin,
+  PICTURE_FAULTS,
   PICTURES_SHOWN,
+  PictureFault,
   RelationshipType,
 } from './enums';
 import { ErrorCode } from './errors';
@@ -306,6 +308,29 @@ export const Note = z.object({
 });
 export type Note = z.infer<typeof Note>;
 
+export const PictureTarget = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('card'), cardId: Id }),
+  z.object({ type: z.literal('book'), bookId: Id }),
+  /** Replaces one picture in a recap. */
+  z.object({ type: z.literal('recap_block'), recapId: Id, blockId: Id }),
+]);
+export type PictureTarget = z.infer<typeof PictureTarget>;
+
+/** Why the reader dislikes a picture. */
+export const PictureComplaint = z.object({
+  faults: z.array(PictureFault).max(PICTURE_FAULTS.length),
+  note: z.string().trim().min(1).max(500).nullable(),
+});
+export type PictureComplaint = z.infer<typeof PictureComplaint>;
+
+export const PictureRating = PictureComplaint.extend({
+  /** A liked picture stays, also when the app could find or draw another one. */
+  liked: z.boolean(),
+  /** How far the picture is that was asked for in its place. Null when none was, or when one was chosen. */
+  redraw: z.enum(['drawing', 'ready', 'failed']).nullable(),
+});
+export type PictureRating = z.infer<typeof PictureRating>;
+
 export const Image = z.object({
   id: Id,
   bookId: Id,
@@ -335,6 +360,8 @@ export const Image = z.object({
       textOnly: z.boolean(),
     })
     .nullable(),
+  /** What the reader thinks of it. */
+  rating: PictureRating.nullable().default(null),
   addedAt: Timestamp,
 });
 export type Image = z.infer<typeof Image>;

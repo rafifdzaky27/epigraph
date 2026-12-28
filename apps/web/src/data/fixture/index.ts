@@ -81,6 +81,7 @@ const usePicturePicker = (target: PictureTarget): PicturePicker => {
     jobId: null,
     candidates,
     references: [],
+    insteadOf: null,
     createdAt: now(),
   });
   return {

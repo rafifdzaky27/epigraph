@@ -51,6 +51,7 @@ import { createNamedTest } from './named';
 import { oldDrawings } from './old-drawings';
 import { removeOrnaments } from './ornaments';
 import { painterOf } from './painter';
+import { isLiked } from './ratings';
 import { nameIn, recapsOf, spreadPictures } from './recap-pictures';
 import { beginRequest, finishRequest, isRepeated } from './requests';
 import { isAmong, paintingOf, paintingsNear } from './same';
@@ -381,9 +382,10 @@ const fanArtGivenTo = (db: Db, cardId: Id): Kept[] =>
     )
     .all({ cardId });
 
-/** Takes pictures from a card and shows the best of the others, also in the recaps. */
-const takeFromCard = (db: Db, ownerId: Id, cardId: Id, imageIds: readonly Id[]): number =>
+/** Takes pictures from a card, except liked ones, and shows the best of the others, also in the recaps. */
+const takeFromCard = (db: Db, ownerId: Id, cardId: Id, given: readonly Id[]): number =>
   transact(db, () => {
+    const imageIds = given.filter((id) => !isLiked(db, id));
     const rev = nextRev(db, ownerId);
     const drop = db.prepare('DELETE FROM card_images WHERE card_id = ? AND image_id = ?');
     for (const imageId of imageIds) drop.run(cardId, imageId);

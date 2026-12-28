@@ -77,6 +77,8 @@ export interface InlinePictureProps {
   source: string;
   /** Scenes are cropped to one shape. Maps and sketches from the book are always shown whole. */
   kind: 'scene' | 'book';
+  /** Beside the caption, such as like and dislike. */
+  children?: ReactNode;
   onOpen(): void;
 }
 
@@ -88,6 +90,7 @@ export const InlinePicture = ({
   caption,
   source,
   kind,
+  children,
   onOpen,
 }: InlinePictureProps) => (
   <figure className={styles.inline}>
@@ -104,8 +107,11 @@ export const InlinePicture = ({
       <img src={src} width={width} height={height} alt="" {...hidesWhenBroken} />
     </button>
     <figcaption>
-      {caption && <span className={styles.caption}>{caption}</span>}
-      <span className={styles.credit}>{source}</span>
+      <span>
+        {caption && <span className={styles.caption}>{caption}</span>}
+        <span className={styles.credit}>{source}</span>
+      </span>
+      {children}
     </figcaption>
   </figure>
 );

@@ -1,0 +1,65 @@
+.rating {
+  display: flex;
+  flex: none;
+  /* The signs line up with the edge of the text, and the finger still has its full 44 px. */
+  margin-right: -11px;
+}
+.rating > button {
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  color: var(--color-text-soft);
+}
+.rating > button[aria-pressed="true"] {
+  color: var(--color-accent);
+}
+
+.form,
+.actions {
+  display: flex;
+  flex-direction: column;
+}
+.form {
+  gap: 18px;
+}
+.actions {
+  align-items: center;
+  gap: 10px;
+}
+.faults {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.faults legend {
+  padding-bottom: 10px;
+}
+.faults label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: var(--tap);
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  background: var(--color-fill-12);
+  font: 600 var(--text-body) / 1.2 var(--font-ui);
+  color: var(--color-text);
+  cursor: pointer;
+}
+.faults label:has(:checked) {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+.faults label:has(:focus-visible) {
+  outline: 2px solid var(--color-title);
+  outline-offset: 2px;
+}
+.faults input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}

@@ -10,6 +10,7 @@ import type {
   ImageFiles,
   Mystery,
   Palette,
+  PictureFault,
   PicturesShown,
   Question,
   RecapBody,
@@ -848,6 +849,36 @@ const buildImages = (read: Reader, images: RawRows['image'][]): Image[] => {
     ),
     (row) => row.image_id,
   );
+  const ratings = new Map(
+    read
+      .all<{
+        image_id: Id;
+        liked: 0 | 1;
+        faults: string;
+        note: string | null;
+        state: string | null;
+        chosen: 0 | 1;
+      }>(
+        `SELECT t.image_id, t.liked, t.faults, t.note, q.state,
+           EXISTS (SELECT 1 FROM picture_candidates c WHERE c.request_id = q.id AND c.image_id IS NOT NULL) AS chosen
+         FROM picture_ratings t LEFT JOIN picture_requests q ON q.id = t.request_id
+         WHERE t.image_id IN (SELECT value FROM json_each(:ids))`,
+        ids,
+      )
+      .map((row) => [row.image_id, row]),
+  );
+  const ratingOf = (id: Id): Image['rating'] => {
+    const row = ratings.get(id);
+    if (!row) return null;
+    const { liked, faults, note, state, chosen } = row;
+    const isOpen = liked === 0 && state !== null && chosen === 0;
+    return {
+      liked: liked === 1,
+      faults: parseJson<PictureFault[]>(faults),
+      note,
+      redraw: !isOpen ? null : state === 'done' ? 'ready' : state === 'failed' ? 'failed' : 'drawing',
+    };
+  };
   return images.map((image) => {
     const blurOnly = isBlurOnly(image);
     const referenceImageIds = references(image.id).map((row) => row.reference_image_id);
@@ -876,6 +907,7 @@ const buildImages = (read: Reader, images: RawRows['image'][]): Image[] => {
               textOnly: referenceImageIds.length === 0,
             }
           : null,
+      rating: ratingOf(image.id),
       addedAt: image.created_at,
     };
   });

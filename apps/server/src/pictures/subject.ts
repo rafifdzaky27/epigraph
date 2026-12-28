@@ -296,6 +296,12 @@ export const subjectOf = (db: Db, ownerId: Id, target: PictureTarget): Subject =
   });
 };
 
+/** The words with which a picture of a recap is ordered. They were checked together with the recap. */
+export const momentOf = (db: Db, ownerId: Id, target: PictureTarget): string | null =>
+  (target.type === 'recap_block' &&
+    pictureWishes(db, ownerId, target.recapId).find(({ blockId }) => blockId === target.blockId)?.drawing) ||
+  null;
+
 /** Characters for the subject itself, and for everybody else. The whole book would cost ten times as much. */
 const ROOM_FOR_SUBJECT = 8_000;
 const ROOM_FOR_OTHERS = 3_000;

@@ -22,6 +22,7 @@ import {
   useCards,
   useChapters,
   useConnection,
+  useImage,
   useOps,
   usePicturePicker,
   useSession,
@@ -43,8 +44,9 @@ import {
   TopBar,
   useIsWide,
 } from '../../ui';
+import { DislikeSheet } from '../picture-rating/PictureRating';
 import { FanArt } from './FanArt';
-import { Options, References } from './Generated';
+import { Options, Redrawn, References } from './Generated';
 import styles from './image-picker.module.css';
 import { PasteLinkDialog } from './PasteLinkDialog';
 import { problemText } from './problem';
@@ -112,6 +114,7 @@ const Picker = ({ bookId, target, isOutdated }: PickerProps) => {
   const [chosenId, setChosenId] = useState<Id | null>(null);
   const [asking, setAsking] = useState<PictureCandidate | null>(null);
   const [pasting, setPasting] = useState(false);
+  const [isComplaining, setComplaining] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [searchProblem, setSearchProblem] = useState<string | null>(null);
@@ -160,14 +163,20 @@ const Picker = ({ bookId, target, isOutdated }: PickerProps) => {
 
   const running = generation?.state === 'queued' || generation?.state === 'running';
   const options = generation?.state === 'done' ? generation.candidates : [];
-  const unchosen = options.length > 0 && options.every((option) => option.imageId === null);
-  const waiting = running || unchosen;
+  /** The disliked picture that a new one was asked for. The reader may have kept it since then. */
+  const disliked = useImage(generation?.insteadOf ?? null);
+  const isRedraw = Boolean(generation?.insteadOf);
+  const isKept = isRedraw && !disliked?.rating?.redraw;
+  const unchosen = options.length > 0 && options.every((option) => option.imageId === null) && !isKept;
+  const waiting = (running || unchosen) && !isKept;
   const shown = view ?? (waiting ? 'generate' : 'pictures');
   const quota = status?.pictures;
   const left = quota && picturesLeft(quota);
   const usedUp = left?.left === 0;
   const canGenerate = session?.features.generatePictures !== false;
-  const chosen = options.find((option) => option.id === chosenId);
+  // One new picture in place of an old one needs no choice between several.
+  const first = isRedraw ? options.find((option) => !option.blurOnly) : undefined;
+  const chosen = options.find((option) => option.id === chosenId) ?? first;
 
   const generate = (anotherAngle: boolean) => {
     setView('generate');
@@ -184,6 +193,15 @@ const Picker = ({ bookId, target, isOutdated }: PickerProps) => {
       await picker.choose(candidate.id, 'hero');
       leave();
     });
+  /** Takes the dislike back, so that nothing waits for an answer any more. */
+  const keepDisliked = () => {
+    if (!disliked) return;
+    dispatch({
+      type: 'picture.rate',
+      payload: { imageId: disliked.id, target, liked: null, faults: [], note: null },
+    });
+    leave();
+  };
   const chooseStored = (image: Image) => {
     if (target.type === 'card') {
       dispatch({ type: 'card.set_hero', payload: { cardId: target.cardId, imageId: image.id } });
@@ -316,15 +334,32 @@ const Picker = ({ bookId, target, isOutdated }: PickerProps) => {
       >
         Use this picture
       </Button>
-      <Button
-        variant="outline"
-        icon={ArrowsClockwiseIcon}
-        fullWidth
-        disabled={busy || offline || usedUp || !canGenerate}
-        onClick={() => generate(true)}
-      >
-        Try another angle
-      </Button>
+      {isRedraw && disliked ? (
+        <>
+          <Button
+            variant="outline"
+            icon={ArrowsClockwiseIcon}
+            fullWidth
+            disabled={busy || offline || !canGenerate}
+            onClick={() => setComplaining(true)}
+          >
+            Regenerate
+          </Button>
+          <Button variant="outline" fullWidth onClick={keepDisliked}>
+            Keep the picture I have
+          </Button>
+        </>
+      ) : (
+        <Button
+          variant="outline"
+          icon={ArrowsClockwiseIcon}
+          fullWidth
+          disabled={busy || offline || usedUp || !canGenerate}
+          onClick={() => generate(true)}
+        >
+          Try another angle
+        </Button>
+      )}
       {quotaLine}
     </div>
   );
@@ -333,14 +368,16 @@ const Picker = ({ bookId, target, isOutdated }: PickerProps) => {
     if (generation && options.length > 0) {
       return (
         <>
-          <References request={generation} />
-          {usedUp && limitMessage}
-          <Options
-            candidates={options}
-            chosenId={chosenId}
-            onChoose={(candidate) => setChosenId(candidate.id)}
-            onReview={setAsking}
-          />
+          {isRedraw ? <Redrawn shown={chosen} instead={disliked} /> : <References request={generation} />}
+          {usedUp && !isRedraw && limitMessage}
+          {!(isRedraw && chosen && options.length === 1) && (
+            <Options
+              candidates={options}
+              chosenId={chosen?.id ?? null}
+              onChoose={(candidate) => setChosenId(candidate.id)}
+              onReview={setAsking}
+            />
+          )}
           {optionActions}
           {backToPictures}
         </>
@@ -349,21 +386,26 @@ const Picker = ({ bookId, target, isOutdated }: PickerProps) => {
     if (generation && running) {
       return (
         <>
-          <References request={generation} />
+          {!isRedraw && <References request={generation} />}
           {generation.resumesAt ? (
             <StatusMessage icon={ClockIcon}>
-              Limit reached. The pictures are made after {formatMoment(generation.resumesAt)}.
+              Limit reached. {isRedraw ? 'The picture is' : 'The pictures are'} made after{' '}
+              {formatMoment(generation.resumesAt)}.
             </StatusMessage>
           ) : (
             <StatusMessage icon={HourglassMediumIcon}>
-              Making four pictures. You can leave this page.
+              {isRedraw ? 'Drawing a new picture.' : 'Making four pictures.'} You can leave this page.
             </StatusMessage>
           )}
           <div className={styles.options} aria-hidden>
             <span />
-            <span />
-            <span />
-            <span />
+            {!isRedraw && (
+              <>
+                <span />
+                <span />
+                <span />
+              </>
+            )}
           </div>
           {backToPictures}
         </>
@@ -379,7 +421,14 @@ const Picker = ({ bookId, target, isOutdated }: PickerProps) => {
           generation?.state === 'failed' && (
             <StatusMessage
               icon={WarningCircleIcon}
-              primary={offline ? undefined : { label: 'Try again', onClick: () => generate(false) }}
+              primary={
+                offline
+                  ? undefined
+                  : {
+                      label: 'Try again',
+                      onClick: () => (isRedraw ? setComplaining(true) : generate(false)),
+                    }
+              }
             >
               {ERRORS[generation.error ?? 'internal'].message}
             </StatusMessage>
@@ -394,7 +443,13 @@ const Picker = ({ bookId, target, isOutdated }: PickerProps) => {
   };
 
   const title =
-    shown === 'pictures' ? 'Change picture' : options.length > 0 ? 'Choose a picture' : 'Generate image';
+    shown === 'pictures'
+      ? 'Change picture'
+      : isRedraw
+        ? 'New picture'
+        : options.length > 0
+          ? 'Choose a picture'
+          : 'Generate image';
   const ready = target.type === 'card' ? cardView !== undefined : book !== undefined;
 
   return (
@@ -450,6 +505,15 @@ const Picker = ({ bookId, target, isOutdated }: PickerProps) => {
           if (id) void run(() => picker.reveal(id));
         }}
       />
+      {isComplaining && disliked && target.type !== 'book' && (
+        <DislikeSheet
+          image={disliked}
+          target={target}
+          bookId={bookId}
+          kind={card?.kind}
+          onClose={() => setComplaining(false)}
+        />
+      )}
       {pasting && (
         <PasteLinkDialog
           onClose={() => setPasting(false)}

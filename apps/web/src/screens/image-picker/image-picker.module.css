@@ -86,3 +86,27 @@
     background: var(--color-page);
   }
 }
+
+.redrawn {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.redrawn > img {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 62dvh;
+  margin-inline: auto;
+}
+.redrawn figure {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.redrawn figure img {
+  width: auto;
+  max-width: 120px;
+  height: 84px;
+  object-fit: contain;
+}

@@ -29,6 +29,7 @@ import { CardList } from '../cards/CardList';
 import { isUpdated } from '../cards/view';
 import { useNoteDraft } from '../notes/draft';
 import { KeptTexts } from '../notes/KeptTexts';
+import { PictureRating, RedrawLine } from '../picture-rating/PictureRating';
 import styles from './CardDetail.module.css';
 import { CardNotes } from './CardNotes';
 import { EditCard } from './EditCard';
@@ -164,9 +165,20 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
                   <span className={styles.source}>
                     <ImageIcon size={17} aria-hidden />
                     {credit(picture)}
+                    {picture.origin !== 'book' && (
+                      <PictureRating
+                        image={picture}
+                        bookId={bookId}
+                        target={{ type: 'card', cardId: card.id }}
+                        kind={card.kind}
+                      />
+                    )}
                   </span>
                 )}
               </div>
+              {picture && !picture.blurOnly && (
+                <RedrawLine image={picture} bookId={bookId} target={{ type: 'card', cardId: card.id }} />
+              )}
               {card.aliases.length > 0 && <p className="t-small">Also called {card.aliases.join(', ')}</p>}
               {changes.value && (
                 <QuietLine action={{ label: 'Continue', onClick: edit }}>

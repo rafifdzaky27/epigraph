@@ -144,6 +144,17 @@ These win over the design specification and the research notes when they disagre
 - What was read (`card_looks`) also goes to scenes that show such a people or animal. For a scene nothing is taken from a later chapter.
 - A drawing is compared once, when it is made. New rules do not look at old drawings again: one update made 37 such jobs, and every refused drawing costs a new one. The reader can say what is wrong with a picture instead. A drawing gets two tries in every mode.
 
+## What the reader thinks of a picture
+
+- **Like** makes a picture the choice of the reader (`user_hero_image_id` of a card, `recap_edits` of a recap), which nothing replaces by itself. Taking the like back lets the app replace it again.
+- **Dislike** stores what is wrong (`picture_ratings`): choices for the person, clothes, place, moment and style, and up to 500 characters.
+- **Regenerate** is a request like `Generate image` with `instead_of`. It draws one picture on the way of the automatic ones, with the portraits and the facts of the world, and not four on the shorter way: one that knows the reason is worth more than four that do not. The words go into the order and into the check, but the facts of the book come before them.
+- A second try follows when the check refuses the first. The reader then sees both, the better one first, because they may like what the check does not. A picture that may be a spoiler stays blurred.
+- It may use the share of the account that is kept for the reader (97%).
+- The old picture stays until another one is chosen, and leaves the gallery of the card then. Its rating stays.
+- Ratings hide together with their picture when a chapter is unticked.
+- Nothing learns from the ratings by itself. They show which faults come again, and that is the reason for the next AI logic.
+
 ## The world behind the people
 
 **What went wrong (27 December 2026).** People in the drawings were right, but behind them stood green meadows, leafy trees, castles and thatched cottages, although the book describes nothing like that. The program that draws knows nothing about the book and fills everything that nobody told it with old Europe. The order for a drawing held only facts about the person and the words "an old world without machines". Nobody had told it about the land. This is not a fault of one book: it happens with every novel whose world is not ours, and also with one in space or in the future.

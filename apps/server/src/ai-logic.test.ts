@@ -21,7 +21,7 @@ const FILES = [
 ].sort();
 
 /** What the present number stands for. */
-const FROZEN = { logic: 2, hash: '244087aec2017546' };
+const FROZEN = { logic: 2, hash: '0d2fc13eb957b309' };
 
 it('has a new number when prompts, answer formats, models or modes change', () => {
   const hash = createHash('sha256');

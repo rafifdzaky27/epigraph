@@ -130,6 +130,10 @@ const orderedMoment = (order: string): string =>
 Compare it with them, person by person. FIT is at most 2 when somebody in the front is missing, or does something else, such as sitting and watching instead of lying there hurt. Blood and wounds were left out on purpose, and somebody whom the words leave undressed got clothes on purpose. That is no mistake.
 When everybody in the front is there and the reader sees what happens, a smaller difference leaves FIT at 3 or 4: another pose, folded arms, something more or less in a hand, who stands where, a piece of ordinary clothing, or somebody at the edge who waits or rests.`;
 
+const withComplaint = (complaint: string): string =>
+  `The reader did not like the picture that this one replaces: <complaint>${inElement(complaint)}</complaint>
+When the picture has the same fault, FIT is at most 2 and MISTAKE says so. Where the complaint and the facts speak of the same thing, the facts are right. It says nothing about VERDICT.`;
+
 const WITHOUT_FACE = new Set<Subject['kind']>(['place', 'group', 'term']);
 
 const orderedAs = ({ cardId, kind }: Subject, order: string): string => {
@@ -209,6 +213,8 @@ export const checkPictures = async (
     world?: WorldFact[];
     /** The pictures were accepted before, with the knowledge of later chapters. */
     isProven?: boolean;
+    /** What the reader said about the picture that this one replaces. */
+    complaint?: string | null;
   } = {},
 ): Promise<Verdict[]> => {
   if (pictures.length === 0) return [];
@@ -224,6 +230,7 @@ export const checkPictures = async (
     order,
     looks = [],
     world = [],
+    complaint = null,
   } = options;
   const known = knownFacts(db, ownerId, subject);
   const chaptersInPrompt = [
@@ -267,6 +274,7 @@ export const checkPictures = async (
         ...(looks.length > 0 ? [withLooks(looks)] : []),
         ...(world.length > 0 ? [withWorld(world)] : []),
         ...(isProven ? [PROVEN] : []),
+        ...(complaint ? [withComplaint(complaint)] : []),
         'Check every picture.',
       ].join('\n'),
       images: [...referenceImages, ...images],

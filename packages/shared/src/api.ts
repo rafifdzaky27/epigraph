@@ -1,5 +1,14 @@
 import { z } from 'zod';
-import { BookPicture, Chapter, Image, ImageFiles, Question, Series } from './entities';
+import {
+  BookPicture,
+  Chapter,
+  Image,
+  ImageFiles,
+  PictureComplaint,
+  PictureTarget,
+  Question,
+  Series,
+} from './entities';
 import { AiMode, ChapterKind, ImageOrigin, type ImageVariant } from './enums';
 import { ErrorCode } from './errors';
 import { Id, SeriesPlace, Timestamp } from './ids';
@@ -144,14 +153,6 @@ export const BookUsage = z.object({
 });
 export type BookUsage = z.infer<typeof BookUsage>;
 
-export const PictureTarget = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('card'), cardId: Id }),
-  z.object({ type: z.literal('book'), bookId: Id }),
-  /** Replaces one picture in a recap. */
-  z.object({ type: z.literal('recap_block'), recapId: Id, blockId: Id }),
-]);
-export type PictureTarget = z.infer<typeof PictureTarget>;
-
 export const PictureCandidate = z.object({
   id: Id,
   origin: ImageOrigin,
@@ -183,6 +184,8 @@ export const PictureRequest = z.object({
   candidates: z.array(PictureCandidate),
   /** Fan art the generated pictures are based on. Empty means "Made from the book text only". */
   references: z.array(Image),
+  /** The picture that the reader disliked. Then there are at most two new ones, drawn with what they said. */
+  insteadOf: Id.nullable(),
   createdAt: Timestamp,
 });
 export type PictureRequest = z.infer<typeof PictureRequest>;
@@ -321,7 +324,7 @@ export const api = {
     body: z.object({ target: PictureTarget, fresh: z.boolean() }),
     response: PictureRequest,
   }),
-  /** Uses one request of the daily quota and makes four pictures. */
+  /** Uses one request of the daily quota and makes four pictures, or up to two in place of a disliked one. */
   generatePictures: define({
     method: 'POST',
     path: '/api/pictures/generate',
@@ -330,6 +333,8 @@ export const api = {
       target: PictureTarget,
       /** Set for `Try another angle`: the request whose result should be varied. */
       anotherAngleOf: Id.nullable(),
+      /** What is wrong with the present picture. It is stored as a dislike too. */
+      instead: PictureComplaint.extend({ imageId: Id }).optional(),
     }),
     response: PictureRequest,
   }),

@@ -6,6 +6,7 @@ import {
   GENERATED_PER_REQUEST,
   type Id,
   type Image,
+  type PictureTarget,
   SESSION_FOR_MANY_PICTURES,
 } from '@epigraph/shared';
 import { rulesOf } from '../ai-modes';
@@ -28,6 +29,7 @@ import {
   refusedUntil,
   uncountRequest,
 } from './quota';
+import { complaintOf } from './ratings';
 import {
   beginRequest,
   finishRequest,
@@ -38,7 +40,7 @@ import {
 } from './requests';
 import { findFanArt, storeFanArt } from './search';
 import { addToCard } from './store';
-import { chaptersOf, requireTicked, type Subject, subjectOf, type VisualFact } from './subject';
+import { chaptersOf, momentOf, requireTicked, type Subject, subjectOf, type VisualFact } from './subject';
 import { type WorldFact, worldFor } from './world';
 
 const REFERENCES = 2;
@@ -249,7 +251,7 @@ const checkGenerated = async (
   pictures: Prepared[],
   references: Uint8Array[],
   needs: Id[],
-  drawing: { order: string; looks?: string[]; world?: WorldFact[] } | null = null,
+  drawing: { order: string; looks?: string[]; world?: WorldFact[]; complaint?: string | null } | null = null,
 ): Promise<(Verdict | null)[]> => {
   try {
     const toCheck = pictures.map(({ screen }) => ({ data: screen, title: null }));
@@ -299,17 +301,31 @@ const requireRoom = (services: Services, painter: Painter): Promise<void> => {
   return requireAccount(painter, share, inParts ? Math.min(share, SESSION_FOR_MANY_PICTURES) : share);
 };
 
-const noQuotaFor = (services: Services, ownerId: Id): JobError => {
-  const share = Math.floor(pictureQuota(services, ownerId).limit * (1 - KEPT_FOR_READER));
+/** A picture that the reader asked for in place of one that they disliked. */
+export interface ForReader {
+  complaint: string;
+  /** Gets every try. What the check finds poor may be just what the reader wants, so they decide. */
+  onTry(drawn: Drawn, verdict: Verdict | null): void;
+}
+
+const requireRoomFor = (services: Services, painter: Painter, reader: ForReader | null): Promise<void> =>
+  reader ? requireAccount(painter, SHARE_FOR_READER) : requireRoom(services, painter);
+
+/** Requests of a day that this kind of picture may use. */
+const requestsFor = (services: Services, ownerId: Id, reader: ForReader | null): number =>
+  Math.floor(pictureQuota(services, ownerId).limit * (reader ? 1 : 1 - KEPT_FOR_READER));
+
+const noQuotaFor = (services: Services, ownerId: Id, reader: ForReader | null): JobError => {
+  const share = requestsFor(services, ownerId, reader);
   return new JobError('picture_quota', { waitUntil: nextRequestAt(services, ownerId, share) });
 };
 
 /** How many pictures are paid for already. Without those and without quota it throws picture_quota. */
-const requireQuota = (services: Services, ownerId: Id): number => {
-  const { used, limit } = pictureQuota(services, ownerId);
+const requireQuota = (services: Services, ownerId: Id, reader: ForReader | null): number => {
+  const { used } = pictureQuota(services, ownerId);
   const paid = paidDrawings.get(ownerId) ?? 0;
-  const isUsedUp = paid === 0 && used >= Math.floor(limit * (1 - KEPT_FOR_READER));
-  if (refusedUntil(services.db) || isUsedUp) throw noQuotaFor(services, ownerId);
+  const isUsedUp = paid === 0 && used >= requestsFor(services, ownerId, reader);
+  if (refusedUntil(services.db) || isUsedUp) throw noQuotaFor(services, ownerId, reader);
   return paid;
 };
 
@@ -321,6 +337,7 @@ const drawPaid = async (
   { lines, needs, width, height }: Order,
   painter: Painter,
   references: Uint8Array[],
+  reader: ForReader | null,
 ): Promise<Prepared | undefined> => {
   const options = { references: references.length, anotherAngle: false, arePortraits: true };
   const request = { prompt: imagePrompt(subject, lines, options), width, height, references };
@@ -330,13 +347,15 @@ const drawPaid = async (
     } catch (error) {
       if (!(error instanceof JobError) || error.code !== 'picture_quota') throw error;
       // The account has just said that it is used up, so this throws the time of the next try.
-      await requireRoom(services, painter);
+      await requireRoomFor(services, painter, reader);
       throw error;
     }
   }
-  const paid = requireQuota(services, run.ownerId);
+  const paid = requireQuota(services, run.ownerId, reader);
   const token = `${run.id}:${subject.cardId ?? subject.name}`;
-  if (paid === 0 && !countRequest(services, run.ownerId, token)) throw noQuotaFor(services, run.ownerId);
+  if (paid === 0 && !countRequest(services, run.ownerId, token)) {
+    throw noQuotaFor(services, run.ownerId, reader);
+  }
   paidDrawings.set(run.ownerId, (paid || GENERATED_PER_REQUEST) - 1);
   try {
     return (await generateAll(services, run, request, needs, 1))[0];
@@ -344,7 +363,7 @@ const drawPaid = async (
     if (error instanceof JobError && error.code === 'picture_quota') {
       if (paid === 0) uncountRequest(services, run.ownerId);
       paidDrawings.delete(run.ownerId);
-      throw noQuotaFor(services, run.ownerId);
+      throw noQuotaFor(services, run.ownerId, reader);
     }
     if (error instanceof JobError && error.code === 'generation_unavailable') return undefined;
     throw error;
@@ -362,8 +381,9 @@ const tell = async (
   portraits: Portrait[],
   refusal: string | null,
   world: WorldFact[],
+  complaint: string | null,
 ): Promise<{ order: Order; needs: Id[]; references: Uint8Array[] } | null> => {
-  const brief = await writeBrief(services, run, subject, order.lines, portraits, refusal, world);
+  const brief = await writeBrief(services, run, subject, order.lines, portraits, refusal, world, complaint);
   const references = await Promise.all(
     brief.portraits.flatMap(({ imageId }) => {
       const image = visibleRow(services.db, run.ownerId, 'image', imageId)?.data;
@@ -385,23 +405,25 @@ const drawOne = async (
   run: JobRun,
   subject: Subject,
   order: Order,
-  portraits: Portrait[] = [],
+  portraits: Portrait[],
+  reader: ForReader | null,
 ): Promise<Drawn | null> => {
   const painter = painterOf(services);
   if (!painter || order.lines.length === 0) return null;
   // The words cost a call too, so they wait until something can be drawn.
-  if (painter.account()) await requireRoom(services, painter);
-  else requireQuota(services, run.ownerId);
+  if (painter.account()) await requireRoomFor(services, painter, reader);
+  else requireQuota(services, run.ownerId, reader);
+  const complaint = reader?.complaint ?? null;
   const world = await worldFor(services, run, subject, [subject.name, ...order.lines].join(' '));
   const { drawingTries } = rulesOf(services.db, run.bookId);
   let refusal: string | null = null;
-  let told = await tell(services, run, subject, order, portraits, null, world);
+  let told = await tell(services, run, subject, order, portraits, null, world, complaint);
   for (let attempt = 0; attempt < drawingTries; attempt++) {
     // The same words lead to the same mistake.
-    if (refusal) told = await tell(services, run, subject, order, portraits, refusal, world);
+    if (refusal) told = await tell(services, run, subject, order, portraits, refusal, world, complaint);
     if (!told) return null;
     const { needs, references } = told;
-    const picture = await drawPaid(services, run, subject, told.order, painter, references);
+    const picture = await drawPaid(services, run, subject, told.order, painter, references, reader);
     if (!picture) return null;
     requireTicked(services.db, run.ownerId, needs);
     // A card is ordered with all its facts, of which the picture shows one.
@@ -409,15 +431,16 @@ const drawOne = async (
       order: (subject.cardId === null ? order : told.order).lines.join(' '),
       ...(order.looks && { looks: order.looks }),
       world,
+      complaint,
     };
     const [verdict] = await checkGenerated(services, run, subject, [picture], [], needs, ordered);
+    const chapterIds = [...new Set([...needs, ...(verdict?.chapterIds ?? [])])];
+    const description = verdict?.description ?? null;
+    const drawn: Drawn = { picture, chapterIds, description, drawnBy: painter.name };
+    reader?.onTry(drawn, verdict ?? null);
     if (!verdict) return null;
-    if (verdict.verdict !== 'safe' || verdict.fit < USABLE_FIT) {
-      refusal = verdict.doubt;
-      continue;
-    }
-    const chapterIds = [...new Set([...needs, ...verdict.chapterIds])];
-    return { picture, chapterIds, description: verdict.description, drawnBy: painter.name };
+    if (verdict.verdict === 'safe' && verdict.fit >= USABLE_FIT) return drawn;
+    refusal = verdict.doubt;
   }
   return null;
 };
@@ -431,6 +454,7 @@ export const drawCard = async (
   run: JobRun,
   subject: Subject,
   { facts, summary, textDeps }: Pick<Card, 'facts' | 'summary' | 'textDeps'>,
+  reader: ForReader | null = null,
 ): Promise<Drawn | null> => {
   const looks = looksOfCard(services.db, facts);
   const chosen = [...facts]
@@ -438,10 +462,10 @@ export const drawCard = async (
     .slice(0, MAX_LOOKS);
   const painter = painterOf(services);
   // Nothing is read for a drawing that has to wait.
-  if (painter?.account()) await requireRoom(services, painter);
+  if (painter?.account()) await requireRoomFor(services, painter, reader);
   const fromText =
     painter && needsLooks(services.db, { facts }) ? await looksInText(services, run, subject) : [];
-  return drawOne(services, run, subject, {
+  const order = {
     lines: [summary.trim(), ...[...fromText, ...chosen].map((fact) => fact.text)].filter(Boolean),
     looks: fromText.map((fact) => fact.text),
     needs: [
@@ -451,7 +475,8 @@ export const drawCard = async (
     ],
     width: 1024,
     height: 1024,
-  });
+  };
+  return drawOne(services, run, subject, order, [], reader);
 };
 
 /**
@@ -463,11 +488,12 @@ export const drawMoment = async (
   run: JobRun,
   subject: Subject,
   drawing: string,
+  reader: ForReader | null = null,
 ): Promise<Drawn | null> => {
   const painter = painterOf(services);
   // Nothing is read for a drawing that has to wait.
   if (painter?.account()) {
-    await requireRoom(services, painter);
+    await requireRoomFor(services, painter, reader);
     if (rulesOf(services.db, run.bookId).drawFrom < Number.POSITIVE_INFINITY) {
       await readLooksOfKinds(services, run, subject, [subject.name, drawing].join(' '));
     }
@@ -476,7 +502,55 @@ export const drawMoment = async (
     ? portraitsIn(services.db, run.ownerId, subject, painter.name)
     : [];
   const order = { lines: [drawing], needs: chaptersOf(subject), width: 1344, height: 768 };
-  return drawOne(services, run, subject, order, portraits);
+  return drawOne(services, run, subject, order, portraits, reader);
+};
+
+/** Up to two pictures in place of one that the reader disliked, drawn like the first one but with their words. */
+const drawInstead = async (
+  services: Services,
+  run: JobRun,
+  request: { id: Id; target: PictureTarget },
+  complaint: string,
+): Promise<void> => {
+  const { db } = services;
+  const { target } = request;
+  const subject = subjectOf(db, run.ownerId, target);
+  const good: NewCandidate[] = [];
+  const poor: NewCandidate[] = [];
+  const reader: ForReader = {
+    complaint,
+    onTry: ({ picture, chapterIds, description, drawnBy }, verdict) => {
+      const isGood = verdict?.verdict === 'safe' && verdict.fit >= USABLE_FIT;
+      (isGood ? good : poor).push({
+        picture,
+        origin: 'ai',
+        doubtful: !verdict || verdict.verdict === 'doubtful',
+        closeToReference: false,
+        description,
+        artist: null,
+        source_name: null,
+        source_url: null,
+        chapterIds,
+        drawnBy,
+      });
+    },
+  };
+  try {
+    if (target.type === 'card') {
+      const card = visibleRow(db, run.ownerId, 'card', target.cardId)?.data;
+      if (card) await drawCard(services, run, subject, card, reader);
+    } else {
+      await drawMoment(services, run, subject, momentOf(db, run.ownerId, target) ?? subject.name, reader);
+    }
+  } catch (error) {
+    run.signal.throwIfAborted();
+    // One picture to choose from is better than none until the limit is back.
+    const isUsedUp = error instanceof JobError && error.code === 'picture_quota';
+    if (!isUsedUp || poor.length === 0) throw error;
+  }
+  const candidates = [...good, ...poor];
+  if (candidates.length === 0) throw new JobError('generation_unavailable', { retry: true });
+  await finishRequest(services, run.ownerId, request.id, candidates);
 };
 
 /** Handles `picture_generate`: visual facts, up to two safe references, four pictures. */
@@ -484,6 +558,12 @@ export const runGenerateJob: JobHandler = async (run, services) => {
   const { db } = services;
   const request = beginRequest(services, run.ownerId, run.targetId);
   if (!request) return;
+  if (request.insteadOf) {
+    const complaint = complaintOf(db, request.id);
+    // The reader has kept the picture in the meantime, so nothing is drawn.
+    if (!complaint) return finishRequest(services, run.ownerId, request.id, []);
+    return drawInstead(services, run, request, complaint);
+  }
   let isCounted = false;
   try {
     const painter = painterOf(services);

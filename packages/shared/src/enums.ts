@@ -50,6 +50,11 @@ export const AI_MODES = ['low', 'medium', 'high'] as const;
 export const AiMode = z.enum(AI_MODES);
 export type AiMode = z.infer<typeof AiMode>;
 
+/** What a reader can say is wrong with a picture. */
+export const PICTURE_FAULTS = ['person', 'clothes', 'place', 'moment', 'style'] as const;
+export const PictureFault = z.enum(PICTURE_FAULTS);
+export type PictureFault = z.infer<typeof PictureFault>;
+
 export const Origin = z.enum(['ai', 'user']);
 export type Origin = z.infer<typeof Origin>;
 

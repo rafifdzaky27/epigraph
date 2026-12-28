@@ -150,7 +150,9 @@ const usePicturePicker = (target: PictureTarget): PicturePicker => {
       store(await device.request(api.searchPictures, { body: { target, fresh: options?.fresh ?? false } })),
     generate: async (options) => {
       const anotherAngleOf = options?.anotherAngle ? (generation?.id ?? null) : null;
-      store(await device.request(api.generatePictures, { body: { target, anotherAngleOf } }));
+      const { instead } = options ?? {};
+      const body = { target, anotherAngleOf, ...(instead && { instead }) };
+      store(await device.request(api.generatePictures, { body }));
     },
     reveal: async (candidateId) => {
       const candidate = await device.request(api.revealCandidate, { params: { id: candidateId } });

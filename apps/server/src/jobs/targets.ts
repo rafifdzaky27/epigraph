@@ -1,5 +1,6 @@
 import type { ErrorCode, Id, JobKind, ServerEvent } from '@epigraph/shared';
 import { type Db, nextRev } from '../db/index';
+import { touchInsteadOf } from '../pictures/ratings';
 
 export interface TargetJob {
   owner_id: Id;
@@ -52,7 +53,11 @@ export const showOnTarget = (
     )
     .run({ value, shown, id: to.id, owner: job.owner_id, from: JSON.stringify(from) }).changes;
   if (changed === 0) return null;
-  if (to.table === 'picture_requests') return { type: 'picture_request', id: to.id };
+  if (to.table === 'picture_requests') {
+    // The picker asks again by itself, but the page with the disliked picture waits for a sync.
+    const rev = touchInsteadOf(db, job.owner_id, to.id);
+    return rev === null ? { type: 'picture_request', id: to.id } : { type: 'sync', rev };
+  }
   const rev = nextRev(db, job.owner_id);
   db.prepare(`UPDATE ${to.table} SET rev = ? WHERE id = ?`).run(rev, to.id);
   return { type: 'sync', rev };

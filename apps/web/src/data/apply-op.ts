@@ -248,6 +248,14 @@ export const applyOp = (rows: DeviceRows, op: Op): DeviceRows => {
       patch('question', questionId, () => ({ mysteryId }));
       break;
     }
+    case 'picture.rate': {
+      const { imageId, liked, faults, note } = op.payload;
+      patch('image', imageId, ({ rating }) => ({
+        rating:
+          liked === null ? null : { liked, faults, note, redraw: liked ? null : (rating?.redraw ?? null) },
+      }));
+      break;
+    }
     case 'recap.remove_picture':
       patch('recap', op.payload.recapId, (recap) =>
         recap.body

@@ -14,6 +14,7 @@ import type {
   Mystery,
   Note,
   OpInput,
+  PictureComplaint,
   PictureRequest,
   PictureTarget,
   Question,
@@ -177,7 +178,8 @@ export interface PicturePicker {
   search: Loadable<PictureRequest | null>;
   generation: Loadable<PictureRequest | null>;
   startSearch(options?: { fresh?: boolean }): Promise<void>;
-  generate(options?: { anotherAngle?: boolean }): Promise<void>;
+  /** `instead` names the disliked picture and what is wrong with it. */
+  generate(options?: { anotherAngle?: boolean; instead?: PictureComplaint & { imageId: Id } }): Promise<void>;
   reveal(candidateId: Id): Promise<void>;
   choose(candidateId: Id, as: 'hero' | 'gallery'): Promise<Image>;
   pasteLink(url: string, artist: string | null): Promise<Image>;

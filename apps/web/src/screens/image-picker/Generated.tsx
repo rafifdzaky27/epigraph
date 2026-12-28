@@ -1,4 +1,4 @@
-import type { PictureCandidate, PictureRequest } from '@epigraph/shared';
+import type { Image, PictureCandidate, PictureRequest } from '@epigraph/shared';
 import { BookOpenIcon } from '@phosphor-icons/react/dist/csr/BookOpen';
 import { imageSource } from '../../data';
 import { cx, PictureTile, ReferencesUsed } from '../../ui';
@@ -20,6 +20,37 @@ export const References = ({ request }: { request: PictureRequest }) =>
       Made from the book text only
     </p>
   );
+
+/** The new picture as large as it will be, because the reader judges just that, and the old one to compare. */
+export const Redrawn = ({
+  shown,
+  instead,
+}: {
+  shown: PictureCandidate | undefined;
+  instead: Image | null | undefined;
+}) => (
+  <div className={styles.redrawn}>
+    {shown && (
+      <img
+        src={imageSource(shown, 'screen')}
+        alt={shown.description ?? 'The new picture'}
+        width={shown.width}
+        height={shown.height}
+      />
+    )}
+    {instead && (
+      <figure>
+        <img
+          src={imageSource(instead, 'thumb')}
+          alt={instead.description ?? ''}
+          width={instead.width}
+          height={instead.height}
+        />
+        <figcaption className="t-small">The picture you have now</figcaption>
+      </figure>
+    )}
+  </div>
+);
 
 interface Props {
   candidates: PictureCandidate[];
