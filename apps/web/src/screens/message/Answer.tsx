@@ -42,9 +42,19 @@ const Picture = ({ block, bookId }: { block: PictureBlock; bookId: Id }) => {
         onOpen={() => setOpen(true)}
       />
       {open && (
-        <PictureViewer {...picture} sourceUrl={image.sourceUrl} onClose={() => setOpen(false)}>
-          {block.cardId && <TextLink to={paths.cardDetail(bookId, block.cardId)}>Open card</TextLink>}
-        </PictureViewer>
+        <PictureViewer
+          pictures={[
+            {
+              ...picture,
+              id: image.id,
+              sourceUrl: image.sourceUrl,
+              actions: block.cardId && (
+                <TextLink to={paths.cardDetail(bookId, block.cardId)}>Open card</TextLink>
+              ),
+            },
+          ]}
+          onClose={() => setOpen(false)}
+        />
       )}
     </>
   );

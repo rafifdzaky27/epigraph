@@ -479,22 +479,28 @@ const Gallery = () => {
       />
       {dialog === 'viewer' && (
         <PictureViewer
-          src={map}
-          width={640}
-          height={480}
-          alt="A map"
-          caption="A map of the harbour"
-          source="Example Artist"
-          sourceUrl="https://example.com"
+          pictures={['A map of the harbour', 'The same map again'].map((caption) => ({
+            id: caption,
+            src: map,
+            width: 640,
+            height: 480,
+            alt: 'A map',
+            caption,
+            source: 'Example Artist',
+            sourceUrl: 'https://example.com',
+            actions: (
+              <>
+                <Button variant="main" onClick={close}>
+                  Open card
+                </Button>
+                <Button variant="outline" compact onClick={close}>
+                  Change picture
+                </Button>
+              </>
+            ),
+          }))}
           onClose={close}
-        >
-          <Button variant="main" onClick={close}>
-            Open card
-          </Button>
-          <Button variant="outline" compact onClick={close}>
-            Change picture
-          </Button>
-        </PictureViewer>
+        />
       )}
     </>
   );

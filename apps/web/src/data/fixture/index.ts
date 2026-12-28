@@ -14,6 +14,7 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   selectAsk,
   selectCard,
+  selectCardPictures,
   selectCardScenes,
   selectCards,
   selectChapters,
@@ -152,6 +153,7 @@ export const fixtureHooks: DataHooks = {
     useRows((rows) => selectUpdatedCards(rows, bookId, limit), [bookId, limit]),
   useCard: (cardId) => useRows((rows) => selectCard(rows, cardId), [cardId]),
   useCardScenes: (cardId) => useRows((rows) => selectCardScenes(rows, cardId), [cardId]),
+  useCardPictures: (cardId) => useRows((rows) => selectCardPictures(rows, cardId), [cardId]),
   useRelationships: (bookId) => useRows((rows) => selectRelationships(rows, bookId), [bookId]),
   useMysteries: (bookId, filter) =>
     useRows((rows) => selectMysteries(rows, bookId, filter), [bookId, filter?.view]),

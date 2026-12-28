@@ -20,6 +20,7 @@ import { searchCards } from './search';
 import type {
   AskView,
   CardFilter,
+  CardPicture,
   CardScene,
   CardView,
   DeviceRows,
@@ -281,6 +282,17 @@ export const selectCardScenes = (rows: DeviceRows, cardId: Id): CardScene[] => {
         return [{ image, caption: block.caption, chapter }];
       }),
     );
+};
+
+/** Every clear picture of a card, in the order of its page: the main one, the others, then the scenes. */
+export const selectCardPictures = (rows: DeviceRows, cardId: Id): CardPicture[] => {
+  const card = rows.card.get(cardId);
+  if (!card) return [];
+  const own = [...new Set([card.heroImageId, ...card.images.map(({ imageId }) => imageId)])].flatMap((id) => {
+    const image = selectImage(rows, id);
+    return image ? [{ image, caption: '' }] : [];
+  });
+  return [...own, ...selectCardScenes(rows, cardId)].filter(({ image }) => !image.blurOnly);
 };
 
 export const selectRelationships = (rows: DeviceRows, bookId: Id) => {

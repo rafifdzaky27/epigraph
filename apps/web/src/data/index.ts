@@ -27,6 +27,7 @@ export const {
   useUpdatedCards,
   useCard,
   useCardScenes,
+  useCardPictures,
   useRelationships,
   useMysteries,
   useMystery,

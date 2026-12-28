@@ -39,57 +39,89 @@ export const useRecapPictures = (blocks: readonly Block[]): RecapPicture[] => {
 /** What the server stores with a picture of the book that nobody has described. It says nothing to a reader. */
 const EMPTY_CAPTION = 'An illustration in this chapter';
 
+const shownAs = ({ block, image }: RecapPicture) => ({
+  src: imageSource(image, 'screen'),
+  width: image.width,
+  height: image.height,
+  alt: image.description ?? '',
+  caption: block.caption === EMPTY_CAPTION ? '' : block.caption,
+  source: credit(image),
+});
+
 interface PictureProps {
   picture: RecapPicture;
   bookId: Id;
   recapId: Id;
-  onRemove(): void;
+  onOpen(): void;
 }
 
-export const Picture = ({ picture: { block, image }, bookId, recapId, onRemove }: PictureProps) => {
-  const [open, setOpen] = useState(false);
-  const card = useCard(block.cardId ?? '')?.card;
+export const Picture = ({ picture, bookId, recapId, onOpen }: PictureProps) => {
+  const { block, image } = picture;
   const rated = { image, bookId, target: { type: 'recap_block', recapId, blockId: block.id } } as const;
-  const shared = {
-    src: imageSource(image, 'screen'),
-    width: image.width,
-    height: image.height,
-    alt: image.description ?? '',
-    caption: block.caption === EMPTY_CAPTION ? '' : block.caption,
-    source: credit(image),
-  };
   return (
     <>
-      <InlinePicture
-        {...shared}
-        kind={image.origin === 'book' ? 'book' : 'scene'}
-        onOpen={() => setOpen(true)}
-      >
+      <InlinePicture {...shownAs(picture)} kind={image.origin === 'book' ? 'book' : 'scene'} onOpen={onOpen}>
         {image.origin !== 'book' && <PictureRating {...rated} />}
       </InlinePicture>
       <RedrawLine {...rated} />
-      {open && (
-        <PictureViewer
-          {...shared}
-          alt={shared.alt || shared.caption}
-          sourceUrl={image.sourceUrl}
-          detail={image.description}
-          onClose={() => setOpen(false)}
-        >
-          {card && (
-            <Button variant="main" icon={CardsIcon} to={paths.cardDetail(bookId, card.id)}>
-              Open card
-            </Button>
-          )}
-          <Button variant="outline" compact to={paths.imagePicker(bookId, { recapId, blockId: block.id })}>
-            Change picture
-          </Button>
-          <Button variant="outline" compact onClick={onRemove}>
-            Remove from recap
-          </Button>
-        </PictureViewer>
-      )}
     </>
+  );
+};
+
+interface ViewerProps {
+  /** The clear ones, in the order of the page. */
+  pictures: readonly RecapPicture[];
+  /** The block that was tapped. */
+  startAt: Id;
+  bookId: Id;
+  recapId: Id;
+  onRemove(block: PictureBlock): void;
+  onClose(): void;
+}
+
+const OpenCard = ({ cardId, bookId }: { cardId: Id; bookId: Id }) => {
+  const card = useCard(cardId)?.card;
+  return card ? (
+    <Button variant="main" icon={CardsIcon} to={paths.cardDetail(bookId, card.id)}>
+      Open card
+    </Button>
+  ) : null;
+};
+
+/** The pictures of a recap over the whole screen, one after the other. */
+export const RecapViewer = ({ pictures, startAt, bookId, recapId, onRemove, onClose }: ViewerProps) => {
+  if (pictures.length === 0) return null;
+  return (
+    <PictureViewer
+      startAt={startAt}
+      onClose={onClose}
+      pictures={pictures.map((picture) => {
+        const { block, image } = picture;
+        const shown = shownAs(picture);
+        return {
+          ...shown,
+          id: block.id,
+          alt: shown.alt || shown.caption,
+          sourceUrl: image.sourceUrl,
+          detail: image.description,
+          actions: (
+            <>
+              {block.cardId && <OpenCard cardId={block.cardId} bookId={bookId} />}
+              <Button
+                variant="outline"
+                compact
+                to={paths.imagePicker(bookId, { recapId, blockId: block.id })}
+              >
+                Change picture
+              </Button>
+              <Button variant="outline" compact onClick={() => onRemove(block)}>
+                Remove from recap
+              </Button>
+            </>
+          ),
+        };
+      })}
+    />
   );
 };
 
