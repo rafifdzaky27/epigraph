@@ -10,7 +10,7 @@ import {
   type PictureSubject,
   type PictureTarget,
 } from '@epigraph/shared';
-import { holdsName } from '../db/holds-name';
+import { holdsKind, holdsName } from '../db/holds-name';
 import type { Db } from '../db/index';
 import { type PromptContext, promptContext, readChapterTexts, visibleRow } from '../db/visible';
 import { POSITION } from '../db/visible-sql';
@@ -22,6 +22,34 @@ import { type PictureWish, pictureWishes } from '../pipeline/wishes';
 
 /** From this many facts on, the book says much about a card, and its picture matters most. */
 export const MAIN_FACTS = 10;
+
+/** Cards that stand for many. How one of them looks holds for all, and any scene can show them. */
+const MANY = new Set<Card['kind']>(['group', 'creature', 'term']);
+/** A card with fewer facts about looks is not enough for a drawing. */
+export const ENOUGH_LOOKS = 3;
+
+/** Something that the text says about looks and the card does not. */
+export interface VisualFact {
+  text: string;
+  deps: Id[];
+}
+
+/** What was read in the chapters about the looks of a card, as far as `isKnown` holds for every chapter behind it. */
+export const savedLooks = (db: Db, cardId: Id, isKnown: (chapterId: Id) => boolean): VisualFact[] =>
+  db
+    .prepare<[Id], string>(
+      'SELECT facts FROM card_looks WHERE card_id = ? ORDER BY json_array_length(asked) DESC, asked',
+    )
+    .pluck()
+    .all(cardId)
+    .map((facts) => JSON.parse(facts) as VisualFact[])
+    .find((facts) => facts.length > 0 && facts.every(({ deps }) => deps.every(isKnown))) ?? [];
+
+/** Peoples, animals and the like that a text names. */
+export const kindsIn = (cards: readonly Card[], text: string): Card[] =>
+  cards.filter(
+    (card) => MANY.has(card.kind) && [card.name, ...card.aliases].some((name) => holdsKind(text, name)),
+  );
 
 /** What a picture should show. Built from visible rows only. */
 export interface Subject {
@@ -372,7 +400,17 @@ const collectFacts = (db: Db, ownerId: Id, subject: Subject, withCustoms: boolea
   room = ROOM_FOR_OTHERS;
   const others = context.cards.filter((card) => !isOwn(card) && !members.includes(card));
   const told = [...lines.values()].flat().join(' ');
-  const related = others.filter((card) => holdsName(told, card.name));
+  const kinds = new Set(kindsIn(others, told));
+  const related = others.filter((card) => kinds.has(card) || holdsName(told, card.name));
+  // A picture must not need a chapter after its own.
+  const last = Math.max(-1, ...subject.chapterIds.map((id) => place.get(id) ?? -1));
+  for (const card of related) {
+    if (!MANY.has(card.kind) || looksOf(card).length >= ENOUGH_LOOKS) continue;
+    const isKnown = (id: Id) => (place.get(id) ?? Number.POSITIVE_INFINITY) <= last;
+    for (const { text, deps } of savedLooks(db, card.id, isKnown).slice(0, 3)) {
+      if (deps[0]) add(deps[0], `${card.name}: ${text}`, [...deps, ...card.textDeps.name]);
+    }
+  }
   for (const card of others) {
     if (card.kind !== 'character' || card.facts.length < MAIN_FACTS) continue;
     addFacts(card, looksOf(card).slice(0, 4));

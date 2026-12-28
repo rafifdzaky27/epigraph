@@ -27,6 +27,7 @@ import {
 } from '@epigraph/shared/fixtures/tiny-novel';
 import { describe, expect, it } from 'vitest';
 import type { AiRequest, FakeEngineOptions } from '../ai/index';
+import { AI_LOGIC } from '../ai-modes';
 import type { Db } from '../db/index';
 import { changedRows, setDeps } from '../db/visible';
 import { insertRow, storeTinyNovel } from '../db/visible-fixture';
@@ -521,7 +522,11 @@ describe('the mode of a book', () => {
 
   it('decides how much is written, and never lets a flagged sentence through', async () => {
     const [low, medium, high] = [await inMode('low'), await inMode('medium'), await inMode('high')];
-    expect(low).toMatchObject({ wantsScenes: false, again: ['cards'], stamp: { mode: 'low', logic: 1 } });
+    expect(low).toMatchObject({
+      wantsScenes: false,
+      again: ['cards'],
+      stamp: { mode: 'low', logic: AI_LOGIC },
+    });
     expect(medium).toMatchObject({ wantsScenes: true, again: ['cards', 'points'] });
     expect(high).toMatchObject({ wantsScenes: true, again: ['cards', 'missed', 'points'] });
     for (const { stored } of [low, medium, high]) expect(stored).not.toContain(LEAK);

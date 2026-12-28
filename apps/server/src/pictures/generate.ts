@@ -15,7 +15,7 @@ import { hasManyPictures, JobError, type JobHandler, type JobRun, recordCall } f
 import { drawingEngineOf, type Services } from '../services';
 import { writeBrief } from './brief';
 import { checkPictures, USABLE_FIT, type Verdict } from './check';
-import { looksInText, looksOfCard, MAX_LOOKS, needsLooks, type VisualFact } from './looks';
+import { looksInText, looksOfCard, MAX_LOOKS, needsLooks, readLooksOfKinds } from './looks';
 import { accountHeldUntil, drawsUntil, type Painter, painterOf, SHARE_FOR_READER } from './painter';
 import { type Portrait, portraitsIn } from './portraits';
 import { distance, type Prepared, preparePicture, smallJpeg } from './prepare';
@@ -38,7 +38,7 @@ import {
 } from './requests';
 import { findFanArt, storeFanArt } from './search';
 import { addToCard } from './store';
-import { chaptersOf, requireTicked, type Subject, subjectOf } from './subject';
+import { chaptersOf, requireTicked, type Subject, subjectOf, type VisualFact } from './subject';
 import { type WorldFact, worldFor } from './world';
 
 const REFERENCES = 2;
@@ -458,13 +458,20 @@ export const drawCard = async (
  * A moment of a recap that no artist has painted. `drawing` comes from the recap and was checked with it. People
  * look like the pictures of their cards, when the service can do that.
  */
-export const drawMoment = (
+export const drawMoment = async (
   services: Services,
   run: JobRun,
   subject: Subject,
   drawing: string,
 ): Promise<Drawn | null> => {
   const painter = painterOf(services);
+  // Nothing is read for a drawing that has to wait.
+  if (painter?.account()) {
+    await requireRoom(services, painter);
+    if (rulesOf(services.db, run.bookId).drawFrom < Number.POSITIVE_INFINITY) {
+      await readLooksOfKinds(services, run, subject, [subject.name, drawing].join(' '));
+    }
+  }
   const portraits = painter?.drawsFromPortraits
     ? portraitsIn(services.db, run.ownerId, subject, painter.name)
     : [];

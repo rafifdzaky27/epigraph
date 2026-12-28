@@ -8,11 +8,14 @@ import {
   recapOutputs,
   tinyNovelRows,
 } from '@epigraph/shared/fixtures/tiny-novel';
+import { AI_LOGIC } from '../ai-modes';
 import { type Db, nextRev, transact } from './index';
 import { type DepEntity, setDeps } from './visible';
 
 /** Inserts one row. For tests: table and column names come from code. */
-export const insertRow = (db: Db, table: string, row: Record<string, string | number | null>): void => {
+/** A book is as new as the app, unless the row says otherwise. */
+export const insertRow = (db: Db, table: string, given: Record<string, string | number | null>): void => {
+  const row = table === 'books' ? { ai_logic: AI_LOGIC, ...given } : given;
   const columns = Object.keys(row);
   db.prepare(
     `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map((name) => `:${name}`).join(', ')})`,

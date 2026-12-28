@@ -182,6 +182,7 @@ const setUp = (
               chapters: [prompt.includes('<chapter key="ch-1"') ? 'ch-1' : 'ch-0'],
               names: [],
               closeToReference: false,
+              contrary: null,
               foreign: null,
               ...change,
             },

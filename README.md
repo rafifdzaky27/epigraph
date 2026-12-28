@@ -23,7 +23,7 @@ Upload an EPUB and tick the chapters you have finished. Epigraph writes recaps, 
 
 *The novel, its author and all pictures here are invented for the tests of this project.*
 
-**Status:** beta 0.3.1, in daily use by one reader since 25 December 2026. It is not an open source release, and it is not ready for other people to install without help. [What is missing for 1.0](docs/RELEASE.md#what-10-needs)
+**Status:** beta 0.3.2, in daily use by one reader since 25 December 2026. It is not an open source release, and it is not ready for other people to install without help. [What is missing for 1.0](docs/RELEASE.md#what-10-needs)
 
 [What it does](#what-it-does) · [Spoilers](#how-it-stays-free-of-spoilers) · [How it works](#how-it-works) · [Development](#development) · [Running it](#running-it) · [Documents](#documents)
 

@@ -2,6 +2,17 @@
 
 Every version here has run on the server. The tag `vX.Y.Z` names its commit. The AI logic has its own number, see [versions](docs/RELEASE.md#versions).
 
+## 0.3.2 (28 December 2026), AI logic 2
+
+The last change of the AI logic before the first [quality check](docs/RELEASE.md#quality-check-with-two-whole-books).
+
+- The looks of a people, an animal or a thing are now read from every chapter up to the last one of its card, also where the book speaks of many of them. Before, a people with patterned skin was drawn with ordinary skin, because the chapter that describes it was never read.
+- A drawing without a lasting look, such as the pattern of a skin or the number of legs, is refused.
+- Scenes show peoples and animals as the chapters describe them, also when their cards say little.
+- Orders say the outline of big things that people carry or ride. A flat bridge was drawn as a roof.
+- Drawings of peoples, animals and ideas are compared with the book once more, and only wrong ones are drawn again.
+- CI is green again: the check of the scripts, and one browser test that sometimes failed.
+
 ## 0.3.1 (28 December 2026), AI logic 1
 
 - Add book tells how long the chapters you have read already will take in each mode, and counts in sessions of 5 hours as well as in weeks.

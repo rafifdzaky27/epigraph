@@ -49,6 +49,7 @@ export const fakeOutput = <T extends AiTask>(
         chapters: [...chapterOrdsInPrompt(prompt)].map((ord) => `ch-${ord}`),
         names: [],
         closeToReference: false,
+        contrary: null,
         foreign: null,
       })),
     }),

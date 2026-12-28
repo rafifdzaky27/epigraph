@@ -3,12 +3,14 @@ import { newId } from '@epigraph/shared';
 import { fixtureImage } from '@epigraph/shared/fixtures/tiny-novel';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AiRequest } from '../ai/index';
+import { holdsKind } from '../db/holds-name';
 import { temporaryFolder } from '../epub/test-epub';
 import { createSeriesLibrary } from '../testing/series';
 import { runRecapPicturesJob } from './jobs';
+import { looksInText, readLooksOfKinds } from './looks';
 import type { DrawingRequest } from './painter';
 import { storeImage } from './store';
-import { type Subject, subjectOf } from './subject';
+import { knownFacts, readChaptersOf, type Subject, subjectOf } from './subject';
 import { worldFor } from './world';
 
 let temp: ReturnType<typeof temporaryFolder>;
@@ -24,7 +26,16 @@ const TOWN = 'In Harrow all houses were cut from one huge shell.';
 
 /** One book with five chapters. Chapter 1 tells about the shore and chapter 4 about the town. */
 const setUp = (read = [1, 2, 3, 4]) => {
-  const answers: { facts: Fact[]; fits: number[]; foreign: (string | null)[]; usedKeys: string[] } = {
+  const answers: {
+    facts: Fact[];
+    looks: { fact: string; chapter: string; quote: string }[];
+    contrary: (string | null)[];
+    fits: number[];
+    foreign: (string | null)[];
+    usedKeys: string[];
+  } = {
+    looks: [],
+    contrary: [],
     facts: [
       {
         place: 'everywhere',
@@ -57,7 +68,7 @@ const setUp = (read = [1, 2, 3, 4]) => {
             })),
           };
         }
-        if (task === 'visual_facts') return { facts: [], unknown: [] };
+        if (task === 'visual_facts') return { facts: answers.looks, unknown: [] };
         if (task === 'drawing_brief') return { chapters: answers.usedKeys, text: 'A man in a wool coat.' };
         if (task !== 'picture_check') return undefined;
         const chapters = [...prompt.matchAll(/<chapter key="([^"]+)"/g)].map((match) => match[1] ?? '');
@@ -74,6 +85,7 @@ const setUp = (read = [1, 2, 3, 4]) => {
               chapters: chapters.slice(0, 1),
               names: [],
               closeToReference: false,
+              contrary: answers.contrary.shift() ?? null,
               foreign: answers.foreign.shift() ?? null,
             }),
           ),
@@ -235,5 +247,74 @@ describe('the world of a book', () => {
     ];
     const facts = await worldFor(test.services, test.run, test.subject(test.addMan(4)), '');
     expect(facts.map(({ text }) => text)).toEqual(['Houses are cut from a shell.', 'It rains in Harrow.']);
+  });
+});
+
+describe('the looks of a people', () => {
+  const PASSAGE = 'Two woodsmen stood at the gate. Their skin was striped in grey and blue.';
+  const LOOK = { fact: 'The subject has skin striped in grey and blue.', chapter: 'ch-1' };
+  const QUOTE = 'skin was striped in grey and blue';
+
+  const withPeople = () => {
+    const test = setUp();
+    const { db, book, chapter } = test;
+    const write = db.prepare('UPDATE chapters SET text = ? WHERE id = ?');
+    write.run(`It rained all day.\n\n${PASSAGE}`, chapter(book, 2));
+    write.run('A woodsman carried a letter to the town.', chapter(book, 3));
+    write.run('The woodsmen had wings now.', chapter(book, 4));
+    const cardId = test.addCard({ seriesId: null, bookId: book.id }, 'Woodsman', chapter(book, 3));
+    db.prepare("UPDATE cards SET kind = 'group' WHERE id = ?").run(cardId);
+    test.addFact(cardId, chapter(book, 3), 'Woodsmen carry letters');
+    const key = (n: number) =>
+      readChaptersOf(db, test.ownerId, book.id).find(({ id }) => id === chapter(book, n))?.key ?? '';
+    test.answers.looks = [{ ...LOOK, chapter: key(2), quote: QUOTE }];
+    return { ...test, cardId };
+  };
+
+  it('are found in every chapter that names one or many of them, up to the last one of the card', async () => {
+    const test = withPeople();
+    const looks = await looksInText(test.services, test.run, test.subject(test.cardId));
+    expect(looks).toEqual([{ text: LOOK.fact, deps: [test.chapter(test.book, 2)] }]);
+    const [call] = test.calls('visual_facts');
+    expect(call?.prompt).toContain('passages="yes"');
+    expect(call?.prompt).toContain(PASSAGE);
+    expect(call?.prompt).not.toContain('It rained all day');
+    expect(call?.prompt).not.toContain('wings');
+  });
+
+  it('refuse a drawing without them, and the next order says how they are', async () => {
+    const test = withPeople();
+    const missing = 'The faces have ordinary skin, but it is striped in grey and blue.';
+    test.answers.contrary = [missing];
+    await test.work(test.cardId);
+    expect(test.orders).toHaveLength(2);
+    expect(test.calls('drawing_brief')[1]?.prompt).toContain(missing);
+    expect(test.row('card', test.cardId)?.heroImageId).toBeTruthy();
+  });
+
+  it('are read once for the scenes that show them, and never tell a scene something of a later chapter', async () => {
+    const test = withPeople();
+    const { services, run, db, ownerId, book, chapter } = test;
+    const scene = (n: number, name: string): Subject => ({
+      ...{ bookId: book.id, kind: 'scene', cardId: null, query: '', nameDeps: [] },
+      ...{ name, chapterIds: [chapter(book, n)] },
+    });
+    const at3 = scene(3, 'Woodsmen wait at the gate');
+    for (let n = 0; n < 2; n += 1) await readLooksOfKinds(services, run, at3, at3.name);
+    expect(test.calls('visual_facts')).toHaveLength(1);
+    for (const n of [1, 3]) test.addRecap(book, n, 'The woodsmen wait.');
+    expect(knownFacts(db, ownerId, at3).text).toContain(LOOK.fact);
+    expect(knownFacts(db, ownerId, scene(1, at3.name)).text).not.toContain(LOOK.fact);
+  });
+});
+
+describe('holdsKind', () => {
+  it.each([
+    ['Three woodsmen came', 'Woodsman', true],
+    ['The fairies sang', 'Fairy', true],
+    ['A pack of greyhounds', 'Greyhound', true],
+    ['One foxglove', 'Fox', false],
+  ])('%s: %s', (text, name, expected) => {
+    expect(holdsKind(text, name)).toBe(expected);
   });
 });

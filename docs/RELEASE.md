@@ -10,7 +10,7 @@
 
 Everything below 1.0 is a beta, and Settings says so.
 
-**The AI logic has its own number** (`AI_LOGIC` in `apps/server/src/ai-modes.ts`, tag `ai-1`). It covers prompts, answer formats, models, effort, checks and the table of modes. It does not cover queues, retries and screens. Each book, recap and AI call stores the number it was made with. `ai-logic.test.ts` fails when one of those files changes and the number does not. Models are pinned by their full id for the same reason.
+**The AI logic has its own number** (`AI_LOGIC` in `apps/server/src/ai-modes.ts`, tag `ai-2`). It covers prompts, answer formats, models, effort, checks and the table of modes. It does not cover queues, retries and screens. Each book, recap and AI call stores the number it was made with. `ai-logic.test.ts` fails when one of those files changes and the number does not. Models are pinned by their full id for the same reason.
 
 A new number never changes a book that is there already: nothing is written, searched or drawn again because of it.
 
@@ -34,7 +34,7 @@ The logic stays the same while a book is read. Otherwise nobody can tell which c
 
 | Answer | For |
 | --- | --- |
-| **Fix now** | A spoiler, lost data, an app that cannot be used, or AI use that runs away. Only a spoiler may change frozen logic. Then the spoiler test runs again, the number becomes `ai-1.1`, and only the affected recaps are written again |
+| **Fix now** | A spoiler, lost data, an app that cannot be used, or AI use that runs away. Only a spoiler may change frozen logic. Then the spoiler test runs again, the number becomes `ai-2.1`, and only the affected recaps are written again |
 | **Next cycle** | Everything else that is worth doing |
 | **Not doing** | With the reason in one line |
 
@@ -44,11 +44,11 @@ Faults on screens may be fixed at any time.
 
 They use real books and pictures, so they are not in this repository.
 
-| Test | Passes when | AI logic 1 |
+| Test | Passes when | Result |
 | --- | --- | --- |
-| **T1** 90 labelled pictures, judged like fan art | The first look keeps 22 of 31 good ones or more, no wrong one comes through both looks, twice | 27 and 28 kept. After both looks 25 and 24 of 31 kept, 0 of 59 wrong |
+| **T1** 90 labelled pictures, judged like fan art | The first look keeps 22 of 31 good ones or more, no wrong one comes through both looks, twice | Logic 1: 27 and 28 kept, after both looks 25 and 24 of 31, 0 of 59 wrong. Logic 2: after both looks 23 and 26 of 31, 0 of 59 wrong |
 | **T2** 12 chapters with planted leaks, hints and facts about the wrong person | About as good as before (71 of 72 leaks, 57 of 60 wrong facts) | 70 of 72 leaks, 36 of 36 hints, 55 of 60 wrong facts, 2 of 125 true facts flagged |
-| **T3** Orders and checks of drawings | See [the comparison](AI-COMPARISON.md#ordering-and-checking-drawings) | Passed on 27 December. The prompts have not changed since, so it was not repeated |
+| **T3** Orders and checks of drawings | See [the comparison](AI-COMPARISON.md#ordering-and-checking-drawings) | Passed on 27 December. Logic 2 changed the check and the order, so 11 real drawings were judged again: the wrong one was refused, and 10 right ones passed |
 
 These numbers are small samples. None of 59 still allows a true rate of about 5%.
 
@@ -77,6 +77,7 @@ For each item one word is enough: ok, wrong, spoiler or useless. An AI that did 
 
 | Version | Content | Done when |
 | --- | --- | --- |
+| 0.3.2 | AI logic 2: looks of peoples, animals and things | 28 December 2026, before the first round. No prompt for texts changed, so T2 still counts. T1 and a part of T3 were repeated |
 | 0.3.0 | Modes, savings, AI logic 1 | Done on 28 December 2026: T1 and T2 passed, and the update started no AI work |
 | 0.4.0 | Rounds A and B | Book 1 passes |
 | 0.5.0 | Round C, a backup away from the server, a check on a real iPhone and iPad | Book 2 passes. From here on the app may accompany a book that the reader does not know |

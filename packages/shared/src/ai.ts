@@ -297,6 +297,12 @@ export const AiPictureCheck = z.object({
         .describe(
           'For a drawing that deserves a FIT of 2 or less: what is wrong, in one sentence. Otherwise null',
         ),
+      contrary: z
+        .string()
+        .nullable()
+        .describe(
+          'Only with <looks>: a lasting look of the subject that is missing or different where it could be seen, and how it really is, in one sentence. Otherwise null',
+        ),
       foreign: z
         .string()
         .nullable()

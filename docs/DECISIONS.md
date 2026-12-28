@@ -139,6 +139,9 @@ These win over the design specification and the research notes when they disagre
 
 - A card holds few facts, and for a small part often none about looks. A drawing made from the card alone then invents them and can contradict the book. So before a card with fewer than three facts about looks is drawn, an AI reads its chapters and collects what they say. Every fact needs a quote that a program finds in the chapter.
 - The finished drawing is compared with these facts too, not only with the card.
+- The AI also gets single paragraphs from all other chapters up to the last one of the card that name the subject, in the singular or the plural. A look is often told in passing, in a chapter from which the card has no fact.
+- The check names a lasting look that a drawing lacks in a field of its own (`contrary`), and code refuses the drawing. As one rule among many it was overlooked. How closely clothes fit never counts.
+- What was read (`card_looks`) also goes to scenes that show such a people or animal. For a scene nothing is taken from a later chapter.
 - Drawings from before are compared once (`checked_looks`). One that contradicts the text is drawn again and keeps its place until the new one is there.
 
 ## The world behind the people

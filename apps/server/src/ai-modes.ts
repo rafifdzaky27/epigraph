@@ -6,7 +6,7 @@ import type { Db } from './db/index';
  * effort, checks and the table below. `ai-logic.test.ts` fails when one of them changes and this does not. A book
  * keeps the number it was added with, and what it has already is never made again because of a new one.
  */
-export const AI_LOGIC = 1;
+export const AI_LOGIC = 2;
 
 /**
  * What a mode saves on. No mode may touch what keeps the reader safe: the ticks, the quote check, the name check,
