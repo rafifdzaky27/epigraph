@@ -1,41 +1,45 @@
 import { type Card, chapterLabel, type Id, type Image } from '@epigraph/shared';
 import { ImageIcon } from '@phosphor-icons/react/dist/csr/Image';
 import { useState } from 'react';
-import { imageSource, useCardScenes, useConnection, useImage, useOps } from '../../data';
+import { imageSource, useCardPictures, useCardScenes, useConnection, useImage, useOps } from '../../data';
 import type { CardScene } from '../../data/types';
 import { paths } from '../../routes';
 import { AddPictureTile, Button, credit, GalleryPicture, PictureViewer, Section } from '../../ui';
 import styles from './CardDetail.module.css';
 
-/** The full-screen view of one clear picture of a card. */
-export const CardViewer = ({ card, image, onClose }: { card: Card; image: Image; onClose(): void }) => {
-  const scene = useCardScenes(card.id)?.find((entry) => entry.image.id === image.id);
+/** All clear pictures of a card over the whole screen, beginning with the one that was tapped. */
+export const CardViewer = ({ card, imageId, onClose }: { card: Card; imageId: Id; onClose(): void }) => {
+  const pictures = useCardPictures(card.id);
   const { dispatch } = useOps();
+  if (!pictures?.length) return null;
   return (
     <PictureViewer
-      src={imageSource(image, 'screen')}
-      width={image.width}
-      height={image.height}
-      alt={image.description ?? `Picture of ${card.name}`}
-      caption={scene?.caption || card.name}
-      source={credit(image)}
-      sourceUrl={image.sourceUrl}
-      detail={image.description}
+      startAt={imageId}
       onClose={onClose}
-    >
-      {card.heroImageId !== image.id && (
-        <Button
-          variant="main"
-          icon={ImageIcon}
-          onClick={() => {
-            dispatch({ type: 'card.set_hero', payload: { cardId: card.id, imageId: image.id } });
-            onClose();
-          }}
-        >
-          Use as main picture
-        </Button>
-      )}
-    </PictureViewer>
+      pictures={pictures.map(({ image, caption }) => ({
+        id: image.id,
+        src: imageSource(image, 'screen'),
+        width: image.width,
+        height: image.height,
+        alt: image.description ?? `Picture of ${card.name}`,
+        caption: caption || card.name,
+        source: credit(image),
+        sourceUrl: image.sourceUrl,
+        detail: image.description,
+        actions: card.heroImageId !== image.id && (
+          <Button
+            variant="main"
+            icon={ImageIcon}
+            onClick={() => {
+              dispatch({ type: 'card.set_hero', payload: { cardId: card.id, imageId: image.id } });
+              onClose();
+            }}
+          >
+            Use as main picture
+          </Button>
+        ),
+      }))}
+    />
   );
 };
 

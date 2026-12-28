@@ -12,6 +12,7 @@ import { useParams } from 'react-router';
 import {
   selectAsk,
   selectCard,
+  selectCardPictures,
   selectCardScenes,
   selectCards,
   selectChapters,
@@ -243,6 +244,7 @@ export const deviceHooks: DataHooks = {
     useRows(bookId, (rows) => selectUpdatedCards(rows, bookId, limit), [bookId, limit]),
   useCard: (cardId) => useOpenRows((rows) => selectCard(rows, cardId), [cardId]),
   useCardScenes: (cardId) => useOpenRows((rows) => selectCardScenes(rows, cardId), [cardId]),
+  useCardPictures: (cardId) => useOpenRows((rows) => selectCardPictures(rows, cardId), [cardId]),
   useRelationships: (bookId) => useRows(bookId, (rows) => selectRelationships(rows, bookId), [bookId]),
   useMysteries: (bookId, filter) =>
     useRows(bookId, (rows) => selectMysteries(rows, bookId, filter), [bookId, filter?.view]),

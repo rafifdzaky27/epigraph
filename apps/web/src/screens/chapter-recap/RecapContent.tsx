@@ -30,7 +30,7 @@ import {
   useThumb,
 } from '../../ui';
 import styles from './chapter-recap.module.css';
-import { HiddenPictures, Picture, PicturesToCome, useRecapPictures } from './RecapPictures';
+import { HiddenPictures, Picture, PicturesToCome, RecapViewer, useRecapPictures } from './RecapPictures';
 import { MysteryRows } from './shared';
 
 const FIRST_SCENES = 3;
@@ -71,24 +71,18 @@ const MainPoints = ({ bookId, recap, body }: { bookId: Id; recap: Recap; body: R
   );
   /** The last removed picture and the point it stood under, so that it can be put back. */
   const [removed, setRemoved] = useState<{ blockId: Id; pointId: Id } | null>(null);
+  /** The block whose picture is open over the whole screen. */
+  const [viewing, setViewing] = useState<Id | null>(null);
   const isPrinted = (block: Visual) =>
     pictures.some((item) => item.block.id === block.id && item.image.origin === 'book');
   const isShown = (block: Visual) =>
     block.type === 'diagram' || pictures.some((item) => item.block.id === block.id && !item.image.blurOnly);
-  const pictureOf = (block: Visual, pointId: Id) => {
+  const pictureOf = (block: Visual) => {
     const picture = pictures.find((item) => item.block.id === block.id);
     if (!picture || picture.image.blurOnly) return null;
     return (
       <div key={block.id} className={styles.visual}>
-        <Picture
-          picture={picture}
-          bookId={bookId}
-          recapId={recap.id}
-          onRemove={() => {
-            dispatch({ type: 'recap.remove_picture', payload: { recapId: recap.id, blockId: block.id } });
-            setRemoved({ blockId: block.id, pointId });
-          }}
-        />
+        <Picture picture={picture} bookId={bookId} recapId={recap.id} onOpen={() => setViewing(block.id)} />
       </div>
     );
   };
@@ -109,6 +103,19 @@ const MainPoints = ({ bookId, recap, body }: { bookId: Id; recap: Recap; body: R
   const printed = points.flatMap(({ visuals }) =>
     visuals.filter((block) => isPrinted(block) && isShown(block)),
   );
+  /** In the order of the page: the printed ones stand under everything else. */
+  const visuals = points.flatMap((point) => point.visuals);
+  const inOrder = [...visuals.filter((block) => !isPrinted(block)), ...printed].flatMap((block) => {
+    const picture = pictures.find((item) => item.block.id === block.id);
+    return picture && !picture.image.blurOnly ? [picture] : [];
+  });
+  const remove = (blockId: Id) => {
+    const point = points.find((entry) => entry.visuals.some((block) => block.id === blockId));
+    const isInBook = printed.some((block) => block.id === blockId);
+    dispatch({ type: 'recap.remove_picture', payload: { recapId: recap.id, blockId } });
+    if (point) setRemoved({ blockId, pointId: isInBook ? PRINTED : point.id });
+    setViewing(null);
+  };
   return (
     <>
       <Section title={body.version ? 'What happens' : 'Main points'} gap={15} space={22}>
@@ -143,7 +150,7 @@ const MainPoints = ({ bookId, recap, body }: { bookId: Id; recap: Recap; body: R
                     </div>
                   );
                 }
-                return pictureOf(block, point.id);
+                return pictureOf(block);
               })}
               {removed?.pointId === point.id && undo}
               {/* First what to imagine, then what happens there. */}
@@ -162,9 +169,19 @@ const MainPoints = ({ bookId, recap, body }: { bookId: Id; recap: Recap; body: R
       </Section>
       {(printed.length > 0 || removed?.pointId === PRINTED) && (
         <Section title="Pictures in the book" gap={15}>
-          {printed.map((block) => pictureOf(block, PRINTED))}
+          {printed.map((block) => pictureOf(block))}
           {removed?.pointId === PRINTED && undo}
         </Section>
+      )}
+      {viewing && (
+        <RecapViewer
+          pictures={inOrder}
+          startAt={viewing}
+          bookId={bookId}
+          recapId={recap.id}
+          onRemove={({ id }) => remove(id)}
+          onClose={() => setViewing(null)}
+        />
       )}
     </>
   );

@@ -89,9 +89,13 @@ export interface CardView {
 }
 
 /** A picture of a recap that shows a card among others. */
-export interface CardScene {
+export interface CardPicture {
   image: Image;
+  /** Empty for a picture of the card itself. */
   caption: string;
+}
+
+export interface CardScene extends CardPicture {
   chapter: Chapter;
 }
 
@@ -227,6 +231,8 @@ export interface DataHooks {
   useCard(cardId: Id): Loadable<CardView | null>;
   /** The latest chapter comes first. Pictures of the card itself are not repeated. */
   useCardScenes(cardId: Id): Loadable<CardScene[]>;
+  /** All clear pictures of a card, to look through one after the other. */
+  useCardPictures(cardId: Id): Loadable<CardPicture[]>;
   useRelationships(bookId: Id): Loadable<{ cards: Card[]; relationships: Relationship[] }>;
   /** The ones touched last come first. */
   useMysteries(bookId: Id, filter?: MysteryFilter): Loadable<Mystery[]>;

@@ -68,7 +68,6 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
   const hero = useImage(card.heroImageId);
   const [failed, setFailed] = useState<Id | null>(null);
   const [viewing, setViewing] = useState<Id | null>(null);
-  const viewed = useImage(viewing);
   const [editing, setEditing] = useState(false);
   const chapters = useChapters(bookId);
   const ticked = useMemo(() => {
@@ -270,9 +269,7 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
           </>
         )}
       </div>
-      {viewed && !viewed.blurOnly && (
-        <CardViewer card={card} image={viewed} onClose={() => setViewing(null)} />
-      )}
+      {viewing && <CardViewer card={card} imageId={viewing} onClose={() => setViewing(null)} />}
     </Page>
   );
 };
