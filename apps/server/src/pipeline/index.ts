@@ -5,4 +5,5 @@ export { askQuestion, questionRoutes, runQuestionJob } from './question';
 export { runRecapJob } from './recap';
 export { resumeReviews } from './review-plan';
 export { planStories, resumeStories } from './story-plan';
+export { planTies } from './ties';
 export { type PictureWish, pictureWishes } from './wishes';

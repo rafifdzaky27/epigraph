@@ -16,7 +16,14 @@ import {
   runRecapPicturesJob,
   runSearchJob,
 } from './pictures/index';
-import { planOutdated, resumeReviews, resumeStories, runQuestionJob, runRecapJob } from './pipeline/index';
+import {
+  planOutdated,
+  planTies,
+  resumeReviews,
+  resumeStories,
+  runQuestionJob,
+  runRecapJob,
+} from './pipeline/index';
 import type { Services } from './services';
 import { serveWeb } from './web';
 
@@ -48,6 +55,7 @@ const app = createApp(services);
 serveWeb(app);
 await resumePictureWork(services);
 resumeReviews(services);
+planTies(services);
 planOutdated(services);
 resumeStories(services);
 services.jobs.start(handlers);

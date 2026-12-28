@@ -24,6 +24,7 @@ import { publishRecap, publishRecapParts } from './publish';
 import { runReview } from './review';
 import { runStory } from './story';
 import { attribute, plain, readUpTo } from './text';
+import { isTie, settleTie } from './ties';
 
 /** A long chapter with many cards can take several minutes. */
 const RECAP_TIMEOUT_MS = 10 * 60_000;
@@ -193,6 +194,7 @@ export const runRecapJob: JobHandler = async (run, services) => {
   try {
     if (run.chapterId) await makeRecap(run, services);
     else if (run.targetId && run.targetId === run.bookId) await runStory(run, services);
+    else if (run.targetId && isTie(services.db, run.targetId)) await settleTie(run, services);
     else if (run.targetId) await writePartsAgain(run, services);
     // The look at the whole book has no target of its own.
     else await runReview(run, services);

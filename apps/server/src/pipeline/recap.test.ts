@@ -1360,6 +1360,85 @@ describe('the look at all cards of a book', () => {
     expect(dataOf(rowsOf(db, ownerId), 'relationship').some((tie) => tie.label === 'close to')).toBe(false);
   });
 
+  describe('a tie that only the look at the whole book found', () => {
+    const later = {
+      answer: (request: AiRequest<unknown>) =>
+        request.task === 'review'
+          ? {
+              ...answers.review,
+              cards: [],
+              terms: [],
+              relationships: answers.review.relationships.slice(0, 1),
+            }
+          : undefined,
+    };
+    const reviewed = async (options: FakeEngineOptions = later) => {
+      const test = setup(allOrds(2), options);
+      for (const ord of allOrds(2)) await recap(test.services, test.ownerId, ord);
+      await review(test.services, test.ownerId);
+      const isThere = () =>
+        dataOf(rowsOf(test.db, test.ownerId), 'relationship').some((tie) => tie.label === 'close to');
+      const jobs = test.services.jobs.added.filter((job) => job.dedupeKey.startsWith('tie:'));
+      const settle = async () => {
+        for (const { targetId } of jobs) {
+          await runRecapJob(
+            {
+              id: '019c0000-0002-7000-8000-000000000003',
+              ownerId: test.ownerId,
+              kind: 'recap',
+              bookId: fixtureIds.book,
+              chapterId: null,
+              targetId: targetId ?? null,
+              attempt: 1,
+              signal: new AbortController().signal,
+            },
+            test.services,
+          );
+        }
+      };
+      return { ...test, isThere, jobs, settle };
+    };
+
+    it('opens at the chapter that states it, judged with nothing later', async () => {
+      const { services, db, jobs, isThere, settle } = await reviewed();
+      expect(jobs).toHaveLength(1);
+      const before = services.engine.calls.length;
+      await settle();
+      const calls = services.engine.calls.slice(before);
+      expect(calls.map((call) => call.task)).toEqual(['audit']);
+      for (const marker of markersAfter(1)) expect(calls[0]?.prompt).not.toContain(marker);
+      expect(isThere()).toBe(true);
+      untick(db, 2);
+      expect(isThere()).toBe(true);
+      untick(db, 1);
+      expect(isThere()).toBe(false);
+    });
+
+    it('stays hidden when the check does not find it there', async () => {
+      let isSettling = false;
+      const { db, isThere, settle } = await reviewed({
+        answer: (request) =>
+          request.task === 'audit' && isSettling
+            ? { items: [{ key: 'tie', verdict: 'leak' }] }
+            : later.answer(request),
+      });
+      isSettling = true;
+      await settle();
+      expect(isThere()).toBe(true);
+      untick(db, 2);
+      expect(isThere()).toBe(false);
+    });
+
+    it('waits for a reader who went back', async () => {
+      const { db, services, isThere, settle } = await reviewed();
+      untick(db, 2);
+      const before = services.engine.calls.length;
+      await expect(settle()).rejects.toMatchObject({ waitUntil: expect.any(String) });
+      expect(services.engine.calls).toHaveLength(before);
+      expect(isThere()).toBe(false);
+    });
+  });
+
   it('drops a family tie that a later chapter corrects', async () => {
     const { services, db, ownerId } = setup(allOrds(2), engine);
     for (const ord of allOrds(2)) await recap(services, ownerId, ord);

@@ -104,6 +104,7 @@ These win over the design specification and the research notes when they disagre
 - The program lists the cards that need a new text: all except terms with three facts or more. Left to find them itself, the AI skipped most main characters.
 - When a later chapter corrects a close family tie, for example a sister who turns out to be a daughter, the older tie is removed.
 - What it concludes depends on every chapter it was given, not only on the quoted one. Unticking a chapter therefore hides more than strictly needed, and never less.
+- A tie is the exception, because family trees looked empty for a reader who starts again (`pipeline/ties.ts`). It is checked once more at the first chapter where both people are known, with the text and the knowledge of that moment only. When that is enough, it depends on the chapters up to there. Otherwise it stays hidden as before.
 - Acknowledgments, endorsements and captions of maps are not chapters.
 
 ## Recaps that explain (version 2)

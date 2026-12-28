@@ -24,6 +24,7 @@ import { capitalWords, createKnownWords, createNameSources } from './names';
 import { frequentWords, type Passage, termPassages, tiePassages } from './passages';
 import { REVIEW_SYSTEM, TERMS_SYSTEM } from './prompts/review';
 import { attribute, clip, plain, readUpTo, tieText } from './text';
+import { planTies } from './ties';
 
 const TIMEOUT_MS = 12 * 60_000;
 const MAX_TERMS = 16;
@@ -232,6 +233,7 @@ export const runReview: JobHandler = async ({ ownerId, bookId, signal }, service
     });
   }
   mainCardsFirst(db);
+  planTies(services);
   events.publish(ownerId, { type: 'sync', rev });
 };
 
@@ -331,7 +333,7 @@ const store = (
       rev,
       at,
     });
-    // A quote with both names stands on its own. For "his son" another chapter may have said who that is.
+    // A quote with both names stands on its own. For "his son" another chapter may have said who that is, and `settleTie` finds out.
     const names = [from, to].every((card) => sureNames(card).some((name) => holdsName(tie.quote, name)));
     setDeps(db, 'relationship', id, names ? depsFor([label], [chapterId]) : all);
   }
