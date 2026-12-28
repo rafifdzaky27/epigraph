@@ -752,7 +752,7 @@ stateDiagram-v2
 
 ## 11. Data model
 
-SQLite with 41 tables, besides `migrations` and those of the full text search. The diagrams show the keys and the most important columns. All rows of the reader have `owner_id`, which is left out below unless it is part of the key. Ids are UUIDv7. `apps/server/migrations/0001_init.sql` explains each column.
+SQLite with 42 tables, besides `migrations` and those of the full text search. The diagrams show the keys and the most important columns. All rows of the reader have `owner_id`, which is left out below unless it is part of the key. Ids are UUIDv7. `apps/server/migrations/0001_init.sql` explains each column.
 
 ### 11.1 Reading and visibility
 
@@ -983,6 +983,7 @@ erDiagram
     images |o--o{ picture_candidates : "chosen as"
     cards ||--o{ picture_verdicts : "was compared with"
     cards ||--o| picture_rounds : "was searched in"
+    cards |o--o{ refused_drawings : "was refused"
 
     files {
         text id PK
@@ -1019,6 +1020,12 @@ erDiagram
         json faults
         text note
         text request_id FK
+    }
+    refused_drawings {
+        text id PK
+        text card_id FK "null for a scene"
+        text ordered
+        text reason
     }
     picture_requests {
         text id PK

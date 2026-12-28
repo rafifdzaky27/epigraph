@@ -44,16 +44,20 @@ export const mainCardsFirst = (db: Db): void => {
 const isDrawn = (db: Db, imageId: Id | null): boolean =>
   db.prepare("SELECT 1 FROM images WHERE id = ? AND origin = 'ai'").get(imageId) !== undefined;
 
-/** True when a service drew the picture of a card that is poorer than the present one, and the reader chose none. */
+/**
+ * True when a service drew the picture of a card that is poorer than the present one, and the reader chose none. Not
+ * after the present one tried too and got nothing right, or every restart would pay for the same refusals.
+ */
 export const hasPoorDrawing = (db: Db, cardId: Id, painter: Painter | null): boolean =>
   painter?.drawsFromPortraits === true &&
   db
     .prepare(
       `SELECT 1 FROM cards c JOIN images i ON i.id = c.hero_image_id
        WHERE c.id = ? AND c.user_hero_image_id IS NULL AND c.user_hero_removed = 0
-         AND i.origin = 'ai' AND i.drawn_by IS NOT ?`,
+         AND i.origin = 'ai' AND i.drawn_by IS NOT ?
+         AND NOT EXISTS (SELECT 1 FROM picture_rounds p WHERE p.card_id = c.id AND p.undrawn >= ?)`,
     )
-    .get(cardId, painter.name) !== undefined;
+    .get(cardId, painter.name, CARD_DRAWING_VERSION) !== undefined;
 
 /**
  * Cards of a recap that need a picture: without any, or with a drawing for which fan art may be found now. Those

@@ -6,11 +6,13 @@ import {
   GENERATED_PER_REQUEST,
   type Id,
   type Image,
+  newId,
+  now,
   type PictureTarget,
   SESSION_FOR_MANY_PICTURES,
 } from '@epigraph/shared';
-import { rulesOf } from '../ai-modes';
-import { nextRev, transact } from '../db/index';
+import { AI_LOGIC, rulesOf } from '../ai-modes';
+import { type Db, nextRev, transact } from '../db/index';
 import { promptContext, visibleRow } from '../db/visible';
 import { hasManyPictures, JobError, type JobHandler, type JobRun, recordCall } from '../jobs/index';
 import { drawingEngineOf, type Services } from '../services';
@@ -52,7 +54,6 @@ const LIMITS_MAX_AGE_MS = 3 * 60_000;
 /** References that look alike make the result a copy of them. */
 const DIFFERENT = 14;
 const VERY_CLOSE = 10;
-/** A small model often draws an extra arm or head. So many tries for one that is right. */
 /** Of the daily requests, half are for pictures that the reader asks for. */
 const KEPT_FOR_READER = 0.5;
 
@@ -396,6 +397,27 @@ const tell = async (
   return { order: { ...order, lines: [brief.text], needs }, needs, references };
 };
 
+/** Without this nobody could tell later why a third of all first drawings are refused. */
+const rememberRefusal = (db: Db, run: JobRun, subject: Subject, { lines }: Order, verdict: Verdict): void => {
+  db.prepare(
+    `INSERT INTO refused_drawings
+       (id, owner_id, book_id, card_id, subject, ordered, verdict, fit, reason, ai_logic, refused_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    newId(),
+    run.ownerId,
+    subject.bookId,
+    subject.cardId,
+    subject.name,
+    lines.join(' '),
+    verdict.verdict,
+    verdict.fit,
+    verdict.doubt,
+    AI_LOGIC,
+    now(),
+  );
+};
+
 /** For a refusal that says nothing. A second drawing from the same words was never right. */
 const WITHOUT_REASON =
   'It did not show clearly what it had to show, or it showed something that the facts do not tell.';
@@ -444,6 +466,7 @@ const drawOne = async (
     reader?.onTry(drawn, verdict ?? null);
     if (!verdict) return null;
     if (verdict.verdict === 'safe' && verdict.fit >= USABLE_FIT) return drawn;
+    rememberRefusal(services.db, run, subject, told.order, verdict);
     refusal = verdict.doubt ?? WITHOUT_REASON;
   }
   return null;

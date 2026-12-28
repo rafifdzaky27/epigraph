@@ -1203,6 +1203,31 @@ describe('pictures of a recap', () => {
     expect(await isQueued()).toBe(false);
     test.db.prepare('UPDATE picture_rounds SET undrawn = NULL').run();
     expect(await isQueued()).toBe(true);
+    // What the check said is kept, to see which faults come again.
+    const words = BRIEF.text.replace('(reference 1)', '');
+    const kept = test.db.prepare('SELECT card_id, ordered, verdict, fit FROM refused_drawings').all();
+    expect(kept).toEqual(Array(2).fill({ card_id: id, ordered: words, verdict: 'safe', fit: 2 }));
+
+    // The same holds for a card that still shows the drawing of a poorer service.
+    const old = await storeImage(test.services, test.ownerId, {
+      bookId: fixtureIds.book,
+      origin: 'ai',
+      data: fixtureImage('cover'),
+      alwaysVisible: false,
+      doubtful: false,
+      chapterId: null,
+      deps: [fixtureIds.chapter(1)],
+      description: null,
+      artist: null,
+      sourceName: null,
+      sourceUrl: null,
+    });
+    test.db.prepare('UPDATE cards SET hero_image_id = ? WHERE id = ?').run(old, id);
+    expect(await isQueued()).toBe(true);
+    await test.run(runRecapPicturesJob, { kind: 'recap_pictures', targetId: id });
+    expect(orders.length).toBeGreaterThan(2);
+    expect(card()?.heroImageId).toBe(old);
+    expect(await isQueued()).toBe(false);
   });
 
   it('leaves the last part of the limits of the account to the reader', async () => {

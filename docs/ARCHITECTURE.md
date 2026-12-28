@@ -57,7 +57,7 @@ The tables are in `apps/server/migrations/0001_init.sql`, which also explains ea
 - **Reading:** `users`, `settings`, `series`, `books`, `chapters` (with text and place in the EPUB), `reads`, `deps`, `passages` with full text search
 - **Derived:** `recaps`, `book_stories`, `cards`, `card_names`, `card_facts`, `card_summaries`, `relationships`, `mysteries`, `mystery_cards`, `clues`, `mystery_answers`, `questions`
 - **Of the reader:** `notes`, `recap_edits`, columns that start with `user_`, rows with origin `user`, and `last_changes`, the time of the last change of one thing
-- **Pictures:** `files`, `images`, `image_references`, `card_images`, `picture_requests`, `picture_references`, `picture_candidates`, `picture_ratings`, `picture_searches`, `picture_uses`, `picture_refusal`, `picture_rounds`, `early_pictures`, `checked_looks`, `world_facts`, `world_reads`
+- **Pictures:** `files`, `images`, `image_references`, `card_images`, `picture_requests`, `picture_references`, `picture_candidates`, `picture_ratings`, `picture_searches`, `picture_uses`, `picture_refusal`, `picture_rounds`, `refused_drawings`, `early_pictures`, `checked_looks`, `world_facts`, `world_reads`
 - **Running:** `jobs`, `engine_state`, `ai_calls`, `ops`, `kosync_progress`
 
 - Ids are UUIDv7 strings, created by whoever creates the row, so the device can create rows offline.

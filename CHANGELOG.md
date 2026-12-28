@@ -2,6 +2,11 @@
 
 Every version here has run on the server. The tag `vX.Y.Z` names its commit. The AI logic has its own number, see [versions](docs/RELEASE.md#versions).
 
+## 0.3.5 (28 December 2026), AI logic 2
+
+- A card whose new drawing was refused twice is not drawn again after every restart of the server. It keeps its old picture, and the reader can regenerate it.
+- The server keeps why the check refused a drawing, to see which faults come again. The reader never sees this.
+
 ## 0.3.4 (28 December 2026), AI logic 2
 
 What two reviews of Regenerate found, one of the AI logic and one of its use, before the logic is locked.

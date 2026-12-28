@@ -87,7 +87,7 @@ These win over the design specification and the research notes when they disagre
 - A card shows the scenes that its person, place or thing is in, taken from the pictures of the recaps, the latest chapter first. A picture counts only when its caption or its description names the card, so a nameless figure never stands on somebody's card. The device works this out from its own rows (`selectCardScenes`), so an unticked chapter takes its scenes along.
 - A drawing is checked against the words with which it was ordered, person by person. It need not prove whom it shows, as fan art must. After a refusal the next text is written with the reason. The drawing for the card of a character shows that person alone. The drawing for the card of a thing shows no person at all, because somebody who holds it becomes the main figure.
 - A recap that asked for no picture counts as outdated, so its parts are written once more.
-- A card whose three drawings were all refused gets another try only when `CARD_DRAWING_VERSION` rises.
+- A card whose two drawings were both refused gets another try only when `CARD_DRAWING_VERSION` rises, also when it still shows the drawing of an earlier service. The words of the order and the reason of each refusal are kept in `refused_drawings`, on the server only.
 - Characters with four facts or more get their picture before the recaps are illustrated, because those drawings use it as a reference.
 - Fan art stored before that is judged again at the next start and replaced where needed. The fit is kept in `card_images.fit`.
 - Pictures of chapter and part titles inside an EPUB are ornaments. They are recognised by their repeated design and taken out.
