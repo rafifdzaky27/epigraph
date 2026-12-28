@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
-import { useLocation, useNavigationType } from 'react-router';
+import { useLocation } from 'react-router';
 import { cx, useIsWide, useLayout } from './helpers';
 import { ConnectionBanner } from './messages';
 import { AppMenu, type Leading, TopBar } from './navigation';
@@ -7,14 +7,14 @@ import styles from './page.module.css';
 import { useRouteFrame } from './route-frame';
 import { useScrollMemory } from './scroll-memory';
 import { isTextField } from './typing';
-import { useWayBack } from './way-back';
+import { useResumed, useWayBack } from './way-back';
 
 export interface PageProps {
   /** Title of the window. Never put a hidden chapter title into it. */
   title: string;
   /**
-   * Way back to the parent screen, for a direct link. A reader who came from another screen goes back there.
-   * Left out by itself where the list already stands beside the detail.
+   * Way back to the parent screen, for a direct link. A reader who came from another screen goes back there, also
+   * without this. Left out by itself where it leads to the list that already stands beside the detail.
    */
   back?: Leading;
   /** For editors and guides. Replaces `back`. */
@@ -54,17 +54,17 @@ export const Page = ({
   const phone = useLayout() === 'phone';
   const wide = useIsWide();
   const frame = useRouteFrame();
-  const back = useWayBack(parent);
+  const way = useWayBack(parent);
   const { key, pathname } = useLocation();
-  const returning = useNavigationType() === 'POP';
+  const resumed = useResumed();
   const main = useRef<HTMLElement>(null);
   const aside = useRef<HTMLElement>(null);
   const topFade = useRef<HTMLDivElement>(null);
   const docked = useRef<HTMLElement>(null);
   const split = wide && list !== undefined;
 
-  useScrollMemory(main, `${key}:${pathname}`, returning);
-  useScrollMemory(aside, `list:${frame.bookId}:${frame.tab}:${split}`, true);
+  useScrollMemory(main, `${key}:${pathname}`, resumed && { from: `${resumed.from}:${pathname}` });
+  useScrollMemory(aside, `list:${frame.bookId}:${frame.tab}:${split}`, {});
 
   useEffect(() => {
     document.title = `${title} · Epigraph`;
@@ -90,7 +90,8 @@ export const Page = ({
     hasNavigated = true;
   }, []);
 
-  const leading = close || (back && !split);
+  const back = split && way?.toList ? undefined : way?.leading;
+  const leading = close || back;
   return (
     <div className={cx(styles.page, split && styles.split)}>
       {behind}
@@ -105,6 +106,7 @@ export const Page = ({
         className={cx(styles.main, frame.tab === null && styles.withoutNav, hasDock && styles.withDock)}
         onScroll={(event) => {
           const { scrollTop } = event.currentTarget;
+          event.currentTarget.toggleAttribute('data-scrolled', scrollTop > 8);
           if (topFade.current) topFade.current.style.opacity = String(Math.min(1, scrollTop / FADE_OVER));
         }}
       >

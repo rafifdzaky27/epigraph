@@ -10,7 +10,7 @@ import {
 import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
 import { LockSimpleIcon } from '@phosphor-icons/react/dist/csr/LockSimple';
 import { useEffect, useRef } from 'react';
-import { useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { type AskView, useAsk, useBook, useChapters, useRecap, useSession, useStatus } from '../../data';
 import { paths } from '../../routes';
 import {
@@ -22,6 +22,7 @@ import {
   RowList,
   ScreenTitle,
   StatusMessage,
+  useResumed,
 } from '../../ui';
 import { Exchange, UnsentExchange } from '../message';
 import styles from './ask.module.css';
@@ -39,7 +40,7 @@ import {
 /** The newest exchange is brought into view when the screen opens and when a question is added. */
 const useShowNewest = (newest: string | undefined, count: number) => {
   const ref = useRef<HTMLDivElement>(null);
-  const returning = useNavigationType() === 'POP';
+  const returning = useResumed() !== null;
   const seen = useRef<string>(undefined);
   useEffect(() => {
     if (!newest) return;

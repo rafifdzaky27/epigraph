@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { expect, test } from './app';
+import { expect, goTo, test } from './app';
 import { addNovel, novelFile } from './novel';
 import { problemsOf } from './problems';
 
@@ -45,6 +45,32 @@ test('every screen of a book opens with real data and is accessible', async ({ p
     }
   }
   expect(problems).toEqual({});
+});
+
+test('the way back and the tabs keep the place in a recap', async ({ page }) => {
+  await addNovel(page);
+  await page.getByRole('link', { name: 'Read the Chapter 4 recap' }).click();
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { level: 1 })).toContainText('Chapter 4');
+  const recap = new URL(page.url()).pathname;
+  const place = () => main.evaluate((element) => Math.round(element.scrollTop));
+  // The last name in the text, so that there is something to scroll.
+  const card = main.locator('a[href*="/cards/"]').last();
+  await card.scrollIntoViewIfNeeded();
+  const left = await place();
+  expect(left).toBeGreaterThan(100);
+
+  await card.click();
+  await expect(page).toHaveURL(/\/cards\//);
+  await main.getByRole('button', { name: 'Recap' }).click();
+  await expect(page).toHaveURL(new RegExp(`${recap}$`));
+  await expect.poll(place).toBe(left);
+
+  await goTo(page, 'Mysteries');
+  await expect(page).toHaveURL(/\/mysteries/);
+  await goTo(page, 'Chapters');
+  await expect(page).toHaveURL(new RegExp(`${recap}$`));
+  await expect.poll(place).toBe(left);
 });
 
 test('the installed app fills the window and reacts to touch', async ({ page }) => {

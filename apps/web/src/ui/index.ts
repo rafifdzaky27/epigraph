@@ -21,3 +21,4 @@ export * from './shelf';
 export { credit } from './source-link';
 export * from './text';
 export { blurOnLeave, isTextField, openKeyboard } from './typing';
+export { useResumed } from './way-back';
