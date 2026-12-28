@@ -61,6 +61,16 @@ export const test = base.extend<{ faults: string[] }>({
 
 export { expect };
 
-/** Opens one of the five places of a book with its navigation: bottom on a phone, left on a laptop. */
-export const goTo = (page: Page, tab: 'Home' | 'Chapters' | 'Ask' | 'Cards' | 'Mysteries') =>
+type Place = 'Home' | 'Chapters' | 'Ask' | 'Cards' | 'Mysteries';
+
+/** Taps one of the five places of a book in its navigation: bottom on a phone, left on a laptop. */
+export const goTo = (page: Page, tab: Place) =>
   page.getByRole('navigation', { name: 'Book' }).getByRole('link', { name: tab, exact: true }).click();
+
+/** The first screen of a place. A tab goes on where it was left, and a second tap leads to its beginning. */
+export const goToStart = async (page: Page, tab: Place) => {
+  const link = page.getByRole('navigation', { name: 'Book' }).getByRole('link', { name: tab, exact: true });
+  await link.click();
+  await expect(link).toHaveAttribute('aria-current', 'page');
+  await link.click();
+};

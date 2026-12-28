@@ -6,7 +6,7 @@
 
 1. Branch off the newest `main`. The name says what kind of change it is: `fix/way-back`, `feat/shared-shelves`, `docs/release-steps`, `chore/node-24`.
 2. Commit in small steps. The subject is a sentence in the imperative that says what the change does: "Keep the place in a recap". The body says why.
-3. Run the checks of the [README](README.md#development).
+3. Run the checks of the [README](README.md#development), the browser tests too.
 4. Open a pull request. Its title and description become the one commit on `main`, so write them for somebody who reads the history a year from now.
 5. Both CI jobs must pass: `check` (lint, types, tests, build, browser tests) and `deploy-files` (scripts, backup and restore, image).
 6. Squash and merge. GitHub deletes the branch.

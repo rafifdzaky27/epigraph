@@ -22,6 +22,7 @@ import { Logo } from './logo';
 import styles from './navigation.module.css';
 import type { Tab } from './route-frame';
 import { Modal } from './sheet';
+import { lastPlace } from './way-back';
 
 const TABS: { tab: Tab; label: string; icon: Icon; to: (bookId: Id) => string }[] = [
   { tab: 'home', label: 'Home', icon: HouseIcon, to: paths.bookHome },
@@ -49,16 +50,21 @@ const NavBar = ({
   className,
 }: NavProps & { size: number; axis: 'x' | 'y'; className: string | undefined }) => {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  /** Goes on where the tab was left. The open tab leads to its first screen. */
+  const open = (chosen: number) => {
+    const entry = TABS[chosen];
+    if (!entry) return;
+    const start = { address: entry.to(bookId), state: { byTab: true } };
+    const { address, state } = (entry.tab !== active && lastPlace(bookId, entry.tab)) || start;
+    if (address !== `${pathname}${search}`) navigate(address, { state });
+  };
   const index = TABS.findIndex(({ tab }) => tab === active);
   const { bar, lens, handlers, goTo } = useLens({
     count: TABS.length,
     active: index < 0 ? null : index,
     axis,
-    onOpen: (chosen) => {
-      const address = TABS[chosen]?.to(bookId);
-      if (address && address !== pathname) navigate(address);
-    },
+    onOpen: open,
   });
   return (
     <div
@@ -80,7 +86,12 @@ const NavBar = ({
           aria-current={tab === active ? 'page' : undefined}
           draggable={false}
           data-tab
-          onClick={(event) => opensHere(event) && goTo(at)}
+          onClick={(event) => {
+            if (!opensHere(event)) return;
+            event.preventDefault();
+            goTo(at);
+            open(at);
+          }}
         >
           <span className={styles.face}>
             <Glyph size={size} weight="bold" aria-hidden />
@@ -216,7 +227,7 @@ export const TopBar = ({ back, close, menu }: TopBarProps) => {
   const leading = close ?? back;
   const Glyph = close ? XIcon : CaretLeftIcon;
   return (
-    <div className={styles.topBar}>
+    <div className={cx(styles.topBar, leading && styles.pinned)}>
       {leading ? (
         <Tap target={leading} className={styles.leading}>
           <Glyph size={20} weight="bold" aria-hidden />
@@ -227,7 +238,7 @@ export const TopBar = ({ back, close, menu }: TopBarProps) => {
           <Logo />
         </span>
       )}
-      {menu}
+      {menu && <div className={styles.menuPlace}>{menu}</div>}
     </div>
   );
 };

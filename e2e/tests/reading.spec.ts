@@ -1,6 +1,6 @@
 import { chapters, LAMP_MYSTERY, recapOutputs } from '@epigraph/shared/fixtures/tiny-novel';
 import type { Page } from '@playwright/test';
-import { expect, goTo, test } from './app';
+import { expect, goTo, goToStart, test } from './app';
 import { addNovel, TITLE, tickOf, titleOf } from './novel';
 
 /** Every text the device keeps, to look for what the reader must not have. */
@@ -107,7 +107,7 @@ test('a book from upload to recap, question, picture, note, untick and offline',
   });
 
   await test.step('tick up to Chapter 9 and get the answer', async () => {
-    await goTo(page, 'Chapters');
+    await goToStart(page, 'Chapters');
     // A wide window shows one part at a time.
     const part = page.getByRole('button', { name: /^Part (2|Two)/ });
     if (!(await tickOf(page, 'Chapter 9').isVisible())) await part.first().click();

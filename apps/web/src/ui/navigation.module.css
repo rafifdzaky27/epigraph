@@ -190,6 +190,51 @@
 .leading > svg {
   flex: none;
 }
+
+/*
+  The way back stays in reach on a long screen. As soon as text can be behind it, it lies on a surface that hides
+  the text. The fade at the top of the page is a mask, and a blur does not work inside one.
+*/
+.pinned {
+  position: sticky;
+  z-index: 4;
+  top: var(--top-bar);
+  pointer-events: none;
+}
+.pinned > * {
+  pointer-events: auto;
+}
+.pinned .leading {
+  position: relative;
+  isolation: isolate;
+}
+.pinned .leading::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 -14px 0 -10px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(#ffffff1f, #ffffff17), color-mix(in srgb, var(--color-page) 94%, transparent);
+  box-shadow:
+    inset 0 0 0 0.5px #ffffff2e,
+    0 8px 28px #00000052;
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+  content: "";
+}
+:global([data-scrolled]) .pinned .leading::before {
+  opacity: 1;
+}
+/* Two floating buttons would cover a line of text from both sides. The menu waits at the top. */
+.menuPlace {
+  flex: none;
+  transition:
+    opacity 160ms ease-out,
+    visibility 160ms;
+}
+:global([data-scrolled]) .pinned .menuPlace {
+  visibility: hidden;
+  opacity: 0;
+}
 .leading > span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -268,7 +313,8 @@
 
 @media (prefers-reduced-transparency: reduce) {
   .material,
-  .material.panel {
+  .material.panel,
+  .pinned .leading::before {
     background: var(--color-glass-solid);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

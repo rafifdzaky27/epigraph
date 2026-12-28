@@ -28,6 +28,7 @@ import {
   SkeletonLines,
   StatusMessage,
   useIsWide,
+  useResumed,
 } from '../../ui';
 import { RefusedNotice } from '../notes/RefusedTexts';
 import styles from './Chapters.module.css';
@@ -79,15 +80,17 @@ const useOpenAt = (isLoaded: boolean) => {
   const row = useRef<HTMLLIElement>(null);
   const { key, pathname } = useLocation();
   const visit = `${key}:${pathname}`;
+  const resumed = useResumed()?.from !== undefined;
   useEffect(() => {
     if (!isLoaded || placed.has(visit)) return;
     placed.add(visit);
+    if (resumed) return;
     // Where it is in sight already, the title of the screen stays too.
     const element = row.current;
     if (element && element.getBoundingClientRect().bottom > window.innerHeight * 0.85) {
       element.scrollIntoView({ block: 'center' });
     }
-  }, [isLoaded, visit]);
+  }, [isLoaded, visit, resumed]);
   return row;
 };
 

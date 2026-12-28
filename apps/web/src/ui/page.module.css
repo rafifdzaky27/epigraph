@@ -42,7 +42,9 @@
   scroll-padding-bottom: 24px;
 }
 
+/* `--top-bar`: where the top bar starts, and stays when the content scrolls. */
 .column {
+  --top-bar: var(--safe-top);
   position: relative;
   width: 100%;
   max-width: calc(var(--column) + 2 * var(--page-pad));
@@ -101,7 +103,8 @@
     padding-left: 6px;
   }
   .column {
-    padding-top: calc(86px + var(--safe-top));
+    --top-bar: calc(86px + var(--safe-top));
+    padding-top: var(--top-bar);
   }
   .left,
   .full {
