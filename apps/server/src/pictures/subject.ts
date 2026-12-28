@@ -288,7 +288,8 @@ export const subjectOf = (db: Db, ownerId: Id, target: PictureTarget): Subject =
   );
   return wishSubject(db, ownerId, recap, {
     subject: wish?.subject ?? 'scene',
-    caption: block.caption,
+    // The block can carry the words of the picture that stands there now, and that one may be the wrong moment.
+    caption: wish?.caption ?? block.caption,
     search: wish?.search ?? block.caption,
     ...(wish?.otherSearches && { otherSearches: wish.otherSearches }),
     cardId: block.cardId,

@@ -166,6 +166,8 @@ const isOpen = (row: RequestRow): boolean => row.state === 'queued' || row.state
 
 type Instead = PictureComplaint & { imageId: Id };
 
+const wordsOf = ({ faults, note }: PictureComplaint): string => JSON.stringify({ faults, note });
+
 const create = (
   services: Services,
   ownerId: Id,
@@ -187,8 +189,9 @@ const create = (
   transact(db, () => {
     db.prepare(
       `INSERT INTO picture_requests
-         (id, owner_id, book_id, kind, target, target_key, another_angle_of, instead_of, state, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`,
+         (id, owner_id, book_id, kind, target, target_key, another_angle_of, instead_of, complaint, state,
+          created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`,
     ).run(
       id,
       ownerId,
@@ -198,6 +201,7 @@ const create = (
       key,
       anotherAngleOf,
       instead?.imageId ?? null,
+      instead ? wordsOf(instead) : null,
       now(),
     );
     if (instead) {
@@ -273,6 +277,9 @@ export const startGeneration = (
     if (instead) {
       const rev = transact(db, () => {
         saveRating(db, ownerId, { ...instead, target, liked: false, requestId: last.id });
+        db.prepare(
+          "UPDATE picture_requests SET instead_of = ?, complaint = ? WHERE id = ? AND state = 'queued'",
+        ).run(instead.imageId, wordsOf(instead), last.id);
         return touchInsteadOf(db, ownerId, last.id);
       });
       if (rev !== null) services.events.publish(ownerId, { type: 'sync', rev });
@@ -396,17 +403,23 @@ const useFor = (
 };
 
 /** A disliked picture leaves the gallery of its card once there is another one in its place. */
-const letGo = ({ db, events }: Services, ownerId: Id, request: RequestRow, imageId: Id): void => {
+const letGo = (
+  { db, events }: Services,
+  ownerId: Id,
+  request: RequestRow,
+  { imageId, chosenId }: { imageId: Id; chosenId: Id },
+): void => {
   const target = targetOf(request);
   const rev = transact(db, () => {
     const next = nextRev(db, ownerId);
     if (target.type === 'card') {
       const { cardId } = target;
       db.prepare('DELETE FROM card_images WHERE card_id = ? AND image_id = ?').run(cardId, imageId);
+      // Not NULL: a card without a picture of its own does not fall back to an early one.
       db.prepare(
-        `UPDATE cards SET rev = :next, hero_image_id = CASE hero_image_id WHEN :imageId THEN NULL ELSE hero_image_id END
+        `UPDATE cards SET rev = :next, hero_image_id = CASE hero_image_id WHEN :imageId THEN :chosenId ELSE hero_image_id END
          WHERE id = :cardId`,
-      ).run({ next, imageId, cardId });
+      ).run({ next, imageId, chosenId, cardId });
     }
     return touchInsteadOf(db, ownerId, request.id) ?? next;
   });
@@ -423,7 +436,9 @@ export const chooseCandidate = async (
   if (isBlurOnly(row)) throw new ApiError('content_hidden');
   const imageId = await storeCandidate(services, ownerId, candidateId);
   const image = useFor(services, ownerId, targetOf(request), imageId, as);
-  if (request.instead_of && as === 'hero') letGo(services, ownerId, request, request.instead_of);
+  if (request.instead_of && as === 'hero') {
+    letGo(services, ownerId, request, { imageId: request.instead_of, chosenId: imageId });
+  }
   services.events.publish(ownerId, { type: 'picture_request', id: request.id });
   return image;
 };

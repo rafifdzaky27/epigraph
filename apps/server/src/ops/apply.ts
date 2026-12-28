@@ -31,6 +31,7 @@ const REPLACES: { [T in OpType]?: (payload: OpPayload<T>) => Id } = {
   'card.edit_aliases': ({ cardId }) => cardId,
   'mystery.edit_question': ({ mysteryId }) => mysteryId,
   'mystery.set_status': ({ mysteryId }) => mysteryId,
+  'picture.rate': ({ imageId }) => imageId,
 };
 
 interface Context {
@@ -593,6 +594,11 @@ const handlers: { [T in OpType]: (context: Context, payload: OpPayload<T>) => vo
   'picture.rate': (context, { imageId, target, liked, faults, note }) => {
     check(context, 'images', imageId);
     const { db, ownerId, at } = context;
+    // Words that came with a request for a new picture are no operation, but a late one may not undo them either.
+    const isLate = db
+      .prepare('SELECT 1 FROM picture_ratings WHERE image_id = ? AND rated_at > ?')
+      .get(imageId, at);
+    if (isLate) return;
     if (liked === null) db.prepare('DELETE FROM picture_ratings WHERE image_id = ?').run(imageId);
     else saveRating(db, ownerId, { imageId, target, liked, faults, note, at });
     update(context, 'images', imageId, {});

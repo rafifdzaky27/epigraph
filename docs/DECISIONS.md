@@ -149,9 +149,12 @@ These win over the design specification and the research notes when they disagre
 - **Like** makes a picture the choice of the reader (`user_hero_image_id` of a card, `recap_edits` of a recap), which nothing replaces by itself. Taking the like back lets the app replace it again.
 - **Dislike** stores what is wrong (`picture_ratings`): choices for the person, clothes, place, moment and style, and up to 500 characters.
 - **Regenerate** is a request like `Generate image` with `instead_of`. It draws one picture on the way of the automatic ones, with the portraits and the facts of the world, and not four on the shorter way: one that knows the reason is worth more than four that do not. The words go into the order and into the check, but the facts of the book come before them.
-- A second try follows when the check refuses the first. The reader then sees both, the better one first, because they may like what the check does not. A picture that may be a spoiler stays blurred.
+- A second try follows when the check refuses the first. The reader then sees both, the better one first, because they may like what the check does not. A picture that may be a spoiler stays blurred, also when it shows somebody else (`mayTell`). When the second try breaks, the first is offered alone.
 - It may use the share of the account that is kept for the reader (97%).
 - The old picture stays until another one is chosen, and leaves the gallery of the card then. Its rating stays.
+- In a recap the order and the check follow the caption of the wish (`PictureWish`), not the one under the disliked picture, which can describe fan art of another moment.
+- A portrait that is disliked for the person, or without a reason, is no model for new scenes (`hasWrongFace`). A complaint about the place or the style does not remove the face.
+- A rating keeps the last words only. Those of each request stand in `picture_requests.complaint`.
 - Ratings hide together with their picture when a chapter is unticked.
 - Nothing learns from the ratings by itself. They show which faults come again, and that is the reason for the next AI logic.
 

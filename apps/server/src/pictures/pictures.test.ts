@@ -13,6 +13,7 @@ import {
   now,
   type PainterAccount,
   PictureCandidate,
+  type PictureFault,
   PictureRequest,
   type PictureTarget,
   type RecapBody,
@@ -46,6 +47,7 @@ import {
 import { looksInText } from './looks';
 import { removeOrnaments } from './ornaments';
 import type { DrawingRequest, Painter } from './painter';
+import { portraitsIn } from './portraits';
 import { saveRating } from './ratings';
 import { resumePictureWork } from './resume';
 import { storeImage } from './store';
@@ -1076,6 +1078,16 @@ describe('pictures of a recap', () => {
     };
     return { recap, card, scene, name: name ?? '' };
   };
+  /** The same with a drawing of Codex on the card. The server tries each face only once, so tests cannot wait for it. */
+  const withPortrait = async () => {
+    const test = setUp({ brief: BRIEF });
+    withPainter(test);
+    const { recap, scene, name } = withPerson(test);
+    await recap.work();
+    const imageId = scene()?.id as Id;
+    test.db.prepare('UPDATE cards SET hero_image_id = ? WHERE id = ?').run(imageId, odile);
+    return { test, imageId, name };
+  };
   const BRIEF = { chapters: ['ch-1'], text: 'A stone room. A woman (reference 1) in a wool coat reads.' };
 
   it('gives somebody a portrait first, and then draws the moment from it', async () => {
@@ -1107,6 +1119,23 @@ describe('pictures of a recap', () => {
     await other.work();
     expect(orders).toHaveLength(3);
     expect(orders[2]?.references).toHaveLength(1);
+  });
+
+  it('copies no face that the reader called wrong into a new scene', async () => {
+    const { test, imageId, name } = await withPortrait();
+    const { db, ownerId } = test;
+    const target: PictureTarget = { type: 'card', cardId: odile };
+    const subject = { ...subjectOf(db, ownerId, target), cardId: null, name: `${name} reads` };
+    const faces = () => portraitsIn(db, ownerId, subject, 'codex').map((portrait) => portrait.imageId);
+    const rate = (faults: PictureFault[]) =>
+      saveRating(db, ownerId, { imageId, target, liked: false, faults, note: null });
+    expect(faces()).toContain(imageId);
+    rate(['place', 'style']);
+    expect(faces()).toContain(imageId);
+    rate(['person', 'place']);
+    expect(faces()).not.toContain(imageId);
+    rate([]);
+    expect(faces()).not.toContain(imageId);
   });
 
   it('sends no portrait of somebody whom the text leaves out', async () => {
@@ -1200,12 +1229,12 @@ describe('pictures of a recap', () => {
 
   describe('in place of one that the reader dislikes', () => {
     const complaint = { faults: ['clothes'], note: 'She wears a long grey coat' };
-    const disliked = async (fits: number[]) => {
+    const disliked = async (fits: number[], more: () => Partial<Check> = () => ({})) => {
       const test = setUp({
         brief: BRIEF,
         check: () => {
           const fit = fits.shift() ?? 5;
-          return fit < 3 ? { fit, mistake: 'the coat is red' } : { fit };
+          return { fit, ...(fit < 3 && { mistake: 'the coat is red' }), ...more() };
         },
       });
       const { recap } = withPerson(test);
@@ -1253,6 +1282,86 @@ describe('pictures of a recap', () => {
       const request = await test.generate(target, { instead });
       expect(request.candidates).toHaveLength(2);
       expect(calls('drawing_brief').at(-1)?.prompt).toContain('<refusal>the coat is red');
+    });
+
+    it('orders and checks the moment that the recap wants, not what the disliked picture shows', async () => {
+      const { test, target, instead, calls } = await disliked([]);
+      const row = test.db.prepare('SELECT id, body FROM recaps WHERE id = ?').get(target.recapId) as {
+        id: Id;
+        body: string;
+      };
+      const body = JSON.parse(row.body) as RecapBody;
+      const blocks = body.blocks.map((block) =>
+        block.type === 'picture' ? { ...block, caption: 'A dog on a hill' } : block,
+      );
+      test.db
+        .prepare('UPDATE recaps SET body = ? WHERE id = ?')
+        .run(JSON.stringify({ ...body, blocks }), row.id);
+      await test.generate(target, { instead });
+      for (const task of ['drawing_brief', 'picture_check']) {
+        expect(calls(task).at(-1)?.prompt).toContain('reads a ledger');
+        expect(calls(task).at(-1)?.prompt).not.toContain('A dog on a hill');
+      }
+    });
+
+    it('hides a picture that may tell something new, also when it shows somebody else', async () => {
+      let seen: Partial<Check> = {};
+      const { test, target, instead } = await disliked([], () => seen);
+      const hidden = async () =>
+        (await test.generate(target, { instead })).candidates.map((item) => item.blurOnly);
+      seen = { shows: 'somebody_else', verdict: 'spoiler', doubt: 'a glowing hand' };
+      expect(await hidden()).toEqual([true, true]);
+      seen = { shows: 'somebody_else', verdict: 'unrelated', mistake: 'it is a man' };
+      expect(await hidden()).toEqual([false, false]);
+    });
+
+    it('orders with other words after a refusal without a reason', async () => {
+      let seen: Partial<Check> = {};
+      const { test, target, instead, calls } = await disliked([], () => seen);
+      await test.generate(target, { instead });
+      const before = calls('drawing_brief').length;
+      seen = { verdict: 'unrelated' };
+      await test.generate(target, { instead });
+      expect(calls('drawing_brief')).toHaveLength(before + 2);
+      expect(calls('drawing_brief').at(-1)?.prompt).toContain('<refusal>');
+    });
+
+    it('keeps the first try when the second one breaks', async () => {
+      const { test, target, instead } = await disliked([5, 2]);
+      const { run } = test.services.engine;
+      let orders = 0;
+      test.services.engine.run = (request) => {
+        if (request.task === 'drawing_brief' && ++orders === 2) throw new JobError('ai_temporary');
+        return run.call(test.services.engine, request) as ReturnType<typeof run<never>>;
+      };
+      expect(await test.generate(target, { instead })).toMatchObject({ state: 'done', error: null });
+      expect(orders).toBe(2);
+    });
+
+    it('takes over a request that has not begun, and keeps the words of every round', async () => {
+      const { test, target, instead, calls } = await disliked([]);
+      const { id } = await test.start('generate', target);
+      await test.start('generate', target, { instead });
+      await test.run(runGenerateJob, { targetId: id });
+      expect(calls('drawing_brief').at(-1)?.prompt).toContain('long grey coat');
+      expect((await test.get(id)).insteadOf).toBe(instead.imageId);
+      await test.generate(target, { instead: { ...instead, note: 'And she sits' } });
+      const said = test.db.prepare('SELECT complaint FROM picture_requests ORDER BY id').pluck().all();
+      expect(said.map((words) => JSON.parse(String(words)).note)).toEqual([instead.note, 'And she sits']);
+    });
+
+    it('leaves the card its new picture, so that it can still fall back to an early one', async () => {
+      const { test, imageId } = await withPortrait();
+      const target = { type: 'card', cardId: odile } as const;
+      const { candidates } = await test.generate(target, {
+        instead: { ...complaint, imageId },
+      });
+      const chosen = await imageIn(
+        await test.post(`/api/pictures/candidates/${candidates[0]?.id}/choose`, { as: 'hero' }),
+      );
+      expect(test.db.prepare('SELECT hero_image_id FROM cards WHERE id = ?').pluck().get(odile)).toBe(
+        chosen.id,
+      );
     });
 
     it('draws nothing when the reader has kept the picture in the meantime', async () => {

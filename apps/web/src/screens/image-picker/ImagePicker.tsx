@@ -389,8 +389,8 @@ const Picker = ({ bookId, target, isOutdated }: PickerProps) => {
           {!isRedraw && <References request={generation} />}
           {generation.resumesAt ? (
             <StatusMessage icon={ClockIcon}>
-              Limit reached. {isRedraw ? 'The picture is' : 'The pictures are'} made after{' '}
-              {formatMoment(generation.resumesAt)}.
+              Waiting until {formatMoment(generation.resumesAt)}. Then{' '}
+              {isRedraw ? 'the picture is' : 'the pictures are'} made. You can leave this page.
             </StatusMessage>
           ) : (
             <StatusMessage icon={HourglassMediumIcon}>

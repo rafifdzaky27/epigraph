@@ -164,6 +164,8 @@ export interface Verdict {
   closeToReference: boolean;
   /** What spoke against the picture, or what is drawn wrong. For the next try only, never for the reader. */
   doubt: string | null;
+  /** It may tell something new, also when it does not show the subject. */
+  mayTell: boolean;
   /** From 1 to 5, as the picture of the subject. A picture that does not surely show it alone has at most 2. */
   fit: number;
 }
@@ -309,6 +311,11 @@ export const checkPictures = async (
             : safe
               ? 'safe'
               : 'doubtful',
+        mayTell:
+          item?.verdict === 'spoiler' ||
+          item?.verdict === 'doubtful' ||
+          Boolean(item?.doubt?.trim()) ||
+          strange,
         fit: fitOf(subject, item, { hasWorld: world.length > 0, hasLooks: looks.length > 0 }),
         description: strange ? null : withoutRemark(item?.description?.trim() ?? '').slice(0, 500) || null,
         chapterIds: [...new Set([...needed, ...known.depsOfNames(shown, needed)])],

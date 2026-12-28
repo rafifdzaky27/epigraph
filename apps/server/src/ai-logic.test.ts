@@ -8,20 +8,29 @@ import { loadConfig } from './config';
 /** Where the text, the answer formats, the effort and the checks of every request stand. */
 const FILES = [
   ...readdirSync(join(import.meta.dirname, 'pipeline/prompts')).map((name) => `pipeline/prompts/${name}`),
+  'pipeline/context.ts',
+  'pipeline/question.ts',
   'pipeline/question/answer.ts',
   'pipeline/question/prompt.ts',
   'pipeline/question/terms.ts',
+  'pipeline/recap.ts',
+  'pipeline/review.ts',
+  'pipeline/story.ts',
   'pictures/brief.ts',
   'pictures/check.ts',
+  'pictures/codex.ts',
   'pictures/generate.ts',
   'pictures/looks.ts',
+  'pictures/portraits.ts',
+  'pictures/ratings.ts',
+  'pictures/subject.ts',
   'pictures/world.ts',
   'ai-modes.ts',
   '../../../packages/shared/src/ai.ts',
 ].sort();
 
 /** What the present number stands for. */
-const FROZEN = { logic: 2, hash: '0d2fc13eb957b309' };
+const FROZEN = { logic: 2, hash: '640e6d7b506a9098' };
 
 it('has a new number when prompts, answer formats, models or modes change', () => {
   const hash = createHash('sha256');

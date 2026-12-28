@@ -1,6 +1,7 @@
 import { type Id, normalizeText } from '@epigraph/shared';
 import type { Db } from '../db/index';
 import { visibleIds, visibleRow } from '../db/visible';
+import { hasWrongFace } from './ratings';
 import { nameIn, pointsOf } from './recap-pictures';
 import { inTimeOf, type Subject } from './subject';
 
@@ -51,6 +52,7 @@ const collectPortraits = (db: Db, ownerId: Id, subject: Subject, painter: string
       const name = nameIn(card, subject.name) ?? nameIn(card, text);
       const image = name && visibleRow(db, ownerId, 'image', card.heroImageId)?.data;
       if (!name || !image || image.blurOnly || isOldDrawing.get(image.id, painter)) return [];
+      if (hasWrongFace(db, image.id)) return [];
       const deps = [...new Set([...image.deps, ...card.textDeps.name, ...card.textDeps.aliases])];
       const place = words.indexOf(` ${normalizeText(name)} `);
       return [{ portrait: { name, imageId: image.id, description: image.description, deps }, place }];

@@ -33,6 +33,17 @@ export const saveRating = (db: Db, ownerId: Id, rating: NewRating): void => {
 export const isLiked = (db: Db, imageId: Id): boolean =>
   db.prepare('SELECT 1 FROM picture_ratings WHERE image_id = ? AND liked = 1').get(imageId) !== undefined;
 
+/** The reader said that somebody looks wrong in it, or gave no reason. Then no new scene may copy that face. */
+export const hasWrongFace = (db: Db, imageId: Id): boolean => {
+  const faults = db
+    .prepare<[Id], string>('SELECT faults FROM picture_ratings WHERE image_id = ? AND liked = 0')
+    .pluck()
+    .get(imageId);
+  if (faults === undefined) return false;
+  const named = JSON.parse(faults) as PictureFault[];
+  return named.length === 0 || named.includes('person');
+};
+
 /** Devices show how far a request is beside the disliked picture, so that picture gets a new rev with each step. */
 export const touchInsteadOf = (db: Db, ownerId: Id, requestId: Id): number | null => {
   const isWaiting = db.prepare('SELECT 1 FROM picture_ratings WHERE request_id = ?').get(requestId);

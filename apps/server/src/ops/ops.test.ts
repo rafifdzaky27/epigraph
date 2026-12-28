@@ -17,6 +17,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { currentRev, nextRev } from '../db/index';
 import { changedRows, setDeps, visibleIds, visibleRow } from '../db/visible';
 import { insertRow, storeTinyNovel } from '../db/visible-fixture';
+import { saveRating } from '../pictures/ratings';
 import { createTestServices } from '../testing/index';
 import { applyOps } from './index';
 
@@ -633,6 +634,22 @@ describe('what the reader thinks of a picture', () => {
     expect(rate(null)).toBeNull();
     expect(edits()).toEqual([]);
     expect(row('recap', recapId)?.body?.blocks).toContainEqual(block);
+  });
+
+  it('keeps the last answer when an older one arrives later', () => {
+    const { db, ownerId, send, row, first } = novel();
+    const { id: cardId, heroImageId } = first('card', (card) => card.heroImageId !== null);
+    const imageId = heroImageId ?? '';
+    const target = { type: 'card' as const, cardId };
+    const rate = (liked: boolean | null, at: string) =>
+      send({ type: 'picture.rate', payload: { imageId, target, liked, ...words } }, newId(), at);
+    expect(rate(true, '2026-01-02T10:00:00.000Z')).toBeNull();
+    expect(rate(null, '2026-01-02T09:00:00.000Z')).toBeNull();
+    expect(row('image', imageId)?.rating?.liked).toBe(true);
+    // The words of a request for a new picture count too.
+    saveRating(db, ownerId, { imageId, target, liked: false, ...words, at: '2026-01-02T12:00:00.000Z' });
+    expect(rate(null, '2026-01-02T11:00:00.000Z')).toBeNull();
+    expect(row('image', imageId)?.rating?.liked).toBe(false);
   });
 
   it('refuses a picture that the reader cannot see, and hides the words together with the picture', () => {

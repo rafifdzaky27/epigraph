@@ -2,6 +2,21 @@
 
 Every version here has run on the server. The tag `vX.Y.Z` names its commit. The AI logic has its own number, see [versions](docs/RELEASE.md#versions).
 
+## 0.3.4 (28 December 2026), AI logic 2
+
+What two reviews of Regenerate found, one of the AI logic and one of its use, before the logic is locked.
+
+- A new picture for a recap is ordered and checked by the moment that the recap wants. Before, the words under the disliked picture counted, which can describe the wrong moment.
+- A picture that may tell something new stays blurred, also when it does not show the right person.
+- A face that the reader called wrong is no longer copied into new scenes.
+- After a refusal without a reason the second drawing gets new words. The same words were drawn twice before, and never came out right.
+- When the second try breaks, the reader gets the first one, and nothing is paid for again.
+- An older answer from a device that was offline no longer replaces a newer one.
+- The words of every Regenerate are kept, not only the last ones.
+- A card keeps its early picture for somebody who starts the book again, also after a Regenerate.
+- The page no longer says "Limit reached" when it only waits for another try.
+- The test that guards the AI logic now watches every file that holds words for the AI.
+
 ## 0.3.3 (28 December 2026), AI logic 2
 
 **New**

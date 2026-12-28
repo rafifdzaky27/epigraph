@@ -396,6 +396,10 @@ const tell = async (
   return { order: { ...order, lines: [brief.text], needs }, needs, references };
 };
 
+/** For a refusal that says nothing. A second drawing from the same words was never right. */
+const WITHOUT_REASON =
+  'It did not show clearly what it had to show, or it showed something that the facts do not tell.';
+
 /**
  * One picture that nobody has painted, or null without the image service or when no try is both clearly safe and
  * drawn without a mistake. No picture is better than one that shows the wrong thing.
@@ -440,7 +444,7 @@ const drawOne = async (
     reader?.onTry(drawn, verdict ?? null);
     if (!verdict) return null;
     if (verdict.verdict === 'safe' && verdict.fit >= USABLE_FIT) return drawn;
-    refusal = verdict.doubt;
+    refusal = verdict.doubt ?? WITHOUT_REASON;
   }
   return null;
 };
@@ -505,6 +509,10 @@ export const drawMoment = async (
   return drawOne(services, run, subject, order, portraits, reader);
 };
 
+/** A drawing that only misses the subject gives nothing away, so the reader may see it and decide. */
+const needsBlur = (verdict: Verdict | null | undefined): boolean =>
+  !verdict || verdict.verdict === 'doubtful' || verdict.mayTell;
+
 /** Up to two pictures in place of one that the reader disliked, drawn like the first one but with their words. */
 const drawInstead = async (
   services: Services,
@@ -524,7 +532,7 @@ const drawInstead = async (
       (isGood ? good : poor).push({
         picture,
         origin: 'ai',
-        doubtful: !verdict || verdict.verdict === 'doubtful',
+        doubtful: needsBlur(verdict),
         closeToReference: false,
         description,
         artist: null,
@@ -544,9 +552,8 @@ const drawInstead = async (
     }
   } catch (error) {
     run.signal.throwIfAborted();
-    // One picture to choose from is better than none until the limit is back.
-    const isUsedUp = error instanceof JobError && error.code === 'picture_quota';
-    if (!isUsedUp || poor.length === 0) throw error;
+    // One picture to choose from is better than none, and a new run would pay for it again.
+    if (poor.length === 0) throw error;
   }
   const candidates = [...good, ...poor];
   if (candidates.length === 0) throw new JobError('generation_unavailable', { retry: true });
@@ -642,8 +649,7 @@ export const runGenerateJob: JobHandler = async (run, services) => {
       return {
         picture,
         origin: 'ai',
-        // A drawing that misses the subject is a poor option but gives nothing away. The reader decides.
-        doubtful: !verdict || verdict.verdict === 'doubtful',
+        doubtful: needsBlur(verdict),
         closeToReference: isCopy || verdict?.closeToReference === true,
         description: verdict?.description ?? null,
         artist: null,
