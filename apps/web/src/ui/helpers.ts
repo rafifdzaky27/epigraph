@@ -47,11 +47,20 @@ export const formatMoment = (iso: string, now = new Date()): string => {
   return `${date.toLocaleDateString('en-GB', { weekday: 'short' })} ${time}`;
 };
 
-/** "about 13% of a week of Claude", or "about 1.4 weeks of Claude" when a week is not enough. */
-export const shareText = (service: string, share: number): string => {
-  if (share > 1) return `about ${share.toFixed(1)} weeks of ${service}`;
+const percentText = (share: number): string => {
   const percent = Math.round(share * 100);
-  return `${percent === 0 ? 'less than 1' : `about ${percent}`}% of a week of ${service}`;
+  return percent === 0 ? 'less than 1%' : `${percent}%`;
+};
+
+/**
+ * "about 1.8 sessions of Claude (19% of a week)". Both limits count: the session says how long somebody waits, the
+ * week how many books fit. `share` and `session` are shares of a week.
+ */
+export const shareText = (service: string, share: number, session: number): string => {
+  const sessions = share / session;
+  const used = sessions < 0.95 ? `${percentText(sessions)} of a session` : `${sessions.toFixed(1)} sessions`;
+  const week = share > 1 ? `${share.toFixed(1)} weeks` : `${percentText(share)} of a week`;
+  return `${used.startsWith('less') ? '' : 'about '}${used} of ${service} (${week})`;
 };
 
 /** Words of the book in quotation marks. Dialogue brings its own. */

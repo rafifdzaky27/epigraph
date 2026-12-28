@@ -81,20 +81,3 @@ export const modeOf = (db: Db, bookId: Id | null): AiMode =>
   db.prepare<[Id | null], AiMode>('SELECT ai_mode FROM books WHERE id = ?').pluck().get(bookId) ?? 'high';
 
 export const rulesOf = (db: Db, bookId: Id | null): ModeRules => MODE_RULES[modeOf(db, bookId)];
-
-/**
- * Estimated share of a week that 100,000 words take, for the service that writes and for the one that draws. From
- * the calls of 25 to 28 December 2026, for the weeks from 4 January 2027 on. The first whole book will correct it.
- */
-const SHARE_OF_WEEK: Record<AiMode, { text: number; pictures: number }> = {
-  low: { text: 0.034, pictures: 0.042 },
-  medium: { text: 0.05, pictures: 0.082 },
-  high: { text: 0.061, pictures: 0.153 },
-};
-
-export const estimates = (words: number) =>
-  AI_MODES.map((mode) => ({
-    mode,
-    text: (SHARE_OF_WEEK[mode].text * words) / 100_000,
-    pictures: (SHARE_OF_WEEK[mode].pictures * words) / 100_000,
-  }));

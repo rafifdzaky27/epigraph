@@ -4,7 +4,7 @@
 
 | Number | Changes when | Example |
 | --- | --- | --- |
-| `0.3.1` | Only faults are fixed | A button that did nothing |
+| `0.3.1` | Faults are fixed, or something that is there gets clearer | A button that did nothing |
 | `0.4.0` | A milestone is done, a feature is added, or the AI logic changes | Three modes |
 | `1.0.0` | Everything under [1.0](#what-10-needs) is done | |
 
@@ -70,6 +70,7 @@ For each item one word is enough: ok, wrong, spoiler or useless. An AI that did 
 | Serious wrong facts | At most 1 in 12 chapters |
 | Main people without a card | None |
 | Wrong pictures | At most 5% |
+| Sessions of 5 hours and the wait until everything is ready | Written down for each mode and compared with the estimate |
 | Use compared with High | Low: at most 60% of Claude and 35% of Codex. Medium: at most 85% and 60% |
 
 ## Milestones

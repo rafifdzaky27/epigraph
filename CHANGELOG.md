@@ -2,6 +2,11 @@
 
 Every version here has run on the server. The tag `vX.Y.Z` names its commit. The AI logic has its own number, see [versions](docs/RELEASE.md#versions).
 
+## 0.3.1 (28 December 2026), AI logic 1
+
+- Add book tells how long the chapters you have read already will take in each mode, and counts in sessions of 5 hours as well as in weeks.
+- So does the line about the use of a book at the end of Home.
+
 ## 0.3.0 (28 December 2026), AI logic 1
 
 **New**

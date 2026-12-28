@@ -180,6 +180,11 @@
   color: var(--color-title);
 }
 
+.choiceMore {
+  display: block;
+  margin-top: var(--space-xs);
+}
+
 .tabs {
   display: flex;
   align-items: center;

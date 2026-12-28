@@ -51,11 +51,15 @@ const draft = (titles: (string | null)[]): BookDraft => ({
   suggestedSeries: null,
   chapters: titles.map((title, ord) => chapter(ord, title)),
   services: { text: 'Claude', pictures: 'Codex' },
-  estimates: [
-    { mode: 'low', text: 0.1, pictures: 0.1 },
-    { mode: 'medium', text: 0.2, pictures: 0.4 },
-    { mode: 'high', text: 0.3, pictures: 1.25 },
-  ],
+  estimates: {
+    modes: [
+      { mode: 'low', text: 0.1, pictures: 0.1 },
+      { mode: 'medium', text: 0.21, pictures: 0.4 },
+      { mode: 'high', text: 0.3, pictures: 1.25 },
+    ],
+    recapsOfText: 0.5,
+    session: { text: 0.105, pictures: 0.15 },
+  },
 });
 
 const open = (address = paths.addBook()) =>
@@ -94,7 +98,15 @@ it('leads from the file to the library with titles only for ticked chapters', as
 
   await user.click(screen.getByRole('button', { name: 'Continue, read up to Chapter 2' }));
   expect(screen.getByRole('radio', { name: /Medium/ })).toBeChecked();
-  expect(screen.getByText(/30% of a week of Claude and about 1\.3 weeks of Codex/)).toBeInTheDocument();
+  // Two of three equal chapters: 0.67 sessions of Claude for recaps, 1.8 of Codex for drawings.
+  expect(
+    screen.getByText('Your 2 chapters: recaps within 5 hours, all pictures in 10 to 15.'),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      'Whole book: about 2.0 sessions of Claude (21% of a week) and about 2.7 sessions of Codex (40% of a week).',
+    ),
+  ).toBeInTheDocument();
   await user.click(screen.getByRole('radio', { name: /Low/ }));
   await user.click(screen.getByRole('button', { name: 'Add this book' }));
   expect(books.confirm).toHaveBeenCalledWith(

@@ -88,8 +88,14 @@ export const BookDraft = z.object({
   chapters: z.array(DraftChapter).min(1),
   /** The names of the services that write and draw. */
   services: z.object({ text: z.string(), pictures: z.string() }),
-  /** Estimated shares of a week of those services, for the whole book. 1 is a full week. */
-  estimates: z.array(z.object({ mode: AiMode, text: z.number().min(0), pictures: z.number().min(0) })),
+  estimates: z.object({
+    /** Shares of a week of those services, for the whole book. 1 is a full week. */
+    modes: z.array(z.object({ mode: AiMode, text: z.number().min(0), pictures: z.number().min(0) })),
+    /** The part of `text` that writes the recaps. */
+    recapsOfText: z.number().min(0).max(1),
+    /** The share of a week that one session of 5 hours holds. */
+    session: z.object({ text: z.number().positive(), pictures: z.number().positive() }),
+  }),
 });
 export type BookDraft = z.infer<typeof BookDraft>;
 
@@ -131,6 +137,8 @@ export const BookUsage = z.object({
       drawings: z.int().min(0),
       /** Estimated share of a week. */
       share: z.number().min(0),
+      /** The share of a week that one session of 5 hours holds. */
+      session: z.number().positive(),
     }),
   ),
 });

@@ -5,6 +5,7 @@ export * from './diagrams';
 export * from './entities';
 export * from './enums';
 export * from './errors';
+export * from './estimate';
 export * from './events';
 export * from './helpers/chapters';
 export * from './helpers/diagrams';

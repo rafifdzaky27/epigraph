@@ -23,7 +23,7 @@ Upload an EPUB and tick the chapters you have finished. Epigraph writes recaps, 
 
 *The novel, its author and all pictures here are invented for the tests of this project.*
 
-**Status:** beta 0.3.0, in daily use by one reader since 25 December 2026. It is not an open source release, and it is not ready for other people to install without help. [What is missing for 1.0](docs/RELEASE.md#what-10-needs)
+**Status:** beta 0.3.1, in daily use by one reader since 25 December 2026. It is not an open source release, and it is not ready for other people to install without help. [What is missing for 1.0](docs/RELEASE.md#what-10-needs)
 
 [What it does](#what-it-does) · [Spoilers](#how-it-stays-free-of-spoilers) · [How it works](#how-it-works) · [Development](#development) · [Running it](#running-it) · [Documents](#documents)
 
@@ -44,13 +44,15 @@ Upload an EPUB and tick the chapters you have finished. Epigraph writes recaps, 
 
 ### How much AI a book may use
 
-Chosen when a book is added, with an estimate for that book. The shares are for a novel of 75 chapters.
+Chosen when a book is added. The app then says how long the chapters you have read already will take. The numbers are for a usual novel of 125,000 words, all at once.
 
-| Mode | What you get | Claude, share of a week | Codex, share of a week |
-| --- | --- | --- | --- |
-| **Low** | Recaps without the scene by scene version, fan art for the main people, no drawings of cards | about 13% | about 13% |
-| **Medium** | Full recaps, drawings where the main people have no fan art | about 19% | about 28% |
-| **High** | Everything, for smaller people and things too | about 23% | about 55% |
+| Mode | What you get | Claude, 5-hour sessions | Codex, 5-hour sessions | Everything ready |
+| --- | --- | --- | --- | --- |
+| **Low** | Recaps without the scene by scene version, fan art for the main people, no drawings of cards | 0.4 | 0.4 | within 5 hours |
+| **Medium** | Full recaps, drawings where the main people have no fan art | 0.6 | 0.7 | in 5 to 10 hours |
+| **High** | Everything, for smaller people and things too | 0.7 | 1.3 | in 10 to 15 hours |
+
+Recaps come first, within the first 5 hours. Who ticks one chapter at a time does not wait for a new session.
 
 The spoiler check is the same in every mode. These are [estimates](docs/AI-COMPARISON.md#three-modes-for-a-book) until a whole book has been read with them.
 

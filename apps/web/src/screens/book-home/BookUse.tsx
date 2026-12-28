@@ -1,4 +1,4 @@
-import type { BookUsage, Id } from '@epigraph/shared';
+import { type BookUsage, type Id, SESSION_HOURS } from '@epigraph/shared';
 import { useEffect, useState } from 'react';
 import { useBookImport, useConnection } from '../../data';
 import { shareText } from '../../ui';
@@ -33,8 +33,8 @@ export const BookUse = ({ bookId }: { bookId: Id }) => {
       {MODES[mode]} AI use.
       {used.length > 0 &&
         ` ${recaps} ${recaps === 1 ? 'recap' : 'recaps'} took ${used
-          .map(({ name, share }) => shareText(name, share))
-          .join(' and ')} so far.`}
+          .map(({ name, share, session }) => shareText(name, share, session))
+          .join(' and ')} so far. A session is ${SESSION_HOURS} hours.`}
     </p>
   );
 };

@@ -1,6 +1,6 @@
 import type { BookUsage, Id } from '@epigraph/shared';
 import { modeOf } from '../ai-modes';
-import { shareOfWeek } from '../jobs/engine-state';
+import { sessionOfWeek, shareOfWeek } from '../jobs/engine-state';
 import { painterOf } from '../pictures/painter';
 import { drawingEngineOf, type Services } from '../services';
 
@@ -24,6 +24,7 @@ export const usageOf = (services: Services, bookId: Id): BookUsage => {
       calls: calls + row.calls,
       drawings: drawings + row.drawings,
       share: share + shareOfWeek(db, row.engine, bookId),
+      session: sessionOfWeek(row.engine),
     });
   }
   const recaps = db.prepare<[Id], number>('SELECT count(*) FROM recaps WHERE book_id = ?').pluck();

@@ -223,11 +223,12 @@ describe('chapter check', () => {
   it('says what each mode costs, keeps the choice, and counts what the book used', async () => {
     const { app, db, draft, confirm, ownerId } = setUp();
     const book = await draft();
-    const [low, medium, high] = book.estimates;
+    const [low, medium, high] = book.estimates.modes;
     expect([low?.mode, medium?.mode, high?.mode]).toEqual(['low', 'medium', 'high']);
     expect(low?.text).toBeGreaterThan(0);
     expect(low?.text).toBeLessThan(medium?.text ?? 0);
     expect(medium?.pictures).toBeLessThan(high?.pictures ?? 0);
+    expect(book.estimates.session.text).toBeGreaterThan(0);
     expect((await confirm(book, { aiMode: 'low' })).status).toBe(200);
     expect(rows(db, 'SELECT ai_mode AS mode, ai_logic AS logic FROM books')).toEqual([
       { mode: 'low', logic: AI_LOGIC },

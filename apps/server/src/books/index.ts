@@ -12,7 +12,7 @@ import {
   now,
   type Palette,
 } from '@epigraph/shared';
-import { AI_LOGIC, estimates } from '../ai-modes';
+import { AI_LOGIC } from '../ai-modes';
 import { type Db, nextRev, transact } from '../db/index';
 import { touchChapterDependents } from '../db/visible';
 import { kosyncDocument, type ParsedEpub, parseEpub } from '../epub/index';
@@ -22,6 +22,7 @@ import { untickChapters } from '../ops/reads';
 import { describePicture, storeImage } from '../pictures/index';
 import { planStories } from '../pipeline/story-plan';
 import { drawingEngineOf, type Services } from '../services';
+import { estimates } from './estimates';
 import { findSeries } from './find-series';
 import { toPassages } from './passages';
 import { changeSeries, chooseSeries, listSeries, placeBook } from './series';
@@ -153,7 +154,10 @@ export const getDraft = (
       };
     }),
     services: { text: services.engine.title, pictures: drawingEngineOf(services).title },
-    estimates: estimates(rows.reduce((sum, row) => sum + (row.included === 1 ? row.words : 0), 0)),
+    estimates: estimates(
+      services,
+      rows.reduce((sum, row) => sum + (row.included === 1 ? row.words : 0), 0),
+    ),
   };
 };
 

@@ -7,8 +7,11 @@ it('puts words of the book in quotation marks, except dialogue that has its own'
   expect(quoted('“Nobody,” she said.')).toBe('“Nobody,” she said.');
 });
 
-it('tells a share of a week in the shortest useful way', () => {
-  expect(shareText('Claude', 0.131)).toBe('about 13% of a week of Claude');
-  expect(shareText('Claude', 0.002)).toBe('less than 1% of a week of Claude');
-  expect(shareText('Codex', 1.44)).toBe('about 1.4 weeks of Codex');
+it('tells what was used of a session and of a week', () => {
+  expect(shareText('Claude', 0.19, 0.105)).toBe('about 1.8 sessions of Claude (19% of a week)');
+  expect(shareText('Claude', 0.021, 0.105)).toBe('about 20% of a session of Claude (2% of a week)');
+  expect(shareText('Claude', 0.0004, 0.105)).toBe(
+    'less than 1% of a session of Claude (less than 1% of a week)',
+  );
+  expect(shareText('Codex', 1.44, 0.15)).toBe('about 9.6 sessions of Codex (1.4 weeks)');
 });

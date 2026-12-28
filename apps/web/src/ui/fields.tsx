@@ -173,16 +173,23 @@ export interface ChoiceRowProps {
   group: string;
   name: string;
   detail?: string;
+  /** Lines under it. */
+  more?: string[];
   checked: boolean;
   onSelect(): void;
 }
 
-export const ChoiceRow = ({ group, name, detail, checked, onSelect }: ChoiceRowProps) => (
+export const ChoiceRow = ({ group, name, detail, more = [], checked, onSelect }: ChoiceRowProps) => (
   <label className={styles.choice}>
     <input type="radio" name={group} checked={checked} onChange={onSelect} />
     <span>
       <span className={styles.choiceName}>{name}</span>
       {detail && <span className="t-small">{detail}</span>}
+      {more.map((line) => (
+        <span key={line} className={`t-small ${styles.choiceMore}`}>
+          {line}
+        </span>
+      ))}
     </span>
   </label>
 );

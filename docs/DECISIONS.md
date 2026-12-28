@@ -199,6 +199,7 @@ These win over the design specification and the research notes when they disagre
 | Look at the whole book | Every 25, 12 or 8 recaps, and always when the last chapter has its recap |
 | Effort | `medium` for all calls of Claude, `low` for the first look at fan art |
 | New logic | Work for old books starts only when their `ai_logic` is the newest one. So an update by itself starts no AI work for them |
+| Estimates | In sessions of 5 hours and in weeks, because the session decides how long a reader waits. `sessionsUntilReady` counts with the shares at which work stops. The numbers are in `books/estimates.ts`, outside the frozen AI logic, so real use may correct them at any time |
 | Use of a book | `ai_calls` stores book, mode, logic and effort of every call, and each drawing. Claude: tokens at API prices as a part of a week. Codex tells no tokens for drawings, so its share is an estimate for each call and drawing |
 
 ## Removing a book

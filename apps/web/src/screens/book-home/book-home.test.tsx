@@ -240,15 +240,15 @@ it('tells what the book has used, asks before it removes it, and Keep changes no
     mode: 'medium' as const,
     recaps: 12,
     services: [
-      { name: 'Claude', calls: 40, drawings: 0, share: 0.021 },
-      { name: 'Codex', calls: 9, drawings: 4, share: 0.004 },
+      { name: 'Claude', calls: 40, drawings: 0, share: 0.021, session: 0.105 },
+      { name: 'Codex', calls: 9, drawings: 4, share: 0.004, session: 0.15 },
     ],
   }));
   vi.mocked(useBookImport).mockReturnValue({ remove, usage } as unknown as ReturnType<typeof useBookImport>);
   open();
   expect(
     await screen.findByText(
-      'Medium AI use. 12 recaps took about 2% of a week of Claude and less than 1% of a week of Codex so far.',
+      'Medium AI use. 12 recaps took about 20% of a session of Claude (2% of a week) and about 3% of a session of Codex (less than 1% of a week) so far. A session is 5 hours.',
     ),
   ).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Remove book' }));

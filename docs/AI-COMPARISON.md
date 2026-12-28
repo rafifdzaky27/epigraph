@@ -86,14 +86,21 @@ Source for Codex: <https://learn.chatgpt.com/docs/pricing>.
 
 ## Three modes for a book
 
-Estimated for a novel of 75 chapters and about 250,000 words, without questions. The calls of 25 to 28 December 2026 are the base, with the savings of version 0.3.0. The first week counts until 3 January 2027, while Claude allows twice as much.
+Both limits count. The **5-hour session** decides how long a reader waits, and the **week** how many books fit. Estimated from the calls of 25 to 28 December 2026, without questions, for the weeks from 4 January 2027 on. Before that, Claude allows twice as much.
 
-| Mode | Claude, share of a week | Codex, share of a week |
-| --- | --- | --- |
-| Before 0.3.0 | 14%, then 29% | 66% (between 45% and 91%) |
-| High | 12%, then 23% | 55% |
-| Medium | 9%, then 19% | 28% |
-| Low | 7%, then 13% | 13% |
+| All at once | Mode | Claude, sessions (week) | Codex, sessions (week) | All recaps ready | All pictures ready |
+| --- | --- | --- | --- | --- | --- |
+| 125,000 words, a usual novel | High | 0.7 (8%) | 1.3 (19%) | within 5 hours | in 10 to 15 hours |
+| | Medium | 0.6 (6%) | 0.7 (10%) | within 5 hours | in 5 to 10 hours |
+| | Low | 0.4 (4%) | 0.4 (5%) | within 5 hours | within 5 hours |
+| 380,000 words, a very long one | High | 2.2 (23%) | 3.9 (58%) | in 5 to 10 hours | in 35 to 40 hours |
+| | Medium | 1.8 (19%) | 2.1 (31%) | in 5 to 10 hours | in 20 to 25 hours |
+| | Low | 1.2 (13%) | 1.1 (16%) | within 5 hours | in 10 to 15 hours |
+
+- **Who ticks chapter by chapter does not wait.** A chapter of 5,000 words takes about 3% of a session of Claude and 5% of Codex in High.
+- The waits are longer than the sessions, because work stops before a limit is full: recaps at 80% of a session, and more than ten waiting pictures at 50%. The rest is for questions and for the owner of the account.
+- A session holds about 10.5% of a week of Claude (three sessions measured) and 15% of Codex (six sessions). Codex may be off by half.
+- Before 0.3.0 the long novel took about 29% of a week of Claude and 66% of Codex.
 
 The first whole book replaces these numbers with real ones, see [the quality check](RELEASE.md#quality-check-with-two-whole-books).
 

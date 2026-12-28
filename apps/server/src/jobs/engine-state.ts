@@ -100,6 +100,13 @@ const PRICE = `CASE tier
  */
 const CODEX_SHARE = { call: 0.0003, drawing: 0.0009 };
 
+/**
+ * The share of a week that one session of 5 hours holds. Measured on 26 to 28 December 2026: three sessions of
+ * Claude moved its week by 10 points while they filled up by 95, and six of Codex moved its week by 74 while they
+ * filled up by 486.
+ */
+export const sessionOfWeek = (engine: string): number => (engine === 'codex' ? 0.15 : 0.105);
+
 /** Estimated share of a week that an engine spent on one book. */
 export const shareOfWeek = (db: Services['db'], engine: string, bookId: Id): number => {
   if (engine === 'codex') {

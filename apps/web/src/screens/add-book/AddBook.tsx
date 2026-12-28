@@ -392,7 +392,13 @@ const Draft = ({ initial, onLeave }: { initial: BookDraft; onLeave(): void }) =>
       )}
       {step === 'mode' && (
         <>
-          <ModeStep draft={initial} value={aiMode} onChange={(mode) => choose({ aiMode: mode })} />
+          <ModeStep
+            draft={initial}
+            story={story}
+            read={read}
+            value={aiMode}
+            onChange={(mode) => choose({ aiMode: mode })}
+          />
           {save}
         </>
       )}
