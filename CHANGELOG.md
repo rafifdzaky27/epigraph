@@ -24,9 +24,11 @@ Every version here has run on the server. The tag `vX.Y.Z` names its commit. The
 - Dialogue in a clue no longer has two pairs of quotation marks.
 - Each step of Add book starts at its top.
 
-## 0.2.0 (28 December 2026)
+## 0.1.0 (25 to 28 December 2026)
 
-Commit `f3150c2`.
+The first version in daily use: recaps, Ask, cards, map and family tree, mysteries, notes, pictures, series, sync with Readest, offline use, backup with warnings.
+
+Fixed on the last day:
 
 - A family tie shows from the chapter where both people are known, not only after the latest one.
 - Clues show whole sentences of the book.
@@ -34,7 +36,3 @@ Commit `f3150c2`.
 - The apostrophe behind a highlighted name is visible again.
 - A picture that cannot load leaves no broken box.
 - An update sends only what changed, which takes a minute on a slow line.
-
-## 0.1.0 (25 to 27 December 2026)
-
-Commit `c89fc69`. The first version in daily use: recaps, Ask, cards, map and family tree, mysteries, notes, pictures, series, sync with Readest, offline use, backup with warnings.

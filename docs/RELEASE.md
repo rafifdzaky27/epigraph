@@ -76,8 +76,7 @@ For each item one word is enough: ok, wrong, spoiler or useless. An AI that did 
 
 | Version | Content | Done when |
 | --- | --- | --- |
-| 0.2.0 | Family ties, saved work | Done |
-| 0.3.0 | Modes, savings, AI logic 1 | T1 and T2 pass, an update starts no AI work |
+| 0.3.0 | Modes, savings, AI logic 1 | Done on 28 December 2026: T1 and T2 passed, and the update started no AI work |
 | 0.4.0 | Rounds A and B | Book 1 passes |
 | 0.5.0 | Round C, a backup away from the server, a check on a real iPhone and iPad | Book 2 passes. From here on the app may accompany a book that the reader does not know |
 | 1.0.0 | Ten chapters of such a book | No "fix now" in them |
