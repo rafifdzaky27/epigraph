@@ -16,7 +16,6 @@ import { withoutRemark } from './check';
 import { lateWishes, wantsEarlyPicture } from './early';
 import { removeMistaken } from './jobs';
 import { oldFinds } from './judge-again';
-import { unprovenDrawings } from './looks';
 import { oldDrawings } from './old-drawings';
 import { removeOrnaments } from './ornaments';
 import { painterOf } from './painter';
@@ -203,9 +202,9 @@ const judgeAgain = ({ db, jobs }: { db: Db; jobs: Services['jobs'] }): void => {
 };
 
 /**
- * Cards that a poorer service drew, whose drawings earlier rules refused or nobody compared with the text, or whose
- * picture needs later chapters. They
- * come before the recaps, whose drawings show the same people.
+ * Cards that a poorer service drew, whose drawings earlier rules refused, or whose picture needs later chapters. They
+ * come before the recaps, whose drawings show the same people. A drawing that passed its check is not looked at
+ * again when the rules change: that would cost much, and the reader can ask for a new one.
  */
 const drawCardsAgain = (services: Services): void => {
   const { db, jobs } = services;
@@ -227,7 +226,6 @@ const drawCardsAgain = (services: Services): void => {
     const isNew = () => cardsWithoutPicture(db, ownerId, [id], searchFrom).length > 0 && !wasSearched.get(id);
     if (
       !hasPoorDrawing(db, id, painter) &&
-      !(painter?.drawsFromPortraits && unprovenDrawings(db, id).length > 0) &&
       !(painter && mayBeDrawnNow(db, id)) &&
       !isNew() &&
       !needsEarly(id)

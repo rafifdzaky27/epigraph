@@ -73,7 +73,7 @@ export const MODE_RULES: Record<AiMode, ModeRules> = {
     searchFrom: 0,
     drawFrom: 0,
     drawsForStart: true,
-    drawingTries: 3,
+    drawingTries: 2,
   },
 };
 

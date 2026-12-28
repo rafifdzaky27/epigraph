@@ -127,7 +127,7 @@ These win over the design specification and the research notes when they disagre
 - `drawn_by` says which service drew a picture. When Codex takes over, everything that another service drew is drawn again, cards first. The old picture stays until the new one is right. Nothing is drawn again the other way round.
 - `CODEX_DRAWS_UNTIL` in the environment opens the limits of Codex further, up to 1. Above 80% many pictures no longer come in parts. The owner uses 0.97 while the app is being developed. The limits of Claude are not touched by it.
 - Codex has limits of its own, which the owner uses for other work too. Drawings that nobody waits for stop at `DRAWINGS_WAIT_FROM` of either window (80%), or at half of the session while many wait, and drawings that the reader asks for at 97%. Settings shows them apart from those of Claude.
-- The app looks at its own drawings for mistakes (an extra head or arm, things of another age, another action) and draws up to three times. Without a good one the recap has no drawing.
+- The app looks at its own drawings for mistakes (an extra head or arm, things of another age, another action) and draws up to two times. Without a good one the recap has no drawing.
 - `SEARCH_VERSION` in `pipeline/wishes.ts`: with a higher number, recaps with fewer than two pictures search once more at the next start, and lose their old drawings.
 - `DRAWING_VERSION` in `pipeline/wishes.ts`: with a higher number, the drawings of recaps are made again. The old one stays until a new one comes out right.
 - `JUDGE_VERSION` in `pipeline/wishes.ts`: with a higher number, the fan art of recaps is judged once more (`pictures/judge-again.ts`). It goes only when it is poor twice, because one opinion of the AI is not reliable, and it does not come back to that moment.
@@ -142,7 +142,7 @@ These win over the design specification and the research notes when they disagre
 - The AI also gets single paragraphs from all other chapters up to the last one of the card that name the subject, in the singular or the plural. A look is often told in passing, in a chapter from which the card has no fact.
 - The check names a lasting look that a drawing lacks in a field of its own (`contrary`), and code refuses the drawing. As one rule among many it was overlooked. How closely clothes fit never counts.
 - What was read (`card_looks`) also goes to scenes that show such a people or animal. For a scene nothing is taken from a later chapter.
-- Drawings from before are compared once (`checked_looks`). One that contradicts the text is drawn again and keeps its place until the new one is there.
+- A drawing is compared once, when it is made. New rules do not look at old drawings again: one update made 37 such jobs, and every refused drawing costs a new one. The reader can say what is wrong with a picture instead. A drawing gets two tries in every mode.
 
 ## The world behind the people
 

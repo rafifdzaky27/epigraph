@@ -6,7 +6,6 @@ import { temporaryFolder } from '../epub/test-epub';
 import { createSeriesLibrary } from '../testing/series';
 import { firstChapterOf, wantsEarlyPicture } from './early';
 import { runRecapPicturesJob } from './jobs';
-import { unprovenDrawings } from './looks';
 import type { DrawingRequest } from './painter';
 import { resumePictureWork } from './resume';
 import { storeImage } from './store';
@@ -248,49 +247,18 @@ describe('a drawing of a card that says little about looks', () => {
     // Its quote stands in no chapter.
     expect(brief).not.toContain('wings');
     expect(row('card', corvin)?.heroImageId).not.toBeNull();
-    // It was compared already.
-    expect(unprovenDrawings(db, corvin)).toEqual([]);
   });
 
-  it('is compared once with the text when it was made before, and stays when it agrees', async () => {
+  it('is not looked at again when it was made before, because the reader can ask for a new one', async () => {
     const test = await withDrawing();
-    const { corvin, one, chapter, services, orders, row, db } = test;
-    const key = readChaptersOf(db, test.ownerId, one.id).find(({ id }) => id === chapter(one, 2))?.key ?? '';
-    test.text.facts = [{ ...MARBLED, chapter: key }];
-    const queued = async () => {
-      services.jobs.added.length = 0;
-      await resumePictureWork(services);
-      return services.jobs.added.filter(({ targetId }) => targetId === corvin).length;
-    };
-    expect(await queued()).toBe(1);
+    const { corvin, services, orders, row } = test;
+    services.jobs.added.length = 0;
+    await resumePictureWork(services);
+    expect(services.jobs.added.filter(({ targetId }) => targetId === corvin)).toEqual([]);
     await test.work(corvin);
     expect(orders).toEqual([]);
+    expect(services.engine.calls.filter(({ task }) => task === 'picture_check')).toEqual([]);
     expect(row('card', corvin)?.heroImageId).toBe(test.picture);
-    // A picture that can be seen from the first chapter on is judged by that chapter only.
-    const prompts = services.engine.calls.map(({ prompt }) => prompt).join();
-    expect(prompts).not.toContain('scar runs');
-    expect(await queued()).toBe(0);
-  });
-
-  it('is drawn again when it contradicts the text, and keeps its place until then', async () => {
-    const test = await withDrawing();
-    const { corvin, one, chapter, orders, row, db, services } = test;
-    const key = readChaptersOf(db, test.ownerId, one.id).find(({ id }) => id === chapter(one, 2))?.key ?? '';
-    test.text.facts = [{ ...MARBLED, chapter: key }];
-    test.text.fit = 1;
-    const painter = services.painter as NonNullable<typeof services.painter>;
-    const { draw } = painter;
-    painter.draw = async () => ({ ok: false, reason: 'quota' });
-    await expect(test.work(corvin)).rejects.toThrow();
-    expect(row('card', corvin)?.heroImageId).toBe(test.picture);
-    painter.draw = draw;
-    await test.work(corvin);
-    expect(orders).toHaveLength(1);
-    const hero = row('card', corvin)?.heroImageId;
-    expect(hero).not.toBeNull();
-    expect(hero).not.toBe(test.picture);
-    await test.work(corvin);
-    expect(orders).toHaveLength(1);
   });
 });
 

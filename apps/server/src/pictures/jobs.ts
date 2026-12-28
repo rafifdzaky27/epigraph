@@ -46,7 +46,7 @@ import {
 } from './early';
 import { drawCard, drawMoment } from './generate';
 import { judgeFinds } from './judge-again';
-import { compareWithText, fitsWorld, rememberLooks, unprovenDrawings } from './looks';
+import { fitsWorld } from './looks';
 import { createNamedTest } from './named';
 import { oldDrawings } from './old-drawings';
 import { removeOrnaments } from './ornaments';
@@ -513,7 +513,6 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
     drawnBy: drawn.drawnBy,
   };
   const imageId = await storePrepared(services, run.ownerId, image, drawn.picture);
-  rememberLooks(db, imageId);
   const given = giveToCard(db, run.ownerId, cardId, [{ imageId, fit: null }]);
   const rev = old ? takeFromCard(db, run.ownerId, cardId, [old]) : given;
   events.publish(run.ownerId, { type: 'sync', rev: spreadPictures(db, run.ownerId) ?? rev });
@@ -546,7 +545,6 @@ const givePictureForStart = async (run: JobRun, services: Services, cardId: Id):
         drawnBy: drawn.drawnBy,
       };
       const imageId = await storePrepared(services, run.ownerId, image, drawn.picture);
-      rememberLooks(db, imageId);
       // The present picture stays the face of the card. This one shows while that one is hidden.
       const rev = transact(db, () => {
         const next = nextRev(db, run.ownerId);
@@ -566,11 +564,6 @@ const heroOf = (db: Db, ownerId: Id, cardId: Id): Id | null =>
 const runCardJob = async (run: JobRun, services: Services, cardId: Id): Promise<void> => {
   const { db, jobs } = services;
   const before = heroOf(db, run.ownerId, cardId);
-  if (painterOf(services)?.drawsFromPortraits && unprovenDrawings(db, cardId).length > 0) {
-    leaveRoomThisWeek({ db, engine: drawingEngineOf(services) }, { extra: true });
-    const isAnyWrong = await compareWithText(services, run, cardId);
-    if (!isAnyWrong && before && !wantsEarlyPicture(db, run.ownerId, cardId)) return;
-  }
   await illustrateCard(run, services, cardId);
   if (heroOf(db, run.ownerId, cardId) === before) return givePictureForStart(run, services, cardId);
   if (!run.bookId || !run.chapterId || !wantsEarlyPicture(db, run.ownerId, cardId)) return;

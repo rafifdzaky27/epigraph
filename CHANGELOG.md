@@ -10,7 +10,8 @@ The last change of the AI logic before the first [quality check](docs/RELEASE.md
 - A drawing without a lasting look, such as the pattern of a skin or the number of legs, is refused.
 - Scenes show peoples and animals as the chapters describe them, also when their cards say little.
 - Orders say the outline of big things that people carry or ride. A flat bridge was drawn as a roof.
-- Drawings of peoples, animals and ideas are compared with the book once more, and only wrong ones are drawn again.
+- Drawings of peoples, animals and ideas were to be compared with the book once more. That was called off the same day, because it costs too much.
+- A drawing gets two tries instead of three.
 - CI is green again: the check of the scripts, and one browser test that sometimes failed.
 
 ## 0.3.1 (28 December 2026), AI logic 1

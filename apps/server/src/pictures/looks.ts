@@ -1,13 +1,12 @@
 import { readFile } from 'node:fs/promises';
-import { AiVisualFacts, type Card, createQuoteFinder, type Id, normalizeText, now } from '@epigraph/shared';
+import { AiVisualFacts, type Card, createQuoteFinder, type Id, normalizeText } from '@epigraph/shared';
 import { holdsKind, holdsName } from '../db/holds-name';
-import { type Db, nextRev, transact } from '../db/index';
-import { promptContext, readChapterTexts, visibleRow } from '../db/visible';
+import type { Db } from '../db/index';
+import { promptContext, readChapterTexts } from '../db/visible';
 import { aiJobError, type JobRun } from '../jobs/index';
 import { asOfChapter } from '../pipeline/context';
 import { drawingEngineOf, type Services } from '../services';
 import { checkPictures, USABLE_FIT } from './check';
-import { firstChapterOf, forgetEarly } from './early';
 import {
   ENOUGH_LOOKS,
   inElement,
@@ -155,92 +154,6 @@ export const looksOfCard = (db: Db, facts: Card['facts']): Set<Id> => {
 
 export const needsLooks = (db: Db, { facts }: Pick<Card, 'facts'>): boolean =>
   looksOfCard(db, facts).size < ENOUGH_LOOKS;
-
-export const rememberLooks = (db: Db, imageId: Id): void => {
-  db.prepare('INSERT INTO checked_looks (image_id, checked_at) VALUES (?, ?) ON CONFLICT DO NOTHING').run(
-    imageId,
-    now(),
-  );
-};
-
-interface Drawing {
-  id: Id;
-  sha256: string;
-  isHero: 0 | 1;
-}
-
-/** Drawings of a card that nobody compared with the text. */
-export const unprovenDrawings = (db: Db, cardId: Id): Drawing[] =>
-  db
-    .prepare<[Id], Drawing>(
-      `SELECT i.id, f.sha256, c.hero_image_id = i.id AS isHero FROM cards c
-       JOIN card_images x ON x.card_id = c.id AND x.role = 'gallery'
-       JOIN images i ON i.id = x.image_id AND i.origin = 'ai' AND i.deleted_at IS NULL AND i.drawn_by IS NOT NULL
-       JOIN files f ON f.id = i.screen_file_id
-       WHERE c.id = ? AND c.user_hero_image_id IS NOT i.id
-         AND NOT EXISTS (SELECT 1 FROM checked_looks l WHERE l.image_id = i.id)`,
-    )
-    .all(cardId);
-
-/**
- * Compares the drawings of a card with the text, and lets those that contradict it be drawn again. The face of the
- * card stays until there is a better one. True when something has to be drawn.
- */
-export const compareWithText = async (services: Services, run: JobRun, cardId: Id): Promise<boolean> => {
-  const { db, files, events } = services;
-  let isAnyWrong = false;
-  for (const drawing of unprovenDrawings(db, cardId)) {
-    run.signal.throwIfAborted();
-    const first = firstChapterOf(db, run.ownerId, cardId);
-    const read = () => ({
-      card: visibleRow(db, run.ownerId, 'card', cardId)?.data,
-      subject: subjectOf(db, run.ownerId, { type: 'card', cardId }),
-      isThere: visibleRow(db, run.ownerId, 'image', drawing.id) !== null,
-    });
-    const atFirst = first ? asOfChapter(db, run.ownerId, first, read) : null;
-    // What a reader sees at the first chapter is judged by what that chapter says.
-    const { card, subject } = atFirst?.isThere ? atFirst : read();
-    if (!card) return isAnyWrong;
-    const looks = needsLooks(db, card) ? await looksInText(services, run, subject) : [];
-    const place = { ...subject, ...(atFirst?.isThere && first && { until: first }) };
-    const about = [card.name, card.summary, ...card.facts.map(({ text }) => text)].join(' ');
-    const world = await worldFor(services, run, place, about);
-    if (looks.length > 0 || world.length > 0) {
-      const [verdict] = await checkPictures(
-        { ...services, engine: drawingEngineOf(services) },
-        run.ownerId,
-        place,
-        [{ data: await readFile(files.path(drawing.sha256)), title: null }],
-        {
-          signal: run.signal,
-          isProven: true,
-          looks: looks.map(({ text }) => text),
-          needs: looks.flatMap(({ deps }) => deps),
-          world,
-        },
-      );
-      if (verdict && verdict.fit < USABLE_FIT) {
-        isAnyWrong = true;
-        const rev = transact(db, () => {
-          const next = nextRev(db, run.ownerId);
-          // Without its maker a drawing counts as a poor one, which a new one replaces.
-          if (drawing.isHero === 1) {
-            db.prepare('UPDATE images SET drawn_by = NULL WHERE id = ?').run(drawing.id);
-          } else {
-            db.prepare('DELETE FROM card_images WHERE card_id = ? AND image_id = ?').run(cardId, drawing.id);
-            forgetEarly(db, cardId);
-          }
-          db.prepare('UPDATE cards SET rev = ? WHERE id = ?').run(next, cardId);
-          return next;
-        });
-        events.publish(run.ownerId, { type: 'sync', rev });
-        continue;
-      }
-    }
-    rememberLooks(db, drawing.id);
-  }
-  return isAnyWrong;
-};
 
 /**
  * True when a drawing of a moment shows the world as the chapters tell it, or when they tell nothing about it. Only

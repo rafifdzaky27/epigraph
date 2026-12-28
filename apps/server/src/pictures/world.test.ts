@@ -9,7 +9,6 @@ import { createSeriesLibrary } from '../testing/series';
 import { runRecapPicturesJob } from './jobs';
 import { looksInText, readLooksOfKinds } from './looks';
 import type { DrawingRequest } from './painter';
-import { storeImage } from './store';
 import { knownFacts, readChaptersOf, type Subject, subjectOf } from './subject';
 import { worldFor } from './world';
 
@@ -188,35 +187,6 @@ describe('the world of a book', () => {
     const image = test.row('card', cardId)?.heroImageId as Id;
     const deps = test.db.prepare("SELECT chapter_id FROM deps WHERE entity = 'image' AND entity_id = ?");
     expect(deps.pluck().all(image)).toContain(test.chapter(test.book, 1));
-  });
-
-  it('has only those drawings made again that show another world', async () => {
-    const test = setUp();
-    const cardId = test.addMan(4);
-    const old = await storeImage(test.services, test.ownerId, {
-      bookId: test.book.id,
-      origin: 'ai',
-      data: fixtureImage('map'),
-      alwaysVisible: false,
-      doubtful: false,
-      chapterId: null,
-      deps: [test.chapter(test.book, 4)],
-      description: 'A man on a meadow',
-      artist: null,
-      sourceName: null,
-      sourceUrl: null,
-      drawnBy: 'codex',
-    });
-    test.giveImage(cardId, old, { isHero: true });
-    await test.work(cardId);
-    expect(test.orders).toHaveLength(0);
-    expect(test.row('card', cardId)?.heroImageId).toBe(old);
-
-    test.db.prepare('DELETE FROM checked_looks').run();
-    test.answers.fits = [2];
-    await test.work(cardId);
-    expect(test.orders).toHaveLength(1);
-    expect(test.row('card', cardId)?.heroImageId).not.toBe(old);
   });
 
   it('refuses a drawing with something from old Europe, and says so in the next order', async () => {

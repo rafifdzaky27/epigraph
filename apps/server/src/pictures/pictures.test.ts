@@ -1163,7 +1163,7 @@ describe('pictures of a recap', () => {
     const id = card()?.id as Id;
     const { orders } = withPainter(test);
     await test.run(runRecapPicturesJob, { kind: 'recap_pictures', targetId: id });
-    expect(orders).toHaveLength(3);
+    expect(orders).toHaveLength(2);
     expect(card()?.heroImageId).toBeNull();
     const isQueued = async () => {
       test.services.jobs.added.length = 0;
@@ -1221,7 +1221,7 @@ describe('pictures of a recap', () => {
     expect(pictures()).toEqual([]);
   });
 
-  it('draws again when the drawing has a mistake, and shows none after three', async () => {
+  it('draws again when the drawing has a mistake, and shows none after two', async () => {
     let fits = [2, 5];
     const test = setUp({
       check: () => {
@@ -1247,7 +1247,7 @@ describe('pictures of a recap', () => {
     const other = withWish(test, null);
     widen(test, other);
     await other.work();
-    expect(web.forms).toHaveLength(5);
+    expect(web.forms).toHaveLength(4);
     expect(other.read()?.body?.blocks.some((block) => block.type === 'picture')).toBe(false);
   });
 
