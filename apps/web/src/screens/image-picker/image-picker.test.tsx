@@ -1,3 +1,4 @@
+import type { PictureRequest } from '@epigraph/shared';
 import { fixtureCardId, fixtureIds, tinyNovelStatus } from '@epigraph/shared/fixtures/tiny-novel';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -5,6 +6,7 @@ import { expect, it, vi } from 'vitest';
 import { useStatus } from '../../data';
 import { fixtureStore } from '../../data/fixture';
 import { paths, patterns } from '../../routes';
+import { FanArt } from './FanArt';
 import { ImagePicker } from './ImagePicker';
 
 vi.mock('../../data', async (original) => {
@@ -98,4 +100,29 @@ it('offers no new pictures when the limit is used up, and says why', async () =>
   expect(await screen.findByRole('button', { name: 'Generate image' })).toBeDisabled();
   expect(screen.getByText(/No generated pictures left\. You get 80 more by/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Paste image link' })).toBeEnabled();
+});
+
+it('says what the search does, for how long, and when it is not worth waiting', () => {
+  vi.useFakeTimers({ now: new Date('2026-01-01T10:00:10Z') });
+  const search = { state: 'running', createdAt: '2026-01-01T10:00:00Z', candidates: [] };
+  const nothing = () => undefined;
+  render(
+    <FanArt
+      search={search as unknown as PictureRequest}
+      problem={null}
+      offline={false}
+      name="Tessa Venn"
+      onChoose={nothing}
+      onReview={nothing}
+      onSearchAgain={nothing}
+    />,
+  );
+  const status = screen.getByRole('status');
+  expect(status).toHaveTextContent(
+    'checking every picture for spoilers. This takes about half a minute.10 s',
+  );
+  act(() => void vi.advanceTimersByTime(80_000));
+  expect(status).toHaveTextContent('You can leave this page.');
+  expect(status).toHaveTextContent('1 min 30 s');
+  vi.useRealTimers();
 });

@@ -82,7 +82,7 @@ The tables are in `apps/server/migrations/0001_init.sql`, which also explains ea
 
 ## Jobs
 
-One worker, one table. Priorities: question, then picture requested by the reader, then recap, then the rest. A question never waits behind a queue of recaps: one slot is reserved for it. Reaching the Claude limit pauses AI jobs until the reported reset time and the app shows that time. Failed jobs retry twice, then wait for "Try again".
+One worker, one table. Priorities: question, then picture requested by the reader, then recap, then the rest. A question and a fan art search of the reader never wait behind recaps and drawings: one slot is reserved for them. Reaching the Claude limit pauses AI jobs until the reported reset time and the app shows that time. Failed jobs retry twice, then wait for "Try again".
 
 Pipeline after a chapter is ticked: `recap` (points, missed, scenes, new card facts, relationships, clues, proposed answers, picture wishes, all with exact quotes) → quote check in code → `audit` by a second AI call → publish in one transaction → `pictures`. Chapters of one book are processed in reading order, using the visible cards and mysteries as context.
 

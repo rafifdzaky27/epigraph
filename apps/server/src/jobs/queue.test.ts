@@ -166,7 +166,11 @@ describe('job queue', () => {
       s.queue.enqueue(s.ownerId, s.other('picture_search'));
     });
     s.queue.start(s.all(s.manual));
-    for (let ended = 0; ended < 5; ended++) {
+    await pass();
+    // The search has a slot of its own.
+    expect(s.open).toHaveLength(2);
+    s.open[0]?.done();
+    for (let ended = 1; ended < 5; ended++) {
       await pass();
       expect(s.open).toHaveLength(ended + 1);
       s.open[ended]?.done();
@@ -371,6 +375,16 @@ describe('job queue', () => {
       ['recap', 'queued'],
       ['recap', 'queued'],
     ]);
+  });
+
+  it('starts a fan art search of the reader while pictures of a recap are being made', async () => {
+    const s = setup();
+    s.queue.enqueue(s.ownerId, s.other('recap_pictures'));
+    s.queue.start(s.all(s.manual));
+    await pass();
+    s.queue.enqueue(s.ownerId, s.other('picture_search'));
+    await pass();
+    expect(s.kinds()).toEqual(['recap_pictures', 'picture_search']);
   });
 
   it('gives back the unfinished job with the same key, and lists valid jobs', () => {
