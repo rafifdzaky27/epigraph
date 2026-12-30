@@ -1,4 +1,4 @@
-import type { RelationshipType } from '@epigraph/shared';
+import { MAX_CAPTION, type RelationshipType } from '@epigraph/shared';
 
 /** Text of the book, the reader or an AI may contain anything, but nothing that looks like one of our tags. */
 export const plain = (text: string): string => text.replaceAll('<', '‹').replaceAll('>', '›');
@@ -12,6 +12,9 @@ export const clip = (text: string, max: number): string => {
   const cut = trimmed.slice(0, max - 1);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max / 2)).trimEnd()}…`;
 };
+
+/** The description of a picture has no limit, but a caption has one. */
+export const captionFrom = (text: string): string => clip(text, MAX_CAPTION);
 
 const TIES: Record<RelationshipType, string> = {
   parent: 'is a parent of',

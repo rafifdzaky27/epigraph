@@ -3,6 +3,7 @@ import { holdsName } from '../db/holds-name';
 import { type Db, nextRev, transact } from '../db/index';
 import { visibleRow } from '../db/visible';
 import { asOfBook, asOfChapter } from '../pipeline/context';
+import { captionFrom } from '../pipeline/text';
 import type { PictureWish } from '../pipeline/wishes';
 import { USABLE_FIT } from './check';
 import { distance } from './prepare';
@@ -189,7 +190,7 @@ const correct = (db: Db, ownerId: Id, all: Recaps, recap: Recap): void => {
     if (!other) return [];
     // A caption tells what is to be seen, so it goes with its picture.
     const seen = recap.body.version && visibleRow(db, ownerId, 'image', other.imageId)?.data.description;
-    return [{ ...block, caption: seen || caption, imageId: other.imageId }];
+    return [{ ...block, caption: captionFrom(seen || caption), imageId: other.imageId }];
   });
   if (JSON.stringify(blocks) === JSON.stringify(recap.body.blocks)) return;
   recap.body = { ...recap.body, blocks };

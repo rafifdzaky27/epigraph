@@ -38,12 +38,15 @@ export const TextBlock = z.object({
 });
 export type TextBlock = z.infer<typeof TextBlock>;
 
+/** The longest caption of a picture or a diagram. */
+export const MAX_CAPTION = 200;
+
 export const PictureBlock = z.object({
   type: z.literal('picture'),
   id: Id,
   imageId: Id,
   /** What the picture shows. The credit comes from the image row. */
-  caption: z.string().max(200),
+  caption: z.string().max(MAX_CAPTION),
   /** The card that `Open card` leads to. */
   cardId: Id.nullable(),
 });
@@ -52,7 +55,7 @@ export type PictureBlock = z.infer<typeof PictureBlock>;
 export const DiagramBlock = z.object({
   type: z.literal('diagram'),
   id: Id,
-  caption: z.string().max(200),
+  caption: z.string().max(MAX_CAPTION),
   diagram: Diagram,
   sources: z.array(Source).min(1),
 });

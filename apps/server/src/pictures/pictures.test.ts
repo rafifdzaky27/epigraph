@@ -12,6 +12,7 @@ import {
   newId,
   now,
   type PainterAccount,
+  PictureBlock,
   PictureCandidate,
   type PictureFault,
   PictureRequest,
@@ -1876,6 +1877,17 @@ describe('pictures of a recap', () => {
     const { work, read } = withWish(test, null);
     await work();
     expect(read()?.body?.blocks[1]).toMatchObject({ type: 'picture', caption: 'A girl on a rock' });
+  });
+
+  it('shortens a long description, so that the recap can be sent', async () => {
+    offer(1);
+    const description = `A girl ${'and a rock '.repeat(30)}`;
+    const test = setUp({ check: () => ({ shows: 'subject_with_others', fit: 3, description }) });
+    const { work, read } = withWish(test, null);
+    await work();
+    const block = read()?.body?.blocks[1];
+    expect(block).toMatchObject({ type: 'picture', caption: expect.stringMatching(/^A girl and .*…$/) });
+    expect(PictureBlock.safeParse(block).success).toBe(true);
   });
 
   it('finishes without a picture when the search stays blocked', async () => {

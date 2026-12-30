@@ -63,7 +63,7 @@ it('starts no AI work for a book that was added with an earlier logic', async ()
   expect(await plan(AI_LOGIC)).toBeGreaterThan(0);
 });
 
-it('takes the remark of a checker off a caption, and nothing else', async () => {
+it('takes the remark of a checker off a caption, shortens one that cannot be sent, and nothing else', async () => {
   const { services, db, ownerId } = createTestServices({ dataDir: temp.folder });
   storeTinyNovel(db, ownerId, allOrds(4));
   const captions = [
@@ -75,6 +75,7 @@ it('takes the remark of a checker off a caption, and nothing else', async () => 
     ['Two riders look over green fields, which suits Ostrel.', 'Two riders look over green fields.'],
     ['A girl, matching Tessa, sits by a window.', 'A girl, matching Tessa, sits by a window.'],
     ['Pim lights a lamp, and Odile watches.', 'Pim lights a lamp, and Odile watches.'],
+    [`Tessa ${'reads '.repeat(40)}`, `Tessa${' reads'.repeat(32)}…`],
   ];
   const { id, body } = db.prepare('SELECT id, body FROM recaps LIMIT 1').get() as { id: Id; body: string };
   const blocks = captions.map(([caption]) => ({
