@@ -79,8 +79,9 @@ For each item one word is enough: ok, wrong, spoiler or useless. An AI that did 
 | --- | --- | --- |
 | 0.3.2 | AI logic 2: looks of peoples, animals and things | 28 December 2026, before the first round. No prompt for texts changed, so T2 still counts. T1 and a part of T3 were repeated |
 | 0.3.0 | Modes, savings, AI logic 1 | Done on 28 December 2026: T1 and T2 passed, and the update started no AI work |
-| 0.4.0 | Rounds A and B | Book 1 passes |
-| 0.5.0 | Round C, a backup away from the server, a check on a real iPhone and iPad | Book 2 passes. From here on the app may accompany a book that the reader does not know |
+| 0.4.0 | Reading the book in Epigraph | Done on 30 December 2026 |
+| 0.5.0 | Rounds A and B | Book 1 passes |
+| 0.6.0 | Round C, a backup away from the server, a check on a real iPhone and iPad | Book 2 passes. From here on the app may accompany a book that the reader does not know |
 | 1.0.0 | Ten chapters of such a book | No "fix now" in them |
 
 ### What 1.0 needs

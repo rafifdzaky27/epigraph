@@ -168,6 +168,8 @@ export const PagedView = ({
     let { offset } = at;
     if (offset === null || !Number.isFinite(offset)) {
       offset = from(first);
+      // The title fills the pages before this one. Offset 0 is the page of the title, so the next letter is taken.
+      if (offset === 0 && first > 0 && from(first + layout.across) > 0) offset = 1;
       const found = { ...at, offset };
       shown.current = found;
       setAt((now) => (now === at ? found : now));

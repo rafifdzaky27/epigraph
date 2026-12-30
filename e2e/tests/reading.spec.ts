@@ -3,7 +3,10 @@ import type { Page } from '@playwright/test';
 import { expect, goTo, goToStart, test } from './app';
 import { addNovel, TITLE, tickOf, titleOf } from './novel';
 
-/** Every text the device keeps, to look for what the reader must not have. */
+/**
+ * Every text the device keeps, to look for what the reader must not have. The book itself is left out: the reader
+ * opens it without a connection, and no other screen shows anything from it.
+ */
 const storedText = (page: Page) =>
   page.evaluate(async () => {
     const texts: string[] = [];
@@ -15,6 +18,7 @@ const storedText = (page: Page) =>
         request.onerror = () => reject(request.error);
       });
       for (const store of db.objectStoreNames) {
+        if (store === 'texts') continue;
         const rows = await new Promise<unknown[]>((resolve, reject) => {
           const request = db.transaction(store).objectStore(store).getAll();
           request.onsuccess = () => resolve(request.result);

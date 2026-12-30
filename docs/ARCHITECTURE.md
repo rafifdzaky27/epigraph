@@ -29,7 +29,7 @@ No other framework without a reason written here. Tests use Vitest.
 
 ## Principles
 
-1. **Spoiler safety is enforced by the server's data layer, not by the interface.** Content whose chapters are not all ticked is never sent to a browser or to the AI.
+1. **Spoiler safety is enforced by the server's data layer, not by the interface.** Content whose chapters are not all ticked is never sent to a browser or to the AI. The one exception is the text of the book for the reading screen, see [Reading](#reading).
 2. **Screens read only from the device.** Every screen renders from Dexie and never waits for the network. Sync happens in the background.
 3. **Nothing the reader wrote is ever overwritten by AI.** User text lives in its own columns or rows.
 4. **All data has an owner.** Every query is scoped by `owner_id`, although there is one user today.
@@ -66,6 +66,13 @@ The tables are in `apps/server/migrations/0001_init.sql`, which also explains ea
 - "Previously on" is not stored. Every recap has a `summary` of one or two sentences, and Book home joins those of the latest three read chapters. It follows the ticks and needs no AI call.
 - A mystery is solved when the reader said so, or when an accepted answer is visible. Unticking the chapter of the answer opens it again.
 - A book row carries its cover, hero picture, palette and a blurred background of at most 4 KB, so Library and Book home never wait for a picture row.
+
+## Reading
+
+- `GET /api/books/:id/text` returns the chapters of the book as paragraphs, headings and pictures, read from the stored EPUB. It holds unread chapters too. The device keeps it in a table of its own (`texts`), which only the hooks of the reading screen read, and removes it with the book.
+- The place of the reader (`reading_places`, one row for each book) and `bookmarks` are synced rows without dependencies: they belong to the reader. The place of this device is also kept in `localStorage`, so a book opens at the page where it was closed.
+- A place is a chapter and a number of characters. Page numbers exist only on the device, because they depend on the window and the size of the text.
+- Pages are columns of one chapter. The chapters before and after it are laid out too, so that a turn over the end of a chapter does not wait.
 
 ## Sync
 

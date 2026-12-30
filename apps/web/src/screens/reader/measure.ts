@@ -88,7 +88,9 @@ const SENTENCE_END = /[.!?…]["”’')]*(?=\s|$)/u;
 const LONGEST_LINE = 200;
 
 /** The first whole sentence of a page, or what fits of it, to recognise a bookmark by. */
-export const lineAt = (pieces: readonly BookPiece[], offset: number): string => {
+export const lineAt = (pieces: readonly BookPiece[], from: number): string => {
+  // A page that starts with the text, after pages with only the title, is saved as its second letter.
+  const offset = from === 1 ? 0 : from;
   let at = 0;
   for (const piece of pieces) {
     if (piece.type !== 'text') continue;

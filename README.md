@@ -31,6 +31,7 @@ Upload an EPUB and tick the chapters you have finished. Epigraph writes recaps, 
 
 | Feature | In short |
 | --- | --- |
+| **Reader** | The book itself, page by page. A tap on a name shows its card, selected words become a question, a note or a mystery. Continues on every device, also offline |
 | **Recaps** | Explains a chapter in titled parts with pictures: what happens, who is there, what is easy to miss, what may be unclear. Diagrams for families, positions, order and places |
 | **Ask** | Answers questions from the chapters that were read, and names them. What the book has not told yet is "not revealed", with clues |
 | **Cards** | Characters, places, groups, creatures, objects and terms, with development by chapter, scenes and relationships |

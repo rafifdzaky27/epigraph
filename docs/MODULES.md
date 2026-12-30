@@ -81,6 +81,7 @@ The server reads its settings from the environment. `apps/server/.env.example` l
 | Book home, Chapters | `screens/{book-home,chapters}` | W4 | Screens | `useBook`, `useChapters`, `usePreviously`, `useSuggestion`, `useUpdatedCards`, `useMysteries`, `useRevealTitle`, `useOps` |
 | Recap, Ask, Notes | `screens/{chapter-recap,ask,notes}` | W5 | Screens | `useRecap`, `useAsk`, `useNotes`, `useImage`, `useOps`, `DiagramView` |
 | Cards, Card detail, Image picker | `screens/{cards,card-detail,image-picker}` | W6 | Screens | `useCards`, `useCard`, `usePicturePicker`, `useBookImages`, `useOps` |
+| Reader | `screens/reader` | 0.4.0 | Screen | `useBookText`, `usePlace`, `useBookmarks`, `useCards`, `useSending` of Ask, `useOps` |
 | Mysteries, Mystery detail | `screens/{mysteries,mystery-detail}` | W6 | Screens | `useMysteries`, `useMystery`, `useOps` |
 
 ### Rules for screens
@@ -101,6 +102,6 @@ The server reads its settings from the environment. `apps/server/.env.example` l
 
 | Module | Folder | Slot | Contents |
 |---|---|---|---|
-| End to end | `e2e` | Q1 | Built server with the fake engine and an empty database for each test, on phone and laptop sizes. `reading`: the whole way of a book, with untick and offline. `screens`: accessibility and width of every screen, and the reading app |
+| End to end | `e2e` | Q1 | Built server with the fake engine and an empty database for each test, on phone and laptop sizes. `reading`: the whole way of a book, with untick and offline. `screens`: accessibility and width of every screen, the reading app. `reader`: pages, bookmark, end of a chapter, offline and a second device |
 | Spoilers | `apps/server/src/**/*.spoiler.test.ts` | Q1 | For every reading position: no marker of an unread chapter in any response, event or prompt |
 | Deployment | `deploy` | D1 | Dockerfile, Compose, backup and restore |

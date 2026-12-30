@@ -7,7 +7,9 @@ import { Panel } from './Panel';
 import styles from './panel.module.css';
 
 const SENTENCES = 2;
-const SENTENCE_END = /[.!?]["”’)]*\s+(?=\p{Lu}|["“‘])/gu;
+/** "Dr. Venn" and "J. Marsh" do not end one. */
+const SENTENCE_END =
+  /(?<!(?<![\p{L}\p{N}])(?:Dr|Mr|Mrs|Ms|St|Lt|Sgt|Capt|Col|Gen|Prof|\p{Lu}))[.!?]["”’)]*\s+(?=\p{Lu}|["“‘])/gu;
 
 /** The first sentences of a summary. The card has the rest. */
 export const beginOf = (summary: string): string => {

@@ -62,7 +62,7 @@ import styles from './reader.module.css';
 import { ScrolledView } from './ScrolledView';
 import { type Picked, SelectionMenu } from './SelectionMenu';
 import { SettingsPanel } from './SettingsPanel';
-import { FONTS, useReaderSettings } from './settings';
+import { FONTS, type ReaderSettings, useReaderSettings } from './settings';
 import { type Goal, hasSelection, type Seen, type Tapped, type ViewHandle } from './view';
 
 /** The server gets the place this often at most. The device itself knows every page. */
@@ -222,6 +222,12 @@ export const Reading = ({ bookId, title, text, rows, start, further: isElsewhere
     setGoal({ ...to });
     setFurther(null);
     hasTurned.current = true;
+  };
+
+  const change = (next: Partial<ReaderSettings>) => {
+    // The other way of moving is another view, and it opens where this one is.
+    if (next.move) setGoal({ chapterId: seen.chapterId, offset: seen.offset });
+    changeSettings(next);
   };
 
   const { theme } = settings;
@@ -636,7 +642,7 @@ export const Reading = ({ bookId, title, text, rows, start, further: isElsewhere
           {...panel}
         />
       )}
-      {open?.type === 'text' && <SettingsPanel settings={settings} onChange={changeSettings} {...panel} />}
+      {open?.type === 'text' && <SettingsPanel settings={settings} onChange={change} {...panel} />}
       {open?.type === 'contents' && (
         <ContentsPanel
           chapters={rows.filter(({ id }) => chapters.some(({ chapterId }) => chapterId === id))}
