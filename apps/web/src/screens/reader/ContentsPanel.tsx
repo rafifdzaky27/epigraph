@@ -49,17 +49,25 @@ export const ContentsPanel = ({
     current.current?.scrollIntoView?.({ block: 'center' });
   }, [tab]);
   return (
-    <Panel title="Contents" isTitleHidden isBeside={isBeside} isTall onClose={onClose}>
-      <Tabs
-        label="Show"
-        size="row"
-        options={[
-          { value: 'contents', label: 'Contents' },
-          { value: 'bookmarks', label: 'Bookmarks' },
-        ]}
-        value={tab}
-        onChange={setTab}
-      />
+    <Panel
+      title="Contents"
+      isTitleHidden
+      isBeside={isBeside}
+      isTall
+      onClose={onClose}
+      top={
+        <Tabs
+          label="Show"
+          size="row"
+          options={[
+            { value: 'contents', label: 'Contents' },
+            { value: 'bookmarks', label: 'Bookmarks' },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
+      }
+    >
       {tab === 'contents' ? (
         <ol>
           {chapters.map((chapter) => {

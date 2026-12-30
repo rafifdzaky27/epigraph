@@ -1271,7 +1271,7 @@ C creates, R reads, U changes, D hides or deletes.
 | Recaps, cards, mysteries, map | yes | list and detail side by side | list and detail side by side | yes |
 | Notes, ticks, edits | yes | yes | yes | yes, sent later |
 | Pictures | yes | yes | yes | those already loaded |
-| Reading | one page | two pages when wide | two pages, panels beside | yes, once the book was loaded |
+| Reading | one page | two pages when wide | two pages, panels over one side | yes, once the book was loaded |
 | Ask | yes | yes | yes | earlier answers only |
 | Upload, picture search, removal | yes | yes | yes | no |
 

@@ -2,6 +2,15 @@
 
 Every version here has run on the server. The tag `vX.Y.Z` names its commit. The AI logic has its own number, see [versions](docs/RELEASE.md#versions).
 
+## 0.4.1 (30 December 2026), AI logic 2
+
+- A page turns like a sheet of paper. It follows the finger, folds over with its shadow, and falls back when it is let go early. On two pages the back of the sheet carries the next page. Where the device asks for less motion, pages slide as before.
+- A tap at the edge of a page no longer turns it. A tap opens a name, or shows and hides the bars. Swipes, the arrow keys, the wheel and the buttons for a mouse turn pages.
+- The contents and the other sheets of the reader close when they are pulled down, anywhere on them once their list is at its top. The tabs stay in place above the list.
+- On tablets and laptops a panel lies over one side of the pages. Before, it squeezed two pages into one and moved the text. It opens on the side away from the word that was tapped.
+- Names had no dotted line in some versions of Safari.
+- In some versions of Safari a chapter was not divided into pages where only one page fits, and ran out of the window.
+
 ## 0.4.0 (30 December 2026), AI logic 2
 
 **The book itself can be read in Epigraph.** Home has a large button for it: "Start reading" or "Continue reading".

@@ -5,7 +5,9 @@ import { addNovel, TITLE, titleOf } from './novel';
 /** The chapter in front. Its neighbours are there too, out of sight. */
 const chapter = (page: Page, name: string) => page.locator(`main section[aria-label="${name}"]:not([inert])`);
 const pagesLeft = async (page: Page): Promise<number> => {
-  const text = await page.getByText(/pages? left|last page/i).innerText();
+  // It is hidden while a sheet turns.
+  const foot = page.getByText(/pages? left|last page/i).filter({ visible: true });
+  const text = await foot.innerText();
   return Number(/(\d+) pages? left/.exec(text)?.[1] ?? 0);
 };
 const next = (page: Page) => page.keyboard.press('ArrowRight');
@@ -30,7 +32,7 @@ const largest = async (page: Page) => {
   while (await more.isEnabled()) await more.click();
   await page.keyboard.press('Escape');
   await expect(more).toHaveCount(0);
-  // The page gets the room of the panel back, which moves every line.
+  // The new size moves every line.
   await page.waitForTimeout(500);
 };
 const openBook = async (page: Page, name: string) => {
@@ -74,8 +76,6 @@ test('read the book itself: pages, end of a chapter, bookmark, place and offline
     await expect(page.getByText(/^Chapter 5, page \d+ · Today$/)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByText(/^Chapter 5, page \d+ · Today$/)).toHaveCount(0);
-    // The page gets the room of the panel back.
-    await page.waitForTimeout(500);
   });
 
   await test.step('come to the end of the chapter and mark it', async () => {
@@ -110,6 +110,75 @@ test('read the book itself: pages, end of a chapter, bookmark, place and offline
     expect(await pagesLeft(page)).toBe(left);
     await context.setOffline(false);
   });
+});
+
+/** One finger, as the browser itself reports it. */
+const fingerOn = async (page: Page) => {
+  const session = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number }[]) =>
+    session.send('Input.dispatchTouchEvent', { type, touchPoints });
+  return async (from: { x: number; y: number }, to: { x: number; y: number }, held?: () => Promise<void>) => {
+    await touch('touchStart', [from]);
+    for (let step = 1; step <= 10; step += 1) {
+      const share = step / 10;
+      await touch('touchMove', [
+        { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share },
+      ]);
+    }
+    await held?.();
+    await touch('touchEnd', []);
+  };
+};
+
+test('turn pages with a finger and pull the contents down', async ({ page }, { project }) => {
+  test.skip(project.name !== 'phone', 'needs a finger');
+  await addNovel(page);
+  await openBook(page, 'Chapter 5');
+  await largest(page);
+  const drag = await fingerOn(page);
+  const { width, height } = page.viewportSize() ?? { width: 390, height: 660 };
+  const left = await pagesLeft(page);
+  const slider = page.getByRole('slider', { name: 'Page' });
+  const sheet = page.locator('main [data-turning]');
+
+  await test.step('a tap at the edge shows the bars and turns nothing', async () => {
+    await page.touchscreen.tap(width - 6, height / 2);
+    await expect(slider).toBeVisible();
+    await page.touchscreen.tap(6, height / 2);
+    await expect(slider).toHaveCount(0);
+    expect(await pagesLeft(page)).toBe(left);
+  });
+
+  await test.step('a sheet of paper follows the finger, and lies down on the side it was brought to', async () => {
+    await drag({ x: width * 0.85, y: height * 0.7 }, { x: width * 0.3, y: height * 0.6 }, async () => {
+      await expect(sheet).toHaveCount(1);
+    });
+    await expect(sheet).toHaveCount(0);
+    await expect.poll(() => pagesLeft(page)).toBe(left - 1);
+    await drag({ x: width * 0.2, y: height * 0.5 }, { x: width * 0.8, y: height * 0.5 });
+    await expect.poll(() => pagesLeft(page)).toBe(left);
+  });
+
+  await test.step('the contents close when they are pulled down', async () => {
+    const contents = page.getByRole('dialog', { name: 'Contents' });
+    await showBars(page);
+    await page.getByRole('button', { name: 'Contents and bookmarks' }).click();
+    await expect(contents).toBeVisible();
+    await contents.locator('ol').evaluate((list) => list.parentElement?.scrollTo(0, 0));
+    await drag({ x: width / 2, y: height * 0.4 }, { x: width / 2, y: height * 0.8 });
+    await expect(contents).toHaveCount(0);
+  });
+});
+
+test('a panel leaves both pages where they are', async ({ page }, { project }) => {
+  test.skip(project.name !== 'laptop', 'needs room for two pages');
+  await addNovel(page);
+  await openBook(page, 'Chapter 5');
+  const flow = chapter(page, 'Chapter 5').locator('[data-flow]');
+  const before = await flow.boundingBox();
+  await openText(page);
+  await expect(page.getByRole('complementary', { name: 'Text' })).toBeVisible();
+  expect(await flow.boundingBox()).toEqual(before);
 });
 
 test('go on where another device stopped', async ({ page, browser, baseURL }) => {

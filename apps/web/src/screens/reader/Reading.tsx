@@ -68,7 +68,7 @@ import { type Goal, hasSelection, type Seen, type Tapped, type ViewHandle } from
 
 /** The server gets the place this often at most. The device itself knows every page. */
 const REPORT_MS = 30_000;
-/** From this width on a panel stands beside the page. */
+/** From this width on a panel lies over one side of the pages. Their text stays where it is. */
 const BESIDE_FROM = 1000;
 const BESIDE = 360;
 
@@ -181,6 +181,7 @@ export const Reading = ({ bookId, title, text, rows, start, further: isElsewhere
   const [further, setFurther] = useState(isElsewhere);
   const [areBarsShown, setBarsShown] = useState(false);
   const [open, setOpen] = useState<Open | null>(null);
+  const [isPanelLeft, setPanelLeft] = useState(false);
   const [viewing, setViewing] = useState<{ pictures: ViewerPicture[]; startAt: string } | null>(null);
   const [notice, setNotice] = useState<{ id: Id; text: string; undo(): void } | null>(null);
   const [isMouse, setMouse] = useState(false);
@@ -250,7 +251,9 @@ export const Reading = ({ bookId, title, text, rows, start, further: isElsewhere
     touched.current = null;
   }, [open]);
 
-  const show = (next: Open | null) => {
+  /** `x` is where the word stands that was tapped. The panel leaves it in sight, and so does the next one after it. */
+  const show = (next: Open | null, x?: number) => {
+    if (x !== undefined || !open) setPanelLeft(x !== undefined && x > window.innerWidth - BESIDE - 40);
     setOpen(next);
     setBarsShown(false);
   };
@@ -259,7 +262,8 @@ export const Reading = ({ bookId, title, text, rows, start, further: isElsewhere
     touched.current?.removeAttribute('data-open');
     touched.current = element;
     element.setAttribute('data-open', '');
-    show({ type: 'card', cardId: element.dataset.card ?? '', word: element.textContent ?? '' });
+    const right = element.getClientRects()[0]?.right ?? 0;
+    show({ type: 'card', cardId: element.dataset.card ?? '', word: element.textContent ?? '' }, right);
   };
 
   const findNewName = ({ clientX, clientY }: Tapped): string | null => {
@@ -294,12 +298,8 @@ export const Reading = ({ bookId, title, text, rows, start, further: isElsewhere
       setBarsShown(false);
       return true;
     }
-    const box = stage.current?.getBoundingClientRect();
-    const share = box ? (tapped.clientX - box.left) / Math.max(1, box.width) : 0;
-    // At the sides a tap turns the page, whatever word it meets.
-    const isMiddle = settings.move === 'scroll' || (share > 0.22 && share < 0.78);
-    const newName = isMiddle ? findNewName(tapped) : null;
-    if (newName) show({ type: 'new', name: newName });
+    const newName = findNewName(tapped);
+    if (newName) show({ type: 'new', name: newName }, tapped.clientX);
     return newName !== null;
   };
 
@@ -493,8 +493,9 @@ export const Reading = ({ bookId, title, text, rows, start, further: isElsewhere
   return (
     <div
       ref={root}
-      className={cx(styles.reader, open && isBeside && styles.withPanel, isMouse && styles.withMouse)}
+      className={cx(styles.reader, isMouse && styles.withMouse)}
       data-reader-theme={theme}
+      data-panel={isPanelLeft ? 'left' : 'right'}
       style={
         {
           '--size': `${layout.fontSize}px`,

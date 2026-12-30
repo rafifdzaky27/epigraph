@@ -66,7 +66,11 @@ p.end {
 }
 
 .name {
-  text-decoration: underline dotted 1.8px var(--color-accent);
+  /* Older versions of Safari drop the short form with a style and a thickness. */
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--color-accent);
+  text-decoration-thickness: 1.8px;
   text-underline-offset: 0.24em;
   text-decoration-skip-ink: none;
 }
