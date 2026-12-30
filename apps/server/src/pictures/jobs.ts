@@ -19,6 +19,7 @@ import { parseEpub } from '../epub/index';
 import { JobError, type JobHandler, type JobRun, leaveRoomThisWeek } from '../jobs/index';
 import { areTicked } from '../pipeline/evidence';
 import { planOutdated } from '../pipeline/outdated';
+import { captionFrom } from '../pipeline/text';
 import {
   DRAWING_VERSION,
   DRAWN_WITHOUT_WORLD,
@@ -700,7 +701,9 @@ const placePictures = (
       .get(recapId, ownerId);
     if (!json) return null;
     const body = JSON.parse(json) as RecapBody;
-    const again = new Map(placed.map(({ wish, imageId, caption }) => [wish.blockId, { imageId, caption }]));
+    const again = new Map(
+      placed.map(({ wish, imageId, caption }) => [wish.blockId, { imageId, caption: captionFrom(caption) }]),
+    );
     const inPlace = new Set(body.blocks.map(({ id }) => id));
     const blocks = body.blocks.flatMap((block) => [
       block.type === 'picture' ? { ...block, ...again.get(block.id) } : block,
@@ -711,7 +714,7 @@ const placePictures = (
             type: 'picture',
             id: wish.blockId,
             imageId,
-            caption,
+            caption: captionFrom(caption),
             cardId: wish.cardId,
           }),
         ),

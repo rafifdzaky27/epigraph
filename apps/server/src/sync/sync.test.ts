@@ -58,6 +58,32 @@ describe('GET /api/sync', () => {
     });
   });
 
+  it('sends the rest when one row breaks a rule, and logs it without its text', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { sync, db } = start();
+    const everything = await sync(book);
+    const recap = everything.upserts.find((row) => row.type === 'recap' && row.data.body);
+    if (recap?.type !== 'recap' || !recap.data.body) throw new Error('No recap');
+    const block = {
+      type: 'picture',
+      id: newId(),
+      imageId: newId(),
+      caption: 'word '.repeat(50),
+      cardId: null,
+    };
+    db.prepare('UPDATE recaps SET body = ? WHERE id = ?').run(
+      JSON.stringify({ ...recap.data.body, blocks: [block] }),
+      recap.id,
+    );
+    const { upserts } = await sync(book);
+    expect(upserts).toEqual(everything.upserts.filter(({ id }) => id !== recap.id));
+    expect(log).toHaveBeenCalledOnce();
+    expect(log.mock.calls[0]?.[0]).toBe(
+      `Sync left out recap ${recap.id}: too_big at data.body.blocks.0.caption`,
+    );
+    log.mockRestore();
+  });
+
   it('answers not_found for an unknown book', async () => {
     const { app } = start();
     expect((await app.request(`/api/sync?book=${newId()}`)).status).toBe(404);

@@ -37,7 +37,7 @@ import { diagramTexts } from './items';
 import { createNameSources, type KnownName } from './names';
 import { planReview } from './review-plan';
 import { planStories } from './story-plan';
-import { clip } from './text';
+import { captionFrom, clip } from './text';
 import type { PictureWish } from './wishes';
 
 export interface RecapDraft {
@@ -55,7 +55,6 @@ export interface RecapDraft {
   held: boolean;
 }
 
-const MAX_CAPTION = 200;
 const MAX_SUMMARY = 600;
 const MAX_TITLE = 120;
 const MAX_DRAWING = 700;
@@ -153,7 +152,7 @@ const createParts = ({
         afterBlockId: text.id,
         subject: isScene ? ('scene' as const) : visual.subject,
         cardId: isScene || visual.card === null ? null : cardOf(visual.card),
-        caption: clip(visual.caption, MAX_CAPTION),
+        caption: captionFrom(visual.caption),
         search: visual.search,
         otherSearches: visual.otherSearches.slice(0, MAX_OTHER_SEARCHES),
         drawing: clip(visual.drawing, MAX_DRAWING),
@@ -165,7 +164,7 @@ const createParts = ({
     const resolved = resolveDiagram(visual.diagram, { card: cardOf, source: evidence.source });
     if (!resolved) return [text];
     visuals += 1;
-    return [text, { type: 'diagram', id: newId(), caption: clip(visual.caption, MAX_CAPTION), ...resolved }];
+    return [text, { type: 'diagram', id: newId(), caption: captionFrom(visual.caption), ...resolved }];
   });
   return { rich, supported, blocks, explained: supported(output.explained).map(titled), wishes };
 };

@@ -6,6 +6,7 @@ import { setDeps, visibleRow } from '../db/visible';
 import { POSITION } from '../db/visible-sql';
 import type { JobRun } from '../jobs/index';
 import { asOfChapter } from '../pipeline/context';
+import { captionFrom } from '../pipeline/text';
 import type { PictureWish } from '../pipeline/wishes';
 import { drawingEngineOf, type Services } from '../services';
 import { checkPictures, USABLE_FIT, type Verdict } from './check';
@@ -114,8 +115,10 @@ const openEarlier = (db: Db, ownerId: Id, picture: Stored, { description, chapte
       const body = JSON.parse(recap.body) as RecapBody;
       const blocks = body.blocks.map((block) => {
         const hasOldWords =
-          block.type === 'picture' && block.imageId === picture.id && block.caption === picture.description;
-        return hasOldWords && description ? { ...block, caption: description } : block;
+          block.type === 'picture' &&
+          block.imageId === picture.id &&
+          block.caption === captionFrom(picture.description ?? '');
+        return hasOldWords && description ? { ...block, caption: captionFrom(description) } : block;
       });
       save.run(JSON.stringify({ ...body, blocks }), rev, recap.id);
     }

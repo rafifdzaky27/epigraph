@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import type { Id, RecapBody } from '@epigraph/shared';
 import { hasNewestLogic, rulesOf } from '../ai-modes';
 import { type Db, nextRev, transact } from '../db/index';
+import { captionFrom } from '../pipeline/text';
 import { type PictureWish, SEARCH_VERSION } from '../pipeline/wishes';
 import type { Services } from '../services';
 import {
@@ -117,7 +118,7 @@ const openForReview = (services: Services): void => {
   });
 };
 
-/** Captions of earlier versions can end with a remark of the checker. */
+/** Captions of earlier versions can end with a remark of the checker, or be too long to be sent. */
 const tidyCaptions = (db: Db): void => {
   const recaps = db
     .prepare<[], { id: Id; ownerId: Id; json: string }>(
@@ -129,7 +130,7 @@ const tidyCaptions = (db: Db): void => {
     for (const { id, ownerId, json } of recaps) {
       const body = JSON.parse(json) as RecapBody;
       const blocks = body.blocks.map((block) =>
-        block.type === 'picture' ? { ...block, caption: withoutRemark(block.caption) } : block,
+        block.type === 'picture' ? { ...block, caption: captionFrom(withoutRemark(block.caption)) } : block,
       );
       const tidy = JSON.stringify({ ...body, blocks });
       if (tidy !== JSON.stringify(body)) save.run(tidy, nextRev(db, ownerId), id);

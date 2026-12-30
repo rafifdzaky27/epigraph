@@ -1,9 +1,19 @@
-import { api, type Id, type SyncQuery, type SyncResponse } from '@epigraph/shared';
+import { api, type Id, type SyncQuery, type SyncResponse, SyncRow } from '@epigraph/shared';
 import { currentRev } from '../db/index';
 import { changedRows, visibleIds } from '../db/visible';
 import { type App, route } from '../http/route';
 import type { Services } from '../services';
 import { serverStatus } from '../settings/index';
+
+/** One row that breaks a rule must not keep all others from the device. The log names it without its text. */
+const isSendable = (row: SyncRow): boolean => {
+  const { error } = SyncRow.safeParse(row);
+  if (error) {
+    const faults = error.issues.map(({ code, path }) => `${code} at ${path.join('.')}`);
+    console.error(`Sync left out ${row.type} ${row.id}: ${faults.join(', ')}`);
+  }
+  return !error;
+};
 
 /** Reads `rev`, rows and ids in one read transaction, so that they belong together. */
 export const pullChanges = (services: Services, ownerId: Id, query: SyncQuery): SyncResponse => {
@@ -17,7 +27,7 @@ export const pullChanges = (services: Services, ownerId: Id, query: SyncQuery): 
     return {
       bookId,
       rev,
-      upserts: unchanged ? [] : changedRows(db, ownerId, { bookId, since }),
+      upserts: unchanged ? [] : changedRows(db, ownerId, { bookId, since }).filter(isSendable),
       visible: unchanged ? null : visibleIds(db, ownerId, bookId),
       status: serverStatus(services, ownerId),
     };
