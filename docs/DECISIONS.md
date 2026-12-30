@@ -214,6 +214,8 @@ These win over the design specification and the research notes when they disagre
 | Source | Read from the stored EPUB when a device asks (`books/text.ts`), with the pictures of the book. `TEXT_VERSION` rises when the format changes, and devices then load it again |
 | Ticks | Reading never ticks. The end of a chapter offers it, because a tick uses the AI limit. Chapters before it that are still open are ticked with it, and the button says so |
 | Names | Found by code in the text, from the cards that are visible. The card shows what is known up to the read chapters, not up to the open page. A name without a card says that it is new |
+| Turning pages | A swipe, the arrow keys, the wheel, or the buttons that show while a mouse moves. A tap never turns a page, because it opens names and shows the bars, and a finger rests at the edge. The sheet that folds over is made of copies of the pages (`curl.ts`, geometry in `fold.ts`), prepared while the reader reads |
+| Panels | A sheet from below on a phone, which closes by pulling it down. From 1000 px on a panel lies over one side of the pages and never changes their layout, so the words stay where the reader left them |
 | Ask, notes, mysteries | Use the same operations and the same limits as the other screens |
 | Place | An offset in the characters of a chapter, so it fits every screen and text size. It is kept on the device at every page, and sent at most every 30 seconds and when the book is closed. A place that is further on another device is offered, never taken on its own |
 | Page numbers | Counted for the screen and text size at hand, one chapter at a time while the reader rests. They are estimates until then |

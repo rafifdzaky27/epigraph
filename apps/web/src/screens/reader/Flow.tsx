@@ -139,8 +139,9 @@ export interface FlowProps extends BodyProps {
 /** One chapter, laid out. */
 export const Flow = ({ ref, isPaged, end, ...body }: FlowProps) => {
   const { across, width, gap, height } = body.layout;
+  // The width of the columns and not their number: older versions of Safari make no columns for the number 1.
   const box: CSSProperties = isPaged
-    ? { width: across * width + (across - 1) * gap, height, columnCount: across, columnGap: gap }
+    ? { width: across * width + (across - 1) * gap, height, columnWidth: width, columnGap: gap }
     : { width };
   return (
     <div

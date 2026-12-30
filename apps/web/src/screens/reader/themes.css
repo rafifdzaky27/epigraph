@@ -1,10 +1,18 @@
 /* Page colours of the reader. `epigraph` keeps those of the book. The sheets above the page inherit them. */
 [data-reader-theme] {
+  --color-back: color-mix(in srgb, var(--color-page) 90%, #ffffff);
+  --fold-dark: #00000080;
+  --fold-light: #ffffff1a;
+  --fold-shadow: #00000099;
   --color-sheet: color-mix(in srgb, var(--color-page) 91%, #ffffff);
   --color-button: color-mix(in srgb, var(--color-page) 85%, #ffffff);
   --color-touched: color-mix(in srgb, var(--color-accent) 24%, var(--color-page));
 }
 [data-reader-theme="sepia"] {
+  --color-back: color-mix(in srgb, var(--color-page) 94%, #5a3c10);
+  --fold-dark: #00000040;
+  --fold-light: #ffffff8c;
+  --fold-shadow: #0000004d;
   color-scheme: light;
   --color-page: #f1e6d0;
   --color-page-0: #f1e6d000;
@@ -27,6 +35,10 @@
   --color-touched: #dbc698;
 }
 [data-reader-theme="light"] {
+  --color-back: color-mix(in srgb, var(--color-page) 94%, #4a4438);
+  --fold-dark: #00000040;
+  --fold-light: #ffffff8c;
+  --fold-shadow: #0000004d;
   color-scheme: light;
   --color-page: #fcfbf8;
   --color-page-0: #fcfbf800;
