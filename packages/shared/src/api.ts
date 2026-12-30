@@ -13,6 +13,7 @@ import { AiMode, ChapterKind, ImageOrigin, type ImageVariant } from './enums';
 import { ErrorCode } from './errors';
 import { Id, SeriesPlace, Timestamp } from './ids';
 import { OpsRequest, OpsResponse } from './ops';
+import { BookText } from './reader';
 import { Job, ServerStatus } from './status';
 import { SyncQuery, SyncResponse } from './sync';
 
@@ -249,6 +250,16 @@ export const api = {
   }),
   /** Only for drafts. A confirmed book answers with conflict. */
   discardDraft: define({ method: 'DELETE', path: '/api/books/:id/draft', params: ById, response: Ok }),
+  /** Every chapter of the story, also the unread ones: this is the reader's own copy of the book. */
+  bookText: define({ method: 'GET', path: '/api/books/:id/text', params: ById, response: BookText }),
+  /** A picture of `bookText`. With the version of the text, because the numbers change with it. */
+  bookPicture: define({
+    method: 'GET',
+    path: '/img/books/:id/:version/:file',
+    params: z.object({ id: Id, version: z.coerce.number().int(), file: z.coerce.number().int().min(0) }),
+    kind: 'binary',
+    response: z.unknown(),
+  }),
   bookUsage: define({ method: 'GET', path: '/api/books/:id/usage', params: ById, response: BookUsage }),
   /** Takes a confirmed book off every device, with everything made from it. */
   removeBook: define({ method: 'DELETE', path: '/api/books/:id', params: ById, response: Ok }),
@@ -434,3 +445,16 @@ export const buildUrl = (
 /** The address of a picture, or of its blurred copy when nothing else may be shown. */
 export const imageUrl = (image: { files: ImageFiles }, variant: ImageVariant): string =>
   buildUrl(api.imageFile, { params: { id: image.files[variant] ?? image.files.blur } });
+
+/** The address of a picture inside the text of a book. */
+export const bookPictureUrl = (text: Pick<BookText, 'bookId' | 'version'>, file: number): string =>
+  buildUrl(api.bookPicture, { params: { id: text.bookId, version: text.version, file } });
+
+/** The addresses of all pictures inside the text of a book. */
+export const bookPictureUrls = (text: BookText): string[] => [
+  ...new Set(
+    text.chapters.flatMap(({ pieces }) =>
+      pieces.flatMap((piece) => (piece.type === 'picture' ? [bookPictureUrl(text, piece.file)] : [])),
+    ),
+  ),
+];

@@ -41,16 +41,49 @@ const isOrnament = ({ width, height }: { width: number; height: number }, uses: 
   Math.max(width, height) > 6 * Math.min(width, height) ||
   (uses >= 3 && width * height < 250_000);
 
+const countUses = (documents: readonly Content[]): Map<string, number> => {
+  const uses = new Map<string, number>();
+  for (const { images } of documents) {
+    for (const { path } of images) uses.set(path, (uses.get(path) ?? 0) + 1);
+  }
+  return uses;
+};
+
+export interface PictureSize {
+  width: number;
+  height: number;
+  isOrnament: boolean;
+}
+
+/** Sizes of the pictures that stand in the text, by path. Broken ones are missing. */
+export const measurePictures = async (
+  archive: Archive,
+  documents: readonly Content[],
+): Promise<Map<string, PictureSize>> => {
+  const sizes = new Map<string, PictureSize>();
+  for (const [path, used] of countUses(documents)) {
+    if (sizes.size >= MAX_PICTURES) break;
+    const picture = await load(archive, path);
+    if (!picture) continue;
+    const { width, height } = picture;
+    sizes.set(path, { width, height, isOrnament: isOrnament(picture, used) });
+  }
+  return sizes;
+};
+
+/** One picture as it lies in the file, with its type by content. */
+export const readPicture = async (archive: Archive, path: string) => {
+  const picture = await load(archive, path);
+  return picture && { data: picture.data, mime: picture.mime };
+};
+
 export const readPictures = async (
   archive: Archive,
   { coverPath, coverGuess }: Package,
   documents: Content[],
   placed: PlacedPicture[],
 ): Promise<ParsedImage[]> => {
-  const uses = new Map<string, number>();
-  for (const { images } of documents) {
-    for (const { path } of images) uses.set(path, (uses.get(path) ?? 0) + 1);
-  }
+  const uses = countUses(documents);
   // Without a declared cover, a first page that is only a picture is the cover.
   const opening = documents[0];
   // Everybody sees the cover, so a picture from inside the story never becomes one because of its name.

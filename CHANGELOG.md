@@ -2,6 +2,20 @@
 
 Every version here has run on the server. The tag `vX.Y.Z` names its commit. The AI logic has its own number, see [versions](docs/RELEASE.md#versions).
 
+## 0.4.0 (30 December 2026), AI logic 2
+
+**The book itself can be read in Epigraph.** Home has a large button for it: "Start reading" or "Continue reading".
+
+- The whole book is one piece. A swipe, a tap at the edge or an arrow key turns the page, also over the end of a chapter. Scrolling is a choice in the text settings.
+- Names with a card have a dotted line. A tap shows a large card from below: portrait, role and what is known so far. No AI is used for it. A name that is new in the chapter says that its card comes after the tick.
+- The end of a chapter offers to mark it as read, and only that starts the AI. Turning on marks nothing.
+- One tap sets a bookmark, and the list of them stands beside the contents. Titles of unread chapters stay hidden there.
+- Selected words can be asked about, or saved as a note or a mystery.
+- Chapters that were read show the pictures of their recap small in the margin.
+- Three themes, ten sizes of text, spacing, margins and two typefaces. Tablets and laptops show two pages, and panels stand beside them.
+- Drawings of the book lie on the page: the white paper around them is transparent, and loose ink turns light in the dark theme.
+- Everything works without a connection once the book was loaded. The place and the bookmarks are the same on every device, and the app asks before it jumps to the place of another one.
+
 ## 0.3.8 (30 December 2026), AI logic 2
 
 - The app says what is wrong: no connection, a server that does not answer, or a fault in Epigraph itself. Before, it always said "No connection".

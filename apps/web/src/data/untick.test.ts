@@ -7,6 +7,7 @@ import {
   now,
   type Op,
   type OpInput,
+  SYNC_SHAPE,
   SYNC_TYPES,
 } from '@epigraph/shared';
 import { allOrds, fixtureIds } from '@epigraph/shared/fixtures/tiny-novel';
@@ -38,7 +39,8 @@ const op = (input: OpInput) => ({ opId: newId(), at: now(), ...input }) as Op;
 /** The rows of one book on a device that has just synced. */
 const pull = ({ services, ownerId }: Server, book: Id): DeviceRows => {
   const rows = Object.fromEntries(SYNC_TYPES.map((type) => [type, new Map()])) as DeviceRows;
-  for (const { type, id, data } of pullChanges(services, ownerId, { book, since: 0 }).upserts) {
+  for (const { type, id, data } of pullChanges(services, ownerId, { book, since: 0, shape: SYNC_SHAPE })
+    .upserts) {
     (rows[type] as Map<Id, EntityMap[typeof type]>).set(id, data);
   }
   return rows;
@@ -168,7 +170,7 @@ const openDevice = async (server: Server, book: Id, clock: number) => {
         db,
         book,
         since,
-        pullChanges(server.services, server.ownerId, { book, since }),
+        pullChanges(server.services, server.ownerId, { book, since, shape: SYNC_SHAPE }),
       );
     }
     await forgetSettledOps(db);

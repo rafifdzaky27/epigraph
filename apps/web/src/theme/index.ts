@@ -9,9 +9,22 @@ const DEFAULT_PAGE = '#16110c';
 let applied: string[] = [];
 let turn = 0;
 
-const setEdge = (colour: string) => {
+let edge = DEFAULT_PAGE;
+let cover: string | null = null;
+const showEdge = () => {
+  const colour = cover ?? edge;
   document.documentElement.style.setProperty('--color-edge', colour);
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', colour);
+};
+const setEdge = (colour: string) => {
+  edge = colour;
+  showEdge();
+};
+
+/** For a screen with a page colour of its own. Null gives the edge back to the book. */
+export const coverEdge = (colour: string | null): void => {
+  cover = colour;
+  showEdge();
 };
 
 /**

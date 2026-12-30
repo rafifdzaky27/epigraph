@@ -3,6 +3,7 @@ import { PictureComplaint, PictureTarget, Settings } from './entities';
 import { MysteryStatus, NoteTarget } from './enums';
 import { ErrorCode } from './errors';
 import { Id, Timestamp } from './ids';
+import { Bookmark, ReadingPlace } from './reader';
 import { Rev } from './sync';
 
 /**
@@ -110,6 +111,10 @@ export const OP_SCHEMAS = {
   'seen.mark': z.object({ targetType: z.enum(['card', 'mystery']), targetIds: z.array(Id).min(1).max(500) }),
   /** Hides the suggestion until a new position arrives. */
   'position.dismiss': z.object({ bookId: Id }),
+  /** Where the reader is in the text. The last one that was made counts, not the last one that arrives. */
+  'place.save': ReadingPlace.omit({ id: true, at: true }),
+  'bookmark.add': Bookmark.omit({ id: true, createdAt: true }).extend({ bookmarkId: Id }),
+  'bookmark.delete': z.object({ bookmarkId: Id }),
   'settings.update': Settings.omit({ id: true }).partial(),
 } as const satisfies Record<string, z.ZodType>;
 

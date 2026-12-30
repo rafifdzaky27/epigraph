@@ -1,8 +1,9 @@
-import { newId, ServerStatus, SyncResponse } from '@epigraph/shared';
+import { newId, now, type OpInput, ServerStatus, SyncResponse } from '@epigraph/shared';
 import { allOrds, chapters, fixtureIds, tinyNovelStatus } from '@epigraph/shared/fixtures/tiny-novel';
 import { describe, expect, it, vi } from 'vitest';
 import { currentRev } from '../db/index';
 import { storeTinyNovel } from '../db/visible-fixture';
+import { applyOps } from '../ops/index';
 import { createTestServices } from '../testing/index';
 
 const status = tinyNovelStatus();
@@ -39,6 +40,45 @@ describe('GET /api/sync', () => {
       expect(text, `chapter ${ord}`).not.toContain(marker);
       if (title) expect(text, `chapter ${ord}`).not.toContain(title);
     }
+  });
+
+  it('leaves types out that an app from before the reader does not know', async () => {
+    const { sync, services, ownerId } = start();
+    const op = (input: OpInput) => ({ opId: newId(), at: now(), ...input });
+    const { results } = applyOps(services, ownerId, [
+      op({
+        type: 'place.save',
+        payload: {
+          bookId: fixtureIds.book,
+          chapterId: fixtureIds.chapter(4),
+          offset: 7,
+          share: 0.2,
+          deviceId: newId(),
+          deviceName: 'iPad',
+        },
+      }),
+      op({
+        type: 'bookmark.add',
+        payload: {
+          bookmarkId: newId(),
+          bookId: fixtureIds.book,
+          chapterId: fixtureIds.chapter(4),
+          offset: 7,
+          text: 'A line',
+        },
+      }),
+    ]);
+    expect(results.map(({ status }) => status)).toEqual(['applied', 'applied']);
+    const types = async (query: string) => {
+      const { upserts, visible } = await sync(query);
+      const known = (type: string) => ['place', 'bookmark'].includes(type);
+      return [upserts.map(({ type }) => type).filter(known), Object.keys(visible ?? {}).filter(known)];
+    };
+    expect(await types(book)).toEqual([[], []]);
+    expect(await types(`${book}&shape=2`)).toEqual([
+      ['place', 'bookmark'],
+      ['place', 'bookmark'],
+    ]);
   });
 
   it('sends only the library without a book', async () => {

@@ -80,6 +80,33 @@
 .suggestion {
   padding-bottom: 6px;
 }
+.read {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 72px;
+  gap: 15px;
+  padding: 8px 22px;
+  border-radius: 36px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+.read.short {
+  min-height: 58px;
+}
+.read svg {
+  flex: none;
+}
+.read strong,
+.read small {
+  display: block;
+}
+.read strong {
+  font: 700 var(--text-row) / 1.3 var(--font-ui);
+}
+.read small {
+  font: 400 var(--text-small) / 1.35 var(--font-ui);
+}
 .ask {
   display: flex;
   align-items: center;

@@ -124,6 +124,14 @@ const TABLES: Record<SyncType, Table> = {
     )`,
     scope: 't.book_id = :bookId',
   },
+  place: { name: 'reading_places', columns: 't.*', visible: 'TRUE', scope: 't.book_id = :bookId' },
+  // The reader set them on pages they had open, so ticks do not matter.
+  bookmark: {
+    name: 'bookmarks',
+    columns: 't.*',
+    visible: 't.deleted_at IS NULL',
+    scope: 't.book_id = :bookId',
+  },
 };
 
 const scopeParams = (scope: Scope | null): Params => ({
@@ -374,6 +382,26 @@ interface RawRows {
     device: string | null;
     at: string;
     dismissed: number;
+  };
+  place: {
+    id: Id;
+    rev: Rev;
+    book_id: Id;
+    chapter_id: Id;
+    offset: number;
+    share: number;
+    device_id: Id;
+    device_name: string;
+    at: string;
+  };
+  bookmark: {
+    id: Id;
+    rev: Rev;
+    book_id: Id;
+    chapter_id: Id;
+    offset: number;
+    text: string;
+    created_at: string;
   };
 }
 
@@ -965,5 +993,25 @@ const BUILDERS: { [T in SyncType]: (read: Reader, rows: RawRows[T][]) => EntityM
       device: row.device,
       at: row.at,
       dismissed: row.dismissed === 1,
+    })),
+  place: (_, rows) =>
+    rows.map((row) => ({
+      id: row.id,
+      bookId: row.book_id,
+      chapterId: row.chapter_id,
+      offset: row.offset,
+      share: row.share,
+      deviceId: row.device_id,
+      deviceName: row.device_name,
+      at: row.at,
+    })),
+  bookmark: (_, rows) =>
+    rows.map((row) => ({
+      id: row.id,
+      bookId: row.book_id,
+      chapterId: row.chapter_id,
+      offset: row.offset,
+      text: row.text,
+      createdAt: row.created_at,
     })),
 };

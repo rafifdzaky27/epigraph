@@ -1,5 +1,6 @@
 import {
   type Book,
+  type BookText,
   type EntityMap,
   type Id,
   LIBRARY_TYPES,
@@ -12,7 +13,7 @@ import {
   type SyncType,
 } from '@epigraph/shared';
 import Dexie, { type DexieOptions, type Table } from 'dexie';
-import { PICTURE_CACHE, PICTURE_PATH } from '../../pwa/picture-cache';
+import { BOOK_PICTURE_CACHE, BOOK_PICTURE_PATH, PICTURE_CACHE, PICTURE_PATH } from '../../pwa/picture-cache';
 import { applyOp } from '../apply-op';
 import type { DeviceRows } from '../types';
 import { textOf } from './refused';
@@ -58,13 +59,15 @@ export interface Database extends Dexie {
   revs: Table<{ scope: Scope; rev: Rev }, Scope>;
   outbox: Table<StoredOp, number, WaitingOp>;
   values: Table<StoredValue, keyof StoredValues>;
+  /** The text of each book that was opened, for the reading screen. */
+  texts: Table<BookText, Id>;
 }
 
 /**
  * Raise it when a row in `@epigraph/shared` changes its shape. The device then loads all rows again. The old
  * ones stay readable until then, so `completeRows` has to add what they lack.
  */
-export const ROWS_VERSION = 3;
+export const ROWS_VERSION = 4;
 
 const OPEN_TIMEOUT_MS = 5000;
 
@@ -80,6 +83,7 @@ export const openDatabase = async (userId: Id, options: DexieOptions = {}): Prom
     outbox: '++seq',
     values: 'key',
   });
+  db.version(2).stores({ texts: 'bookId, [bookId+version]' });
   await openAgain(db);
   return db;
 };
@@ -205,7 +209,9 @@ export const isPending = ({ ackRev, refused }: WaitingOp, rev: Rev): boolean =>
 
 /** A new row belongs only to the views that would also get it from the server. */
 const concerns = (op: Op, scope: Scope, rows: DeviceRows): boolean => {
-  if (op.type === 'note.add') return op.payload.bookId === scope;
+  if (op.type === 'note.add' || op.type === 'place.save' || op.type === 'bookmark.add') {
+    return op.payload.bookId === scope;
+  }
   if (op.type !== 'mystery.add') return true;
   const series = rows.book.get(op.payload.bookId)?.seriesId ?? null;
   return op.payload.bookId === scope || (series !== null && rows.book.get(scope)?.seriesId === series);
@@ -283,6 +289,16 @@ export const storedScopes = async (db: Database): Promise<Map<Scope, Rev>> =>
 /** Stores operations of the reader. They show at once, because every view reads the outbox. */
 export const addOps = (db: Database, ops: WaitingOp[]): Promise<void> =>
   db.transaction('rw', db.rows, db.revs, db.outbox, async () => {
+    for (const { op } of ops) {
+      if (op.type !== 'place.save') continue;
+      const { bookId } = op.payload;
+      // Hours of reading without a connection need only the last place.
+      await db.outbox
+        .filter(
+          (old) => old.ackRev === null && old.op.type === 'place.save' && old.op.payload.bookId === bookId,
+        )
+        .delete();
+    }
     await db.outbox.bulkAdd(ops);
     const unticks = ops.map(({ op }) => op).filter(isUntick);
     if (unticks.length === 0) return;
@@ -373,7 +389,7 @@ export const forgetSettledOps = (db: Database): Promise<void> =>
  * lists. Returns false when the answer does not fit the stored state any more and has to be asked for again.
  */
 export const storePull = (db: Database, scope: Scope, since: Rev, response: SyncResponse): Promise<boolean> =>
-  db.transaction('rw', db.rows, db.revs, db.outbox, db.values, async () => {
+  db.transaction('rw', [db.rows, db.revs, db.outbox, db.values, db.texts], async () => {
     const { rev, upserts, visible } = response;
     const revs = await storedScopes(db);
     // Another window synced in the meantime.
@@ -407,6 +423,9 @@ export const storePull = (db: Database, scope: Scope, since: Rev, response: Sync
           await dropScope(db, stored);
         }
       }
+      const { book } = visible;
+      const texts = await db.texts.toCollection().primaryKeys();
+      await db.texts.bulkDelete(texts.filter((id) => !book.includes(id)));
     }
 
     // An answer for a book is complete for the library when it reaches back far enough.
@@ -437,6 +456,25 @@ export const storeQuestion = (db: Database, data: EntityMap['question']): Promis
     const isKnown = await db.rows.get([data.bookId, 'question', data.id]);
     if (!isKnown) await db.rows.put({ scope: data.bookId, type: 'question', id: data.id, data });
   });
+
+export const readText = (db: Database, bookId: Id): Promise<BookText | undefined> => db.texts.get(bookId);
+
+export const storeText = async (db: Database, text: BookText): Promise<void> => {
+  await db.texts.put(text);
+};
+
+/** Removes the pictures of texts that are not on the device any more. */
+export const sweepBookPictures = async (db: Database, storage: CacheStorage): Promise<void> => {
+  if (!(await storage.has(BOOK_PICTURE_CACHE))) return;
+  const texts = (await db.texts.orderBy('[bookId+version]').keys()) as unknown as [Id, number][];
+  const kept = texts.map(([bookId, version]) => `${BOOK_PICTURE_PATH}${bookId}/${version}/`);
+  const cache = await storage.open(BOOK_PICTURE_CACHE);
+  const gone = (await cache.keys()).filter(({ url }) => {
+    const { pathname } = new URL(url);
+    return !kept.some((start) => pathname.startsWith(start));
+  });
+  await Promise.all(gone.map((request) => cache.delete(request)));
+};
 
 /** Thumbnails and large pictures of several long books. The browser says itself when the disk is full. */
 const MAX_PICTURES = 4000;

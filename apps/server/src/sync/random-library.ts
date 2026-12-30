@@ -94,7 +94,7 @@ export interface Library {
   books: Id[];
   chapters: { id: Id; index: number; bookId: Id; included: boolean }[];
   ids: Record<
-    'image' | 'recap' | 'block' | 'card' | 'mystery' | 'answer' | 'clue' | 'question' | 'file',
+    'image' | 'recap' | 'block' | 'card' | 'mystery' | 'answer' | 'clue' | 'question' | 'file' | 'bookmark',
     Id[]
   >;
   /** By card: what the forms can offer to the reader, who may save it again. */
@@ -133,6 +133,7 @@ export const storeLibrary = (db: Db, ownerId: Id, owner: number, shape: LibraryS
         clue: [],
         question: [],
         file: [],
+        bookmark: [],
       },
       forms: new Map(),
     };
@@ -212,6 +213,18 @@ export const storeLibrary = (db: Db, ownerId: Id, owner: number, shape: LibraryS
         at: AT,
         rev,
       });
+      const place = { ...own, book_id: bookId, chapter_id: chapterId(book * CHAPTERS), offset: 10, rev };
+      insertRow(db, 'reading_places', {
+        id: bookId,
+        ...place,
+        share: 0.1,
+        device_id: bookId,
+        device_name: 'Tablet',
+        at: AT,
+      });
+      const bookmark = id();
+      ids.bookmark.push(bookmark);
+      insertRow(db, 'bookmarks', { id: bookmark, ...place, text: 'A line', created_at: AT });
     }
     const [bookId = ''] = library.books;
 
@@ -578,6 +591,31 @@ const operations: ((library: Library, a: number, b: number, fresh: () => Id) => 
     return { type: 'seen.mark', payload: { targetType, targetIds: [at(l.ids[targetType], a)] } };
   },
   (l, a) => ({ type: 'position.dismiss', payload: { bookId: at(l.books, a) } }),
+  (l, a, b) => ({
+    type: 'place.save',
+    payload: {
+      bookId: at(l.books, a),
+      chapterId: at(l.chapters, b).id,
+      offset: b,
+      share: 0.5,
+      deviceId: at(l.books, 0),
+      deviceName: 'Phone',
+    },
+  }),
+  (l, a, b, fresh) => ({
+    type: 'bookmark.add',
+    payload: {
+      bookmarkId: fresh(),
+      bookId: at(l.books, a),
+      chapterId: at(l.chapters, b).id,
+      offset: b,
+      text: 'A line',
+    },
+  }),
+  (l, a) => ({
+    type: 'bookmark.delete',
+    payload: { bookmarkId: at([...l.ids.bookmark, at(l.books, 0)], a) },
+  }),
   (_, a) => ({ type: 'settings.update', payload: { showUnreadTitles: a % 2 === 0 } }),
 ];
 

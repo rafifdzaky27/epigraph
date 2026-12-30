@@ -1,5 +1,5 @@
 import type { ChapterKind } from '@epigraph/shared';
-import type { Block, Content, ContentImage } from './content';
+import type { Block, Content, ContentImage, ContentRule } from './content';
 import type { ParsedChapter } from './index';
 import { classifyLabel, type Label } from './labels';
 import type { SpineItem, TocEntry } from './package';
@@ -23,6 +23,20 @@ export interface PlacedPicture {
   beforeStory: boolean;
 }
 
+/** What stands on the pages of one chapter, for reading. The counterpart of `ParsedChapter.text`. */
+export interface ChapterBody {
+  ord: number;
+  /** Pictures from pages before the chapter that belong to no other one, such as a map. */
+  before: ContentImage[];
+  /** Pictures above the title. */
+  above: ContentImage[];
+  /** Lines under the title that are neither the title nor the number. */
+  subtitles: string[];
+  blocks: Block[];
+  images: ContentImage[];
+  rules: ContentRule[];
+}
+
 type PartStart = { number: number | null; title: string | null };
 
 /** The place where a section begins. */
@@ -43,6 +57,7 @@ interface Section {
   spineIndex: number;
   blocks: Block[];
   images: ContentImage[];
+  rules: ContentRule[];
   types: Set<string>;
 }
 
@@ -292,7 +307,7 @@ const cut = (docs: Doc[], marks: Mark[]): Section[] => {
 
   docs.forEach((doc, index) => {
     const own = marks.filter((mark) => mark.doc === index);
-    const { blocks, images, types } = doc.content;
+    const { blocks, images, rules, types } = doc.content;
     if (own.length === 0 && blocks.length === 0) {
       floating.push(...images);
       return;
@@ -304,6 +319,9 @@ const cut = (docs: Doc[], marks: Mark[]): Section[] => {
         if (image.after >= from && (image.after < to || last)) {
           section.images.push({ ...image, after: image.after + offset });
         }
+      }
+      for (const { after } of rules) {
+        if (after >= from && after < to) section.rules.push({ after: after + offset });
       }
       // In place: a chapter can run over thousands of files.
       for (let i = from; i < to; i++) section.blocks.push(blocks[i] as Block);
@@ -320,6 +338,7 @@ const cut = (docs: Doc[], marks: Mark[]): Section[] => {
         spineIndex: doc.index,
         blocks: [],
         images: floating.map((image) => ({ ...image, after: 0 })),
+        rules: [],
         types: new Set(),
       };
       floating = [];
@@ -332,7 +351,7 @@ const cut = (docs: Doc[], marks: Mark[]): Section[] => {
 };
 
 /** Removes the heading lines at the start of a section and returns their texts. */
-const takeHeadings = (section: Section): string[] => {
+const takeHeadings = (section: Section): { taken: string[]; above: ContentImage[] } => {
   const label = section.mark.label ? classifyLabel(section.mark.label) : null;
   const known = new Set(
     [
@@ -354,15 +373,22 @@ const takeHeadings = (section: Section): string[] => {
     taken.push(block.text);
   }
   section.blocks = section.blocks.slice(taken.length);
-  section.images = section.images.map((image) => ({
-    ...image,
-    after: Math.max(0, image.after - taken.length),
-  }));
-  return taken;
+  section.rules = section.rules
+    .filter((rule) => rule.after > taken.length)
+    .map((rule) => ({ after: rule.after - taken.length }));
+  const above: ContentImage[] = [];
+  section.images = section.images.map((image) => {
+    const moved = { ...image, after: Math.max(0, image.after - taken.length) };
+    if (taken.length > 0 && image.after === 0) above.push(moved);
+    return moved;
+  });
+  return { taken, above };
 };
 
 interface Described {
   section: Section;
+  above: ContentImage[];
+  subtitles: string[];
   story: { kind: ChapterKind; number: number | null } | null;
   matter: 'legal' | 'other' | null;
   divider: boolean;
@@ -401,7 +427,7 @@ const opensAsMatter = ({ blocks }: Section): boolean => {
 
 const describe = (section: Section): Described => {
   const { mark } = section;
-  const headings = takeHeadings(section);
+  const { taken: headings, above } = takeHeadings(section);
   const label = mark.label ? classifyLabel(mark.label) : null;
   const found = headings.map((text) => ({ text, label: classifyLabel(text) }));
   const text = section.blocks.map((block) => block.text).join('\n\n');
@@ -442,8 +468,18 @@ const describe = (section: Section): Described => {
     title = mark.label ?? headings[0] ?? null;
   }
 
+  const shown = title?.replace(/\n/g, ' ').slice(0, 500) || null;
+  // Usual second lines: who tells the chapter, or when it plays. What the row of the chapter says is left out.
+  const subtitles = found.flatMap((entry) => {
+    const line = entry.text.replace(/\n/g, ' ');
+    const isSaid = entry.label || line === mark.label || line === part?.title;
+    return isSaid || line.toLowerCase() === shown?.toLowerCase() ? [] : [line];
+  });
+
   return {
     section,
+    above,
+    subtitles,
     story: story && {
       kind: mark.interlude && story.kind === 'chapter' ? 'interlude' : story.kind,
       number: story.number,
@@ -451,7 +487,7 @@ const describe = (section: Section): Described => {
     matter,
     divider: !story && (mark.divider || label?.type === 'part' || headedPart?.type === 'part'),
     part,
-    title: title?.replace(/\n/g, ' ').slice(0, 500) || null,
+    title: shown,
     text,
     words,
   };
@@ -494,7 +530,7 @@ const select = (sections: Described[], hasChapters: boolean): (boolean | null)[]
 export const splitChapters = (
   toc: TocEntry[],
   docs: Doc[],
-): { chapters: ParsedChapter[]; pictures: PlacedPicture[] } => {
+): { chapters: ParsedChapter[]; pictures: PlacedPicture[]; bodies: ChapterBody[] } => {
   const linear = docs.some((doc) => doc.linear);
   const listed = new Set<string>();
   const stack = [...toc];
@@ -514,6 +550,7 @@ export const splitChapters = (
   const rows = select(sections, hasChapters);
   const chapters: ParsedChapter[] = [];
   const pictures: PlacedPicture[] = [];
+  const bodies: ChapterBody[] = [];
   const place = (images: ContentImage[], chapterOrd: number | null, beforeStory = false) => {
     for (const { path, alt } of images) pictures.push({ path, alt, chapterOrd, beforeStory });
   };
@@ -545,6 +582,15 @@ export const splitChapters = (
         spineIndex: s.section.spineIndex,
         anchor: s.section.mark.anchor,
       });
+      bodies.push({
+        ord,
+        before: included ? waiting : [],
+        above: s.above,
+        subtitles: s.subtitles,
+        blocks,
+        images: images.filter((image) => !s.above.includes(image)),
+        rules: s.section.rules,
+      });
       if (included) {
         const atEnd = (image: ContentImage) => image.after >= blocks.length;
         place([...trailing, ...waiting], ord, previous === null);
@@ -563,5 +609,5 @@ export const splitChapters = (
   place(trailing, previous);
   place(waiting, null);
 
-  return { chapters, pictures };
+  return { chapters, pictures, bodies };
 };

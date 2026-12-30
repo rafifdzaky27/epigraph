@@ -5,6 +5,7 @@ export const patterns = {
   library: '/',
   addBook: '/add',
   bookHome: '/books/:bookId',
+  reader: '/books/:bookId/read',
   storySoFar: '/books/:bookId/story',
   chapters: '/books/:bookId/chapters',
   chapterRecap: '/books/:bookId/chapters/:chapterId',
@@ -31,6 +32,8 @@ export const paths = {
   /** With a draft id, the screen continues with the chapter check. */
   addBook: (draftId?: Id) => (draftId ? `/add?draft=${draftId}` : '/add'),
   bookHome: book,
+  /** Without a chapter it opens where the reader stopped. */
+  reader: (bookId: Id, chapterId?: Id) => `${book(bookId)}/read${chapterId ? `?chapter=${chapterId}` : ''}`,
   storySoFar: (bookId: Id) => `${book(bookId)}/story`,
   chapters: (bookId: Id) => `${book(bookId)}/chapters`,
   chapterRecap: (bookId: Id, chapterId: Id) => `${book(bookId)}/chapters/${chapterId}`,

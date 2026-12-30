@@ -1,4 +1,12 @@
-import { api, type Id, type SyncQuery, type SyncResponse, SyncRow } from '@epigraph/shared';
+import {
+  api,
+  type Id,
+  SHAPE_OF_TYPE,
+  type SyncQuery,
+  type SyncResponse,
+  SyncRow,
+  type SyncType,
+} from '@epigraph/shared';
 import { currentRev } from '../db/index';
 import { changedRows, visibleIds } from '../db/visible';
 import { type App, route } from '../http/route';
@@ -19,6 +27,7 @@ const isSendable = (row: SyncRow): boolean => {
 export const pullChanges = (services: Services, ownerId: Id, query: SyncQuery): SyncResponse => {
   const { db } = services;
   const bookId = query.book ?? null;
+  const isKnown = (type: string) => (SHAPE_OF_TYPE[type as SyncType] ?? 1) <= query.shape;
   return db.transaction((): SyncResponse => {
     const rev = currentRev(db, ownerId);
     const unchanged = query.since === rev;
@@ -27,8 +36,14 @@ export const pullChanges = (services: Services, ownerId: Id, query: SyncQuery): 
     return {
       bookId,
       rev,
-      upserts: unchanged ? [] : changedRows(db, ownerId, { bookId, since }).filter(isSendable),
-      visible: unchanged ? null : visibleIds(db, ownerId, bookId),
+      upserts: unchanged
+        ? []
+        : changedRows(db, ownerId, { bookId, since }).filter((row) => isKnown(row.type) && isSendable(row)),
+      visible: unchanged
+        ? null
+        : Object.fromEntries(
+            Object.entries(visibleIds(db, ownerId, bookId)).filter(([type]) => isKnown(type)),
+          ),
       status: serverStatus(services, ownerId),
     };
   })();

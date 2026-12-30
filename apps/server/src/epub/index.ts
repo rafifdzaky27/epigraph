@@ -1,15 +1,20 @@
 import { ApiError, type ChapterKind } from '@epigraph/shared';
-import { openArchive } from './archive';
-import { splitChapters } from './chapters';
+import { type Archive, openArchive } from './archive';
+import { type ChapterText, toChapterTexts } from './book-text';
+import { type Doc, splitChapters } from './chapters';
 import { extractContent } from './content';
+import { type LookOf, readLooks } from './look';
 import { decodeText, parseMarkup } from './markup';
-import { readPackage } from './package';
-import { readPictures } from './pictures';
+import { type Package, readPackage } from './package';
+import { measurePictures, readPicture, readPictures } from './pictures';
 
+export type { ChapterText, TextPiece } from './book-text';
 export { kosyncDocument } from './kosync';
 
 const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
 const MAX_TEXT_BYTES = 48 * 1024 * 1024;
+const MAX_STYLES_BYTES = 1024 * 1024;
+const MAX_STYLE_SHEETS = 50;
 
 export interface ParsedChapter {
   ord: number;
@@ -52,19 +57,22 @@ export interface ParsedEpub {
   images: ParsedImage[];
 }
 
+const readDocs = async (archive: Archive, pkg: Package, lookOf?: LookOf): Promise<Doc[]> => {
+  const size = pkg.spine.reduce((sum, item) => sum + archive.size(item.path), 0);
+  if (size > MAX_TEXT_BYTES) throw new ApiError('file_too_large');
+  const docs: Doc[] = [];
+  for (const item of pkg.spine) {
+    const source = decodeText(await archive.read(item.path, MAX_DOCUMENT_BYTES));
+    docs.push({ ...item, content: extractContent(parseMarkup(source, 'html'), item.path, lookOf) });
+  }
+  return docs;
+};
+
 const read = async (path: string): Promise<ParsedEpub> => {
   const archive = await openArchive(path);
   try {
     const pkg = await readPackage(archive);
-    const size = pkg.spine.reduce((sum, item) => sum + archive.size(item.path), 0);
-    if (size > MAX_TEXT_BYTES) throw new ApiError('file_too_large');
-
-    const docs = [];
-    for (const item of pkg.spine) {
-      const source = decodeText(await archive.read(item.path, MAX_DOCUMENT_BYTES));
-      const content = extractContent(parseMarkup(source, 'html'), item.path);
-      docs.push({ ...item, content });
-    }
+    const docs = await readDocs(archive, pkg);
     const { chapters, pictures } = splitChapters(pkg.toc, docs);
     if (!chapters.some((chapter) => chapter.included)) throw new ApiError('epub_no_chapters');
 
@@ -81,17 +89,61 @@ const read = async (path: string): Promise<ParsedEpub> => {
   }
 };
 
+/** Errors of the system, like a full disk, say nothing about the book. */
+const blameFile = async <T>(work: () => Promise<T>): Promise<T> => {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof ApiError || (error instanceof Error && 'syscall' in error)) throw error;
+    throw new ApiError('epub_invalid');
+  }
+};
+
 /**
  * Reads an EPUB 2 or 3 file. The file is not trusted: sizes and counts are limited, paths stay inside the
  * archive, and nothing is loaded from the network. Throws `ApiError` with epub_drm, epub_invalid,
  * epub_no_chapters or file_too_large.
  */
-export const parseEpub = async (path: string): Promise<ParsedEpub> => {
-  try {
-    return await read(path);
-  } catch (error) {
-    // Errors of the system, like a full disk, say nothing about the book.
-    if (error instanceof ApiError || (error instanceof Error && 'syscall' in error)) throw error;
-    throw new ApiError('epub_invalid');
+export const parseEpub = (path: string): Promise<ParsedEpub> => blameFile(() => read(path));
+
+const readSheets = async (archive: Archive, pkg: Package): Promise<string[]> => {
+  const sheets: string[] = [];
+  for (const { path, mime } of pkg.manifest.values()) {
+    if (mime !== 'text/css' || !archive.has(path) || archive.size(path) > MAX_STYLES_BYTES) continue;
+    if (sheets.length < MAX_STYLE_SHEETS) sheets.push(decodeText(await archive.read(path, MAX_STYLES_BYTES)));
   }
+  return sheets;
 };
+
+/**
+ * Reads the same chapters again as they look on paper: with slanted words, breaks between scenes and pictures in
+ * their places. Every chapter that `parseEpub` finds is there, in the same order.
+ */
+export const readEpubText = (path: string): Promise<ChapterText[]> =>
+  blameFile(async () => {
+    const archive = await openArchive(path);
+    try {
+      const pkg = await readPackage(archive);
+      const docs = await readDocs(archive, pkg, readLooks(await readSheets(archive, pkg)));
+      const sizes = await measurePictures(
+        archive,
+        docs.map((doc) => doc.content),
+      );
+      // The cover is on the shelf already.
+      if (pkg.coverPath) sizes.delete(pkg.coverPath);
+      return toChapterTexts(splitChapters(pkg.toc, docs), sizes);
+    } finally {
+      archive.close();
+    }
+  });
+
+/** One picture of `readEpubText`, or null when the file does not have it. */
+export const readEpubPicture = (path: string, href: string) =>
+  blameFile(async () => {
+    const archive = await openArchive(path);
+    try {
+      return await readPicture(archive, href);
+    } finally {
+      archive.close();
+    }
+  });

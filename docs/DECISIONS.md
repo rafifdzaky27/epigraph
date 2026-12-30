@@ -205,6 +205,21 @@ These win over the design specification and the research notes when they disagre
 - The series comes from the file. Without it the server asks Wikidata by title and author, then the own search engine once. Both only suggest, and the reader confirms. Without `WIKIDATA_URL` and `SEARXNG_URL` nothing is asked.
 - Outside a book, a chapter is named with its book: "Book 2.5, Chapter 3".
 
+## Reading the book in Epigraph
+
+| Topic | Decision |
+| --- | --- |
+| Why | A name, a question or a note is one tap away from the sentence. A reading app beside Epigraph can only send its position, and that link broke often. The KOReader protocol stays as it is, with no work planned on it |
+| Text on the device | The device gets the text of the whole book, also of unread chapters. It is the reader's own book, and a page has to open without a connection. **Only the reading screen and its contents use it.** Everything made from the book still follows the ticks, and nothing unread goes to an AI |
+| Source | Read from the stored EPUB when a device asks (`books/text.ts`), with the pictures of the book. `TEXT_VERSION` rises when the format changes, and devices then load it again |
+| Ticks | Reading never ticks. The end of a chapter offers it, because a tick uses the AI limit. Chapters before it that are still open are ticked with it, and the button says so |
+| Names | Found by code in the text, from the cards that are visible. The card shows what is known up to the read chapters, not up to the open page. A name without a card says that it is new |
+| Ask, notes, mysteries | Use the same operations and the same limits as the other screens |
+| Place | An offset in the characters of a chapter, so it fits every screen and text size. It is kept on the device at every page, and sent at most every 30 seconds and when the book is closed. A place that is further on another device is offered, never taken on its own |
+| Page numbers | Counted for the screen and text size at hand, one chapter at a time while the reader rests. They are estimates until then |
+| Pictures of the book | White paper that touches the border is made transparent on the device (`paper.ts`), so one stored file fits every theme and works offline. Parts that are only ink turn light on a dark page. A picture that fills its page stays as it is, and the viewer shows the original |
+| Not in it | Front and back matter that is not a chapter, footnotes as pop-ups, search in the text, highlights in colours |
+
 ## AI use of a book
 
 | Topic | Decision |

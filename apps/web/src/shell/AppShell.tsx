@@ -21,7 +21,7 @@ import { watchViewport } from './viewport';
 
 /** What stays while screens change: background, colours, navigation and the notice about a new version. */
 export const AppShell = () => {
-  const { tab, menu, bookId } = useRouteFrame();
+  const { tab, menu, isBare = false, bookId } = useRouteFrame();
   const book = useBook(bookId ?? '');
   const phone = useLayout() === 'phone';
   const update = useAppUpdate();
@@ -51,7 +51,7 @@ export const AppShell = () => {
   return (
     <>
       <Atmosphere backdrop={backdrop} />
-      {!phone && (
+      {!phone && !isBare && (
         <>
           <header className={styles.name}>
             <Logo />
@@ -66,7 +66,7 @@ export const AppShell = () => {
         </div>
       )}
       {phone && nav && <BottomNav {...nav} />}
-      {update && (
+      {update && !isBare && (
         <div className={cx(styles.update, phone && nav && styles.aboveNav)} role="status">
           <span>A new version is ready.</span>
           <Button variant="small" onClick={update.applyUpdate}>

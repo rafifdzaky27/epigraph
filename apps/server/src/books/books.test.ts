@@ -4,16 +4,19 @@ import { join } from 'node:path';
 import {
   api,
   BookDraft,
+  BookText,
   BookUsage,
   type ConfirmBook,
   ErrorBody,
   newId,
   now,
   SyncResponse,
+  TEXT_VERSION,
 } from '@epigraph/shared';
 import {
   buildTinyNovelEpub,
   chapters,
+  chapterText,
   fixtureImage,
   PART_TITLES,
 } from '@epigraph/shared/fixtures/tiny-novel';
@@ -98,6 +101,45 @@ const setUp = () => {
 /** Every chapter and part title of the novel. */
 const TITLES = [...chapters.map((chapter) => chapter.title), ...Object.values(PART_TITLES)];
 const leaked = (body: unknown) => TITLES.filter((title) => JSON.stringify(body).includes(title));
+
+describe('the text of a book', () => {
+  it('sends all chapters of the story with their pictures, and nothing of a draft or a removed book', async () => {
+    const { app, draft, confirm, db, errorOf } = setUp();
+    const book = await draft();
+    const get = (path: string) => app.request(path);
+    expect((await get(`/api/books/${book.id}/text`)).status).toBe(404);
+    await confirm(book, { readChapterIds: [] });
+    const text = BookText.parse(await (await get(`/api/books/${book.id}/text`)).json());
+    expect(text).toMatchObject({ bookId: book.id, version: TEXT_VERSION });
+    expect(text.chapters.map(({ title }) => title)).toEqual(chapters.map(({ title }) => title));
+    expect(text.chapters.flatMap(({ part }) => part ?? [])).toEqual([
+      { number: 1, title: PART_TITLES[1] },
+      { number: 2, title: PART_TITLES[2] },
+    ]);
+    for (const [index, { pieces }] of text.chapters.entries()) {
+      const words = pieces.flatMap((piece) => (piece.type === 'text' ? [piece.text] : []));
+      expect(words.join('\n\n')).toBe(chapterText(chapters[index] as (typeof chapters)[number]));
+    }
+    const picture = text.chapters.flatMap(({ pieces }) => pieces).find(({ type }) => type === 'picture');
+    if (picture?.type !== 'picture') throw new Error('No picture');
+    const address = (version: number, file: number) => `/img/books/${book.id}/${version}/${file}`;
+    const response = await get(address(TEXT_VERSION, picture.file));
+    expect([response.status, response.headers.get('content-type')]).toEqual([200, 'image/png']);
+    for (const wrong of [address(TEXT_VERSION, 99), address(TEXT_VERSION + 1, picture.file)]) {
+      expect((await errorOf(await get(wrong))).code).toBe('not_found');
+    }
+
+    // A section that this version of the reader does not find again keeps its plain words.
+    const [first] = text.chapters;
+    db.prepare("UPDATE chapters SET anchor = 'gone' WHERE id = ?").run(first?.chapterId);
+    const plain = BookText.parse(await (await get(`/api/books/${book.id}/text`)).json());
+    expect(plain.chapters[0]?.pieces.map((piece) => piece.type)).toEqual(
+      chapters[0]?.paragraphs.map(() => 'text'),
+    );
+    await app.request(`/api/books/${book.id}`, { method: 'DELETE' });
+    expect((await get(address(TEXT_VERSION, picture.file))).status).toBe(404);
+  });
+});
 
 describe('a novella between two books', () => {
   it.each([2, 3] as const)('keeps its fraction from an EPUB %d file to the library', async (version) => {

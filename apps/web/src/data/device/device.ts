@@ -1,6 +1,8 @@
 import {
   ApiError,
   api,
+  type BookText,
+  bookPictureUrls,
   Id,
   MAX_OPS_PER_REQUEST,
   newId,
@@ -12,10 +14,12 @@ import {
   type Rev,
   type ServerStatus,
   Session,
+  SYNC_SHAPE,
+  TEXT_VERSION,
 } from '@epigraph/shared';
 import { liveQuery } from 'dexie';
 import { holdUpdates } from '../../pwa/busy';
-import { PICTURE_CACHE } from '../../pwa/picture-cache';
+import { BOOK_PICTURE_CACHE, PICTURE_CACHE } from '../../pwa/picture-cache';
 import type { Request } from '../api';
 import type { ConnectionState, RefusedText } from '../types';
 import { preloadPictures } from './preload';
@@ -35,6 +39,7 @@ import {
   openDatabase,
   openInMemory,
   readOutbox,
+  readText,
   readValue,
   readView,
   type Scope,
@@ -44,6 +49,8 @@ import {
   storedScopes,
   storePull,
   storeQuestion,
+  storeText,
+  sweepBookPictures,
   sweepPictures,
   unsentOps,
   type View,
@@ -95,7 +102,7 @@ const MAX_FAILED_SENDS = 12;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Of these only the last one counts, so a later one must not arrive before an earlier one. */
-const REPLACING: readonly Op['type'][] = ['settings.update', 'book.set_hero', 'card.set_hero'];
+const REPLACING: readonly Op['type'][] = ['settings.update', 'book.set_hero', 'card.set_hero', 'place.save'];
 
 /** What later operations need from this one: the row that it makes, or its place in the order. */
 const neededFrom = (op: Op): string | null => {
@@ -107,6 +114,8 @@ const neededFrom = (op: Op): string | null => {
       return op.payload.mysteryId;
     case 'clue.add':
       return op.payload.clueId;
+    case 'bookmark.add':
+      return op.payload.bookmarkId;
     default:
       return REPLACING.includes(op.type) ? op.type : null;
   }
@@ -240,7 +249,9 @@ export const createDevice = (options: DeviceOptions) => {
   const freeSpace = async (): Promise<boolean> => {
     if (!options.caches || performance.now() - freedAt < 60_000) return false;
     freedAt = performance.now();
-    return options.caches.delete(PICTURE_CACHE).catch(() => false);
+    const { caches } = options;
+    const freed = [PICTURE_CACHE, BOOK_PICTURE_CACHE].map((name) => caches.delete(name).catch(() => false));
+    return (await Promise.all(freed)).includes(true);
   };
 
   const withDatabase = async <T>(work: (db: Database) => Promise<T>): Promise<T> => {
@@ -438,6 +449,7 @@ export const createDevice = (options: DeviceOptions) => {
       isClosed = true;
       db.close();
       await options.caches?.delete(PICTURE_CACHE);
+      await options.caches?.delete(BOOK_PICTURE_CACHE);
       options.reload();
       throw new ApiError('login_required');
     }
@@ -498,9 +510,38 @@ export const createDevice = (options: DeviceOptions) => {
     try {
       const shown = await withDatabase(shownPictures);
       if (shown) await sweepPictures(options.caches, shown);
+      const { caches } = options;
+      await withDatabase((db) => sweepBookPictures(db, caches));
     } catch (error) {
       console.error(error);
     }
+  };
+
+  const loadingTexts = new Map<Id, Promise<BookText>>();
+  /** Books whose text and pictures are all on the device. */
+  const completeTexts = new Set<Id>();
+
+  const loadText = async (bookId: Id): Promise<BookText> => {
+    const stored = await withDatabase((db) => readText(db, bookId));
+    if (stored?.version === TEXT_VERSION) return stored;
+    try {
+      const text = await request(api.bookText, { params: { id: bookId } });
+      // Without space it is loaded again the next time.
+      await withDatabase((db) => storeText(db, text)).catch(console.error);
+      return text;
+    } catch (error) {
+      if (stored) return stored;
+      throw error;
+    }
+  };
+
+  /** The text of a book from this device, or from the server the first time. */
+  const bookText = (bookId: Id): Promise<BookText> => {
+    const known = loadingTexts.get(bookId);
+    if (known) return known;
+    const loading = loadText(bookId).finally(() => loadingTexts.delete(bookId));
+    loadingTexts.set(bookId, loading);
+    return loading;
   };
 
   /** After the disk was full the pictures only come back when somebody looks at them. */
@@ -510,7 +551,14 @@ export const createDevice = (options: DeviceOptions) => {
     const mayGoOn = () => !isClosed && !globalThis.document?.hidden && link.get().state === 'online';
     const estimate = globalThis.navigator?.storage?.estimate && (() => navigator.storage.estimate());
     try {
-      await preloadPictures(await withDatabase(wantedPictures), { caches, load, mayGoOn, estimate });
+      const pictures = { caches, load, mayGoOn, estimate };
+      await preloadPictures(await withDatabase(wantedPictures), pictures);
+      for (const [bookId, book] of books) {
+        if (!book.isUsed() || completeTexts.has(bookId) || !mayGoOn()) continue;
+        if (await preloadPictures(bookPictureUrls(await bookText(bookId)), pictures)) {
+          completeTexts.add(bookId);
+        }
+      }
     } catch (error) {
       console.error(error);
     }
@@ -522,7 +570,9 @@ export const createDevice = (options: DeviceOptions) => {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const since = (await withDatabase(storedScopes)).get(scope) ?? 0;
       try {
-        const response = await request(api.sync, { query: { book: scope || undefined, since } });
+        const response = await request(api.sync, {
+          query: { book: scope || undefined, since, shape: SYNC_SHAPE },
+        });
         if (await withDatabase((db) => storePull(db, scope, since, response))) {
           if (response.visible) await sweep();
           return response.rev;
@@ -620,6 +670,7 @@ export const createDevice = (options: DeviceOptions) => {
     view,
     request,
     sync,
+    bookText,
     isBehind: () => isBehind,
     refreshStatus,
 

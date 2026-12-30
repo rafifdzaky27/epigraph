@@ -36,9 +36,9 @@ This document says what Epigraph is for, what it must do and how it is built. Wh
 
 **Problem.** Long fantasy and science fiction novels have many characters, invented words and open questions. Readers lose the plot, cannot picture the world, and risk a spoiler with every web search. A long chat with a general AI helps, but recaps, family trees and mysteries get buried in it, its pictures often do not fit, and nothing stops it from telling what comes later.
 
-**Product.** Epigraph is a private companion beside the reading app. The reader uploads an EPUB and ticks the chapters they have finished. Epigraph then writes recaps, keeps cards of people and places, tracks mysteries, answers questions and finds or draws pictures.
+**Product.** Epigraph is a private companion for reading a novel, in its own reading screen or beside another reading app. The reader uploads an EPUB and ticks the chapters they have finished. Epigraph then writes recaps, keeps cards of people and places, tracks mysteries, answers questions and finds or draws pictures.
 
-**The promise.** It uses only the chapters that are ticked. Everything else stays hidden on the server.
+**The promise.** It uses only the chapters that are ticked. Everything else that was made from the book stays hidden on the server. Pages that were not read yet can only be opened as pages.
 
 ## 2. Goals and scope
 
@@ -47,7 +47,7 @@ This document says what Epigraph is for, what it must do and how it is built. Wh
 | ID | Goal | How we know |
 | --- | --- | --- |
 | G1 | Continue a novel without opening another AI chat | The reader follows a whole book with Epigraph alone |
-| G2 | No spoilers | No text of an unticked chapter reaches a device or an AI. Tests check it at every reading position |
+| G2 | No spoilers | No text of an unticked chapter reaches an AI, and a device shows it only as pages of the book. Tests check it at every reading position |
 | G3 | Help the imagination | Recaps show the scene, the place or the creature, not only faces |
 | G4 | Feel instant | Every screen opens from data on the device, also offline |
 | G5 | No new monthly cost | Only subscriptions the owner has already, a free quota and the owner's own server |
@@ -57,7 +57,7 @@ This document says what Epigraph is for, what it must do and how it is built. Wh
 
 | In scope | Out of scope | Later |
 | --- | --- | --- |
-| EPUB files without DRM | Reading the novel inside the app | Open source release |
+| EPUB files without DRM, also to read them in the app | | Open source release |
 | One reader, several devices | DRM and paper books | Demo for a friend, without live AI |
 | Recaps, Ask, cards, map, mysteries, notes, pictures | Asking while offline | Book packs: export and import between friends |
 | Books of one series share cards and mysteries | Sign-up, payment, user management | AI packages, spoiler guard levels, a paid API or a self-hosted model |
@@ -165,6 +165,7 @@ flowchart LR
         uc11(["UC-11 See limits and change settings"])
         uc12(["UC-12 Connect a reading app"])
         uc13(["UC-13 Remove a book"])
+        uc19(["UC-19 Read the book"])
         uc14(["UC-14 Write a recap"])
         uc15(["UC-15 Illustrate recaps and cards"])
         uc16(["UC-16 Check for spoilers"])
@@ -172,11 +173,12 @@ flowchart LR
         uc18(["UC-18 Back up and restore"])
     end
 
-    reader --- uc1 & uc2 & uc3 & uc4 & uc5 & uc6 & uc7 & uc8 & uc9 & uc10 & uc11 & uc12 & uc13
+    reader --- uc1 & uc2 & uc3 & uc4 & uc5 & uc6 & uc7 & uc8 & uc9 & uc10 & uc11 & uc12 & uc13 & uc19
     app --- uc3
     operator --- uc17 & uc18
     uc2 -. "starts" .-> uc14
     uc3 -. "extends" .-> uc2
+    uc19 -. "extends" .-> uc2
     uc14 -. "includes" .-> uc16
     uc5 -. "includes" .-> uc16
     uc14 -. "starts" .-> uc15
@@ -321,6 +323,17 @@ Mermaid has no use case shape. Circles are actors, rounded boxes are use cases.
 | Main flow | 1. The reader chooses Remove book. 2. The app asks. 3. Ticks are deleted, jobs are cancelled and the book leaves every device |
 | Other flows | 2a. The reader keeps it. 3a. A mistake: the rows are still in the database and can be repaired by hand |
 
+#### UC-19 Read the book
+
+| | |
+| --- | --- |
+| Actors | Reader |
+| Goal | Read on, with the companion one tap away |
+| Before | The book was added |
+| Main flow | 1. Home opens the book at the last place. 2. The reader turns pages. 3. A tap on a name shows its card up to the read chapters. 4. At the end of a chapter the reader marks it as read and goes on |
+| Other flows | Another device is further: the app offers its place. Turned on without marking: nothing is ticked. No connection: the text is on the device |
+| After | Place and bookmarks are on every device. A tick starts the recap |
+
 #### UC-14 Write a recap (system)
 
 | | |
@@ -414,6 +427,8 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | FR-46 | Add a book in the middle without using up an AI limit: recaps first, then the pictures in parts, with the expected time shown before | M | Built, tested with a simulation of 32 chapters and 150 picture jobs. Not yet used with a real new book | UC-14, UC-15 |
 | FR-42 | Choose the AI for texts, for ordering and checking drawings, and for drawing, each by a setting | S | Done | |
 | FR-43 | Install to the home screen of phone, tablet and laptop | S | Done | |
+| FR-52 | Read the book in the app: turn pages or scroll, go on at the last place on any device, set bookmarks | M | Done | UC-19 |
+| FR-53 | Open the card of a name, ask, and save a note or a mystery from the page, without AI for the names | S | Done | UC-19 |
 | FR-44 | Export a book with its content and import it at a friend's | C | Later | |
 | FR-45 | Packages that trade cost for quality, and levels of the spoiler guard | C | Later | |
 
@@ -448,7 +463,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | ID | Rule | Enforced by |
 | --- | --- | --- |
 | BR-01 | A row is visible when it has at least one chapter behind it and all of them are ticked | One SQL module, `db/visible*.ts` |
-| BR-02 | Text of an unticked chapter is never sent to an AI or a device | Prompt builders read only through the same module |
+| BR-02 | Text of an unticked chapter is never sent to an AI. A device gets it only as the book itself, for the reading screen | Prompt builders read only through the same module. The text has its own route and its own table on the device |
 | BR-03 | The AI may not use its own knowledge of the book or the web | Instructions, no tools, quote check, second check |
 | BR-04 | Every claim has a source chapter, and quotes must be found in the book | Code, without AI |
 | BR-05 | A name can be a spoiler. Each name has its own chapters | `card_names` with `deps` |
@@ -1142,6 +1157,7 @@ The values are constants in `packages/shared/src/status.ts` and `apps/server/src
 | Group | Routes | Purpose |
 | --- | --- | --- |
 | Data | `GET /api/sync`, `POST /api/ops`, `GET /api/events`, `GET /api/status`, `GET /api/session` | Everything the device stores and changes |
+| Reading | `GET /api/books/:id/text` and the pictures of the book | The reading screen |
 | Books | `/api/books`, `/api/books/:id/draft`, `/api/books/:id/confirm`, `/api/series`, `/api/books/:id/series`, `/api/books/:id/series-suggestion`, `/api/chapters/:id/reveal-title` | Upload, chapter check, series, removal, titles |
 | Ask | `/api/questions`, `/:id`, `/:id/cancel`, `/:id/retry` | Questions |
 | Pictures | `/api/pictures/search`, `/generate`, `/latest`, `/link`, `/requests/:id`, `/candidates/:id/reveal`, `/candidates/:id/choose`, `GET /img/:id` | Picker and files |
@@ -1159,6 +1175,7 @@ The values are constants in `packages/shared/src/status.ts` and `apps/server/src
 | The story so far | The earlier books of the series in short, and where everyone is | UC-01 |
 | Chapters | All chapters by part, ticks, recap state | UC-02 |
 | Chapter recap | The explained chapter | UC-04 |
+| Reader | The book itself, with cards, Ask, notes, mysteries and bookmarks | UC-02, UC-05, UC-06, UC-09, UC-10, UC-19 |
 | Ask | Questions and answers | UC-05 |
 | Cards, Card detail | People and things | UC-06, UC-07 |
 | Relationship map | Families and connections | UC-06 |
@@ -1219,6 +1236,7 @@ Tests are under `apps/server/src` and `apps/web/src` unless stated.
 | G2 | FR-04 to FR-06, FR-22, FR-28, NFR-01, NFR-02 | UC-02, UC-16 | `db/visible*`, `ops`, `pipeline/audit` | `visible.test`, `sync.property.test`, `ops.test`, `untick.test`, e2e `reading` |
 | G1 | FR-07 | UC-03, UC-12 | `kosync` | `kosync.test`, e2e `screens` |
 | G1, G3 | FR-10 to FR-14 | UC-04, UC-14 | `pipeline/recap`, `publish`, `diagrams` | `recap.test`, `chapter-recap.test`, `DiagramView.test`, `layouts.test` |
+| G1, G4 | FR-52, FR-53 | UC-19 | `books/text`, `epub`, `screens/reader` | `reader.test`, `reader-logic.test`, e2e `reader` |
 | G1, G2 | FR-15 to FR-17 | UC-05 | `pipeline/question` | `question.test`, `passages.test`, `Ask.test` |
 | G1 | FR-18 to FR-23 | UC-06, UC-07 | `pipeline/items`, `review`, `screens/cards`, `relationship-map` | `recap.test`, `cards.test`, `map.test`, `RelationshipMap.test` |
 | G3 | FR-24 to FR-33, FR-48, FR-51 | UC-08, UC-15 | `pictures` | `pictures.test`, `world.test`, `codex.test`, `named.test`, `same.test`, `resume.test`, `image-picker.test`, `picture-rating.test` |
@@ -1253,6 +1271,7 @@ C creates, R reads, U changes, D hides or deletes.
 | Recaps, cards, mysteries, map | yes | list and detail side by side | list and detail side by side | yes |
 | Notes, ticks, edits | yes | yes | yes | yes, sent later |
 | Pictures | yes | yes | yes | those already loaded |
+| Reading | one page | two pages when wide | two pages, panels beside | yes, once the book was loaded |
 | Ask | yes | yes | yes | earlier answers only |
 | Upload, picture search, removal | yes | yes | yes | no |
 
@@ -1330,6 +1349,9 @@ The most important ones. `DECISIONS.md` has all details.
 | A few "easy to miss" lines sound like hints | A careful reader may guess more than wanted | NFR-02 |
 | First load is a bit slow, and was not measured | First impression | NFR-04 |
 | No systematic test on a real iPhone or iPad, in Safari or with a screen reader | Bugs are found by the reader | NFR-14 to NFR-16 |
+
+| The reading screen leaves out front and back matter that is not a chapter, and has no search | Maps and glossaries of a book are missing there | FR-52 |
+| Hours of reading without a connection send only the last place | Nothing is lost, the way there is not known | FR-52 |
 
 ### Later, in no fixed order
 

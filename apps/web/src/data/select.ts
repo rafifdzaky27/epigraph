@@ -1,4 +1,5 @@
 import {
+  type Bookmark,
   byReadingOrder,
   type Card,
   type Chapter,
@@ -369,4 +370,12 @@ export const selectSuggestion = (rows: DeviceRows, bookId: Id): Suggestion | nul
   if (!position || !chapter) return null;
   const toTick = suggestTicks(selectChapters(rows, bookId), position).sort(byReadingOrder);
   return toTick.length > 0 || !chapter.read ? { position, chapter, toTick } : null;
+};
+
+/** In reading order. */
+export const selectBookmarks = (rows: DeviceRows, bookId: Id): Bookmark[] => {
+  const ordOf = ({ chapterId }: Bookmark) => rows.chapter.get(chapterId)?.ord ?? 0;
+  return [...rows.bookmark.values()]
+    .filter((bookmark) => bookmark.bookId === bookId)
+    .sort((a, b) => ordOf(a) - ordOf(b) || a.offset - b.offset);
 };

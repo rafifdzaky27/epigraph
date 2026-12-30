@@ -8,12 +8,15 @@ interface Frame {
   /** `none` is a screen of the book that is not one of the five tabs. Null hides the navigation. */
   tab: Tab | 'none' | null;
   menu: boolean;
+  /** Nothing of the app stands around the screen, not even its name. */
+  isBare?: boolean;
 }
 
 const FRAMES: Record<ScreenName, Frame> = {
   library: { tab: null, menu: true },
   addBook: { tab: null, menu: false },
   bookHome: { tab: 'home', menu: true },
+  reader: { tab: null, menu: false, isBare: true },
   storySoFar: { tab: 'home', menu: true },
   chapters: { tab: 'chapters', menu: true },
   chapterRecap: { tab: 'chapters', menu: true },
