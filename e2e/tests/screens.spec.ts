@@ -61,6 +61,10 @@ test('the way back and the tabs keep the place in a recap', async ({ page }) => 
   const main = page.getByRole('main');
   await expect(main.getByRole('heading', { level: 1 })).toContainText('Chapter 4');
   const recap = new URL(page.url()).pathname;
+  // A notice stands above the text until the last picture is there. The text moves up when it goes away.
+  const jobs = async () => (await (await page.request.get('/api/status')).json()).jobs;
+  await expect.poll(jobs).toEqual([]);
+  await expect(main.getByText('More pictures are on the way')).toHaveCount(0);
   const place = () => main.evaluate((element) => Math.round(element.scrollTop));
   // The last name in the text, so that there is something to scroll.
   const card = main.locator('a[href*="/cards/"]').last();
