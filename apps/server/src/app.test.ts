@@ -1,11 +1,14 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { AI_SCHEMAS, api, ErrorBody, newId, Session } from '@epigraph/shared';
+import { allOrds, fixtureIds } from '@epigraph/shared/fixtures/tiny-novel';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from './config';
 import { currentRev, migrate, nextRev, openDb, transact } from './db/index';
 import { visibleSql } from './db/visible';
+import { storeTinyNovel } from './db/visible-fixture';
 import { createTestServices } from './testing/index';
 
 describe('app', () => {
@@ -19,6 +22,19 @@ describe('app', () => {
     const { app, ownerId } = createTestServices();
     const response = await app.request('/api/session');
     expect(Session.parse(await response.json()).user.id).toBe(ownerId);
+  });
+
+  it('compresses long answers for a browser that takes it', async () => {
+    const { app, db, ownerId } = createTestServices();
+    storeTinyNovel(db, ownerId, allOrds(10));
+    const path = `/api/sync?book=${fixtureIds.book}`;
+    const plain = await app.request(path);
+    const small = await app.request(path, { headers: { 'accept-encoding': 'gzip' } });
+    expect(plain.headers.get('content-encoding')).toBeNull();
+    expect(small.headers.get('content-encoding')).toBe('gzip');
+    const bytes = Buffer.from(await small.arrayBuffer());
+    const { upserts } = JSON.parse(gunzipSync(bytes).toString());
+    expect(upserts).toEqual(JSON.parse(await plain.text()).upserts);
   });
 
   it('answers every route: built ones, 501, or a complaint about the input', async () => {

@@ -18,6 +18,7 @@ import { holdUpdates } from '../../pwa/busy';
 import { PICTURE_CACHE } from '../../pwa/picture-cache';
 import type { Request } from '../api';
 import type { ConnectionState, RefusedText } from '../types';
+import { preloadPictures } from './preload';
 import { textOf } from './refused';
 import {
   addOps,
@@ -47,6 +48,7 @@ import {
   unsentOps,
   type View,
   type WaitingOp,
+  wantedPictures,
 } from './storage';
 import { createValue, oneAtATime, type Readable } from './value';
 
@@ -58,6 +60,8 @@ export interface DeviceOptions {
   open?: (userId: Id) => Promise<Database>;
   caches?: CacheStorage;
   locks?: LockManager;
+  /** Loads a picture so that it is stored. Leave it out where nothing stores pictures. */
+  loadPicture?: ((address: string) => Promise<boolean>) | undefined;
   /** Starts the page again. */
   reload(): void;
 }
@@ -118,6 +122,14 @@ const independentOf = (failed: ReadonlySet<Id>, ops: Op[]): Op[] => {
     if (needed) missing.add(needed);
     return false;
   });
+};
+
+/** What the reader is told after a failed sync. */
+const stateAfter = (error: unknown): ConnectionState => {
+  if (!(error instanceof ApiError)) return 'fault';
+  if (error.code === 'login_required') return 'login';
+  if (error.code === 'offline') return 'offline';
+  return error.code === 'server_down' ? 'down' : 'fault';
 };
 
 export type Device = ReturnType<typeof createDevice>;
@@ -451,7 +463,8 @@ export const createDevice = (options: DeviceOptions) => {
       await settle(rev, results);
       return true;
     } catch (error) {
-      const isAnswer = error instanceof ApiError && !['offline', 'login_required'].includes(error.code);
+      const isAnswer =
+        error instanceof ApiError && !['offline', 'server_down', 'login_required'].includes(error.code);
       if (!isAnswer) throw error;
       console.error(error);
       return false;
@@ -489,6 +502,19 @@ export const createDevice = (options: DeviceOptions) => {
       console.error(error);
     }
   };
+
+  /** After the disk was full the pictures only come back when somebody looks at them. */
+  const preload = oneAtATime(async () => {
+    const { caches, loadPicture: load } = options;
+    if (!caches || !load || isInMemory || freedAt > 0) return;
+    const mayGoOn = () => !isClosed && !globalThis.document?.hidden && link.get().state === 'online';
+    const estimate = globalThis.navigator?.storage?.estimate && (() => navigator.storage.estimate());
+    try {
+      await preloadPictures(await withDatabase(wantedPictures), { caches, load, mayGoOn, estimate });
+    } catch (error) {
+      console.error(error);
+    }
+  });
 
   const pull = async (scope: Scope): Promise<Rev | null> => {
     // An address with a typing error. The server refuses such an id, and that is no lost connection.
@@ -549,16 +575,17 @@ export const createDevice = (options: DeviceOptions) => {
       });
       isFull = false;
       setLink({ state: 'online', syncing: false });
+      void preload();
     } catch (error) {
       if (!(error instanceof ApiError)) console.error(error);
       isFull = isDiskFull(error);
       // On a full disk every try would load the same again.
       isBehind = !isFull;
-      const isLogin = error instanceof ApiError && error.code === 'login_required';
-      if (isLogin) isSessionFresh = false;
+      const state = stateAfter(error);
+      if (state === 'login') isSessionFresh = false;
       if (session.get() === undefined) session.set(null);
       // The server has answered when only storing its answer failed.
-      setLink({ state: isLogin ? 'login' : isFull ? 'online' : 'offline', syncing: false });
+      setLink({ state: isFull ? 'online' : state, syncing: false });
     }
     showStorage();
   });

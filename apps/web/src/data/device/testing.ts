@@ -10,7 +10,7 @@ import { createDevice, type Device } from './device';
 import { type Database, openDatabase, type View } from './storage';
 
 /** Cache Storage with only what the device uses. */
-const createCaches = () => {
+export const createCaches = () => {
   const stores = new Map<string, Map<string, Request>>();
   const open = async (name: string) => {
     const store = stores.get(name) ?? new Map<string, Request>();
@@ -77,6 +77,8 @@ export const createBrowser = (server: () => Server) => {
     reload: vi.fn(),
     databases: [] as Database[],
     isFull: false,
+    /** Stands for the service worker, which loads and stores a picture. */
+    loadPicture: undefined as ((address: string) => Promise<boolean>) | undefined,
     /** Answers instead of the server when it gives a response. */
     intercept: (_url: string, _init: RequestInit): Response | undefined => undefined,
     async open(id: Id): Promise<Database> {
@@ -115,6 +117,7 @@ export const createBrowser = (server: () => Server) => {
         caches,
         open: browser.open,
         reload: browser.reload,
+        loadPicture: browser.loadPicture,
       });
       pages.push(device);
       device.start();

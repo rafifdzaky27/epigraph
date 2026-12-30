@@ -17,6 +17,7 @@ import {
   TileGrid,
 } from '../../ui';
 import { PictureRating, RedrawLine } from '../picture-rating/PictureRating';
+import styles from './chapter-recap.module.css';
 
 export type RecapPicture = { block: PictureBlock; image: Image };
 
@@ -127,11 +128,13 @@ export const RecapViewer = ({ pictures, startAt, bookId, recapId, onRemove, onCl
 
 const count = (n: number) => (n === 1 ? '1 picture' : `${n} pictures`);
 
-/** Stands above the parts, so that a chapter without pictures yet does not look finished. */
-export const PicturesToCome = ({ recap }: { recap: Recap }) =>
-  recap.picturesState === 'searching' ? (
-    <QuietLine icon={ImageIcon}>More pictures are on the way. You can already read the recap.</QuietLine>
-  ) : null;
+/** Stands beside the heading, so that a chapter without pictures yet does not look finished. */
+export const PicturesToCome = () => (
+  <span className={styles.toCome} role="status">
+    <ImageIcon size={18} aria-hidden />
+    Pictures on the way
+  </span>
+);
 
 /** Says that some pictures are hidden. */
 export const HiddenPictures = ({ hidden }: { hidden: readonly RecapPicture[] }) => {

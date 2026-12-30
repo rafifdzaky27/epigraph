@@ -145,13 +145,15 @@ const Upload = ({ onDraft }: { onDraft(draft: BookDraft): void }) => {
         },
         secondary: another,
       };
-    } else if ((error.code === 'offline' || error.code === 'internal') && file) {
+    } else if (['offline', 'server_down', 'internal'].includes(error.code) && file) {
       message = {
         icon: error.code === 'offline' ? WifiSlashIcon : WarningCircleIcon,
         text:
           error.code === 'offline'
             ? 'No connection to the server, so the book was not sent.'
-            : 'The book could not be added.',
+            : error.code === 'server_down'
+              ? 'The server is not answering, so the book was not sent.'
+              : 'The book could not be added.',
         primary: { label: 'Try again', onClick: () => void send(file) },
         secondary: another,
       };
@@ -306,7 +308,8 @@ const Draft = ({ initial, onLeave }: { initial: BookDraft; onLeave(): void }) =>
       navigate(paths.bookHome(initial.id), { replace: true });
     } catch (error) {
       const { code, message } = asApiError(error);
-      setProblem(code === 'offline' ? 'No connection to the server. Your choices are still here.' : message);
+      const isUnreached = code === 'offline' || code === 'server_down';
+      setProblem(isUnreached ? `${message} Your choices are still here.` : message);
       setSaving(false);
     } finally {
       release();

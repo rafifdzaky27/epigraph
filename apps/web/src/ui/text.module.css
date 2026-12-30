@@ -65,3 +65,11 @@
 .pointBody > * + * {
   margin-top: 10px;
 }
+
+.headingRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+}

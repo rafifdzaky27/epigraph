@@ -12,8 +12,8 @@ export const novelFile = (): Buffer => Buffer.from(buildTinyNovelEpub());
 
 /** The first two steps with a file: it is read, and its last chapter is an epilogue. */
 export const uploadNovel = async (page: Page, buffer: Buffer) => {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Add book' }).first().click();
+  // The start address opens the last book once there is one.
+  await page.goto('/add');
   await page
     .getByTestId('epub')
     .setInputFiles({ name: 'lamp.epub', mimeType: 'application/epub+zip', buffer });

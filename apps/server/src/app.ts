@@ -1,5 +1,6 @@
 import { ApiError, api } from '@epigraph/shared';
 import { Hono } from 'hono';
+import { compress } from 'hono/compress';
 import { HTTPException } from 'hono/http-exception';
 import { authenticate, authRoutes } from './auth/index';
 import { bookRoutes } from './books/index';
@@ -27,6 +28,10 @@ export const createApp = (services: Services): App => {
     return c.json(new ApiError('internal').toBody(), 500);
   });
   app.notFound((c) => c.json(new ApiError('not_found').toBody(), 404));
+
+  // A proxy in front compresses only on its way to the browser, and the uplink of a home server is the slow part.
+  // Pictures and the event stream are left out by their type.
+  app.use(compress());
 
   // Without a login: health, and kosync with its own key.
   route(app, api.health, () => {

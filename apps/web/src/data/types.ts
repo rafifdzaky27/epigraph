@@ -161,7 +161,11 @@ export interface RefusedText {
 }
 
 /** `login` means that the reader has to sign in again. All stored data stays readable. */
-export type ConnectionState = 'online' | 'offline' | 'login';
+/**
+ * `offline`: no answer at all. `down`: the network is there and the server is not. `fault`: the server or this app
+ * has failed, so a better connection would not help.
+ */
+export type ConnectionState = 'online' | 'offline' | 'down' | 'fault' | 'login';
 
 export interface Connection {
   state: ConnectionState;

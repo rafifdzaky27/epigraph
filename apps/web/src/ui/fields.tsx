@@ -1,7 +1,15 @@
 import { ArrowsDownUpIcon } from '@phosphor-icons/react/dist/csr/ArrowsDownUp';
 import { ArrowUpIcon } from '@phosphor-icons/react/dist/csr/ArrowUp';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGlass';
-import { type FormEvent, type HTMLInputTypeAttribute, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  type HTMLInputTypeAttribute,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import styles from './fields.module.css';
 import { cx } from './helpers';
 import { blurOnLeave, useWaitingKeyboard } from './typing';
@@ -204,8 +212,6 @@ export interface TabsProps<T extends string> {
   size?: 'row' | 'body';
   /** Shows the sort icon in front. */
   sort?: boolean;
-  /** Breaks into rows instead of scrolling sideways. */
-  wrap?: boolean;
 }
 
 /** Text tabs with a line under the chosen one. Arrow keys move between them. */
@@ -216,11 +222,41 @@ export const Tabs = <T extends string>({
   onChange,
   size = 'body',
   sort,
-  wrap,
 }: TabsProps<T>) => {
   const group = useId();
+  const row = useRef<HTMLFieldSetElement>(null);
+  const [more, setMore] = useState({ left: false, right: false });
+
+  /** Labels fade out at the side where there are more of them. */
+  const measure = useCallback(() => {
+    const element = row.current;
+    if (!element) return;
+    const left = element.scrollLeft > 1;
+    const right = element.scrollLeft < element.scrollWidth - element.clientWidth - 1;
+    setMore((now) => (now.left === left && now.right === right ? now : { left, right }));
+  }, []);
+  useLayoutEffect(() => {
+    measure();
+    if (!row.current || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(row.current);
+    return () => observer.disconnect();
+  }, [measure]);
+  // The choice can be made elsewhere, or remembered from the last visit.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new choice is the reason to look again.
+  useLayoutEffect(() => {
+    const element = row.current;
+    const chosen = element?.querySelector(':checked')?.parentElement;
+    if (!element || !chosen || element.scrollWidth <= element.clientWidth) return;
+    element.scrollLeft = chosen.offsetLeft - (element.clientWidth - chosen.offsetWidth) / 2;
+  }, [value]);
+
   return (
-    <fieldset className={cx(styles.tabs, styles[size], wrap && styles.wrap)}>
+    <fieldset
+      ref={row}
+      className={cx(styles.tabs, styles[size], more.left && styles.moreLeft, more.right && styles.moreRight)}
+      onScroll={measure}
+    >
       <legend className="visually-hidden">{label}</legend>
       {sort && <ArrowsDownUpIcon size={20} aria-hidden />}
       {options.map((option) => (

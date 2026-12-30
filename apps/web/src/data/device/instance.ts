@@ -8,6 +8,15 @@ export const device = createDevice({
   memory: localStorage,
   caches: globalThis.caches,
   locks: navigator.locks,
+  async loadPicture(address) {
+    // Only the service worker stores pictures. A reader who saves data loads what they look at.
+    const { connection } = navigator as { connection?: { saveData?: boolean } };
+    if (!navigator.serviceWorker?.controller || connection?.saveData) return false;
+    const response = await fetch(address, { priority: 'low' }).catch(() => null);
+    // Reading it to the end keeps the number of open requests small.
+    await response?.blob().catch(() => null);
+    return response?.ok ?? false;
+  },
   reload: () => location.reload(),
 });
 

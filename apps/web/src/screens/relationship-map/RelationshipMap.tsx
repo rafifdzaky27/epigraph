@@ -235,7 +235,6 @@ const Person = ({
               options={filters}
               value={filter}
               onChange={(value) => choose('show', value, 'all')}
-              wrap
             />
           )}
           <RelationMap

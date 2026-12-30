@@ -76,3 +76,17 @@ it('knows on which side an installed app misses a strip of the screen', () => {
   expect(missingStrip({ screen: 852, window: 793, safeTop: 0 })).toBe('top');
   expect(missingStrip({ screen: 1194, window: 597, safeTop: 0 })).toBeNull();
 });
+
+it('measures again on the way back to the app, where the keyboard closed without a word', () => {
+  vi.useFakeTimers();
+  const input = field();
+  see(475);
+  expect(root).toHaveAttribute('data-keyboard');
+  input.blur();
+  Object.assign(view, { height: 852, offsetTop: 0 });
+  window.dispatchEvent(new Event('pageshow'));
+  vi.advanceTimersByTime(2000);
+  expect(root).not.toHaveAttribute('data-keyboard');
+  expect(root.style.getPropertyValue('--nudge')).toBe('0px');
+  vi.useRealTimers();
+});
