@@ -92,6 +92,8 @@ test('read the book itself: pages, end of a chapter, bookmark, place and offline
   });
 
   await test.step('leave it and go on at the same page, also without a connection', async () => {
+    // For a moment the foot still belongs to the chapter before.
+    await expect.poll(() => pagesLeft(page)).toBeGreaterThan(0);
     const left = await turnOn(page);
     await showBars(page);
     await page.getByRole('button', { name: /^Close the book/ }).click();
