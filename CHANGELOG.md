@@ -13,6 +13,7 @@ Every version here has run on the server. The tag `vX.Y.Z` names its commit. The
 - Selected words can be asked about, or saved as a note or a mystery.
 - Chapters that were read show the pictures of their recap small in the margin.
 - Three themes, ten sizes of text, spacing, margins and two typefaces. Tablets and laptops show two pages, and panels stand beside them.
+- Drawings of the book lie on the page: the white paper around them is transparent, and loose ink turns light in the dark theme.
 - Everything works without a connection once the book was loaded. The place and the bookmarks are the same on every device, and the app asks before it jumps to the place of another one.
 
 ## 0.3.8 (30 December 2026), AI logic 2

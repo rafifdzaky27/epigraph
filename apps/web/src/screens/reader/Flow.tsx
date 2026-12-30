@@ -1,13 +1,12 @@
 import type { BookPiece, BookText, ChapterPages, TextStyle } from '@epigraph/shared';
 import { type CSSProperties, memo, type ReactNode, type Ref, useMemo } from 'react';
-import { bookPictureSource } from '../../data';
 import { cx } from '../../ui';
 import styles from './flow.module.css';
 import type { Layout } from './layout';
 import { createLines, findNames, type NameIndex } from './names';
+import { Picture } from './Picture';
 
 type TextPiece = Extract<BookPiece, { type: 'text' }>;
-type PicturePiece = Extract<BookPiece, { type: 'picture' }>;
 
 /** A name in the text. `hasLine` is false where the same one has a line just before. */
 interface ShownName {
@@ -46,23 +45,6 @@ const runsOf = ({ text, styles: looks = [] }: TextPiece, names: readonly ShownNa
       </span>
     );
   });
-};
-
-const Picture = ({ piece, book, layout }: { piece: PicturePiece; book: BookText; layout: Layout }) => {
-  const highest = layout.height - layout.lineHeight;
-  const share = Math.min(1, layout.width / piece.width, highest / piece.height);
-  return (
-    <button type="button" className={styles.picture} data-picture={piece.file} aria-label="Open picture">
-      <img
-        src={bookPictureSource(book, piece.file)}
-        alt={piece.alt ?? ''}
-        width={Math.floor(piece.width * share)}
-        height={Math.floor(piece.height * share)}
-        decoding="async"
-        draggable={false}
-      />
-    </button>
-  );
 };
 
 interface BodyProps {

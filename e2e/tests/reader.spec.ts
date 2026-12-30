@@ -73,6 +73,9 @@ test('read the book itself: pages, end of a chapter, bookmark, place and offline
     await page.getByText('Bookmarks', { exact: true }).click();
     await expect(page.getByText(/^Chapter 5, page \d+ · Today$/)).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(page.getByText(/^Chapter 5, page \d+ · Today$/)).toHaveCount(0);
+    // The page gets the room of the panel back.
+    await page.waitForTimeout(500);
   });
 
   await test.step('come to the end of the chapter and mark it', async () => {

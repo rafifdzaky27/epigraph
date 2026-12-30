@@ -56,6 +56,7 @@ import { MysteryPanel } from './MysteryPanel';
 import { lineAt, offsetAtPoint } from './measure';
 import { indexNames, newNameAt } from './names';
 import { PagedView } from './PagedView';
+import { PageIsDark } from './Picture';
 import { type Measured, pageInChapter, placeOfPage, shareOf, useBookPages } from './pages';
 import './themes.css';
 import styles from './reader.module.css';
@@ -512,21 +513,23 @@ export const Reading = ({ bookId, title, text, rows, start, further: isElsewhere
       <main className={cx(styles.book, !isPaged && styles.inFlow)} aria-label={title}>
         <div ref={stage} className={styles.stage}>
           {size && (
-            <View
-              ref={view}
-              book={text}
-              layout={layout}
-              measureKey={measureKey}
-              goal={goal}
-              names={names}
-              labelOf={labelOf}
-              endOf={endOf}
-              besideOf={besideOf}
-              onMeasured={measured}
-              onSeen={look}
-              onTap={tap}
-              onToggleBars={() => setBarsShown(!areBarsShown)}
-            />
+            <PageIsDark value={theme === 'epigraph'}>
+              <View
+                ref={view}
+                book={text}
+                layout={layout}
+                measureKey={measureKey}
+                goal={goal}
+                names={names}
+                labelOf={labelOf}
+                endOf={endOf}
+                besideOf={besideOf}
+                onMeasured={measured}
+                onSeen={look}
+                onTap={tap}
+                onToggleBars={() => setBarsShown(!areBarsShown)}
+              />
+            </PageIsDark>
           )}
         </div>
         {isPaged && !areBarsShown && (

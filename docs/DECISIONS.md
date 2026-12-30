@@ -217,6 +217,7 @@ These win over the design specification and the research notes when they disagre
 | Ask, notes, mysteries | Use the same operations and the same limits as the other screens |
 | Place | An offset in the characters of a chapter, so it fits every screen and text size. It is kept on the device at every page, and sent at most every 30 seconds and when the book is closed. A place that is further on another device is offered, never taken on its own |
 | Page numbers | Counted for the screen and text size at hand, one chapter at a time while the reader rests. They are estimates until then |
+| Pictures of the book | White paper that touches the border is made transparent on the device (`paper.ts`), so one stored file fits every theme and works offline. Parts that are only ink turn light on a dark page. A picture that fills its page stays as it is, and the viewer shows the original |
 | Not in it | Front and back matter that is not a chapter, footnotes as pop-ups, search in the text, highlights in colours |
 
 ## AI use of a book
