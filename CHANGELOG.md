@@ -11,6 +11,7 @@ Every version here has run on the server. The tag `vX.Y.Z` names its commit. The
 - Coming back to the app on an iPad measures and paints the background again. It could stay cut off.
 - The filters of Cards and of the relationship map stay in one row that scrolls sideways.
 - The notice about pictures on the way stands beside the heading of a recap, so that the text does not jump when it goes away.
+- A swipe up or down closes a picture, as in other photo apps. The button stays.
 - The progress line no longer looks like something to drag.
 
 ## 0.3.7 (30 December 2026), AI logic 2
