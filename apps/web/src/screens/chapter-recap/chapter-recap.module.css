@@ -75,3 +75,11 @@
 .list > a {
   margin-left: 14px;
 }
+
+.toCome {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 400 var(--text-small) / 1.35 var(--font-ui);
+  color: var(--color-text-soft);
+}

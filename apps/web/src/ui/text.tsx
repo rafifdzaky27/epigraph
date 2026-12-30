@@ -20,12 +20,21 @@ export interface SectionProps {
   gap?: number;
   /** Space above the heading. */
   space?: number;
+  /** Short, at the end of the line of the heading. Nothing below moves when it comes or goes. */
+  note?: ReactNode;
   children: ReactNode;
 }
 
-export const Section = ({ title, gap = 13, space = 36, children }: SectionProps) => (
+export const Section = ({ title, gap = 13, space = 36, note, children }: SectionProps) => (
   <section style={{ paddingTop: space, display: 'flex', flexDirection: 'column', gap }}>
-    <h2 className="t-heading">{title}</h2>
+    {note ? (
+      <div className={styles.headingRow}>
+        <h2 className="t-heading">{title}</h2>
+        {note}
+      </div>
+    ) : (
+      <h2 className="t-heading">{title}</h2>
+    )}
     {children}
   </section>
 );

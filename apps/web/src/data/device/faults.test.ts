@@ -171,3 +171,40 @@ it('syncs in a browser that refuses to remember who is signed in', async () => {
   expect(device.link.get().state).toBe('online');
   expect(notesOnServer()).toEqual(['Sent']);
 });
+
+describe('what the reader is told about the connection', () => {
+  const answer = (status: number, body: string) => {
+    browser.intercept = () => new Response(body, { status });
+  };
+  const fault = JSON.stringify({ error: { code: 'internal', message: 'x' } });
+
+  it.each([
+    ['a proxy without a server behind it', 502, '<html>Bad gateway</html>', 'down'],
+    ['a server that fails', 500, fault, 'fault'],
+  ])('tells %s from a missing connection', async (_name, status, body, state) => {
+    const device = await openOffline();
+    await device.sync().catch(() => undefined);
+    expect(device.link.get().state).toBe('offline');
+    browser.network = 'online';
+    answer(status, body);
+    await device.sync().catch(() => undefined);
+    expect(device.link.get().state).toBe(state);
+    browser.intercept = () => undefined;
+    await device.sync();
+    expect(device.link.get().state).toBe('online');
+  });
+});
+
+it('loads the pictures of the open book before somebody looks at them', async () => {
+  const loaded = new Set<string>();
+  browser.loadPicture = async (address) => {
+    loaded.add(address);
+    return true;
+  };
+  const device = browser.start();
+  const { rows } = await see(device, hasAllRecaps);
+  const thumbs = [...rows().image.values()].flatMap(({ files }) => files.thumb ?? []);
+  expect(thumbs.length).toBeGreaterThan(0);
+  const all = thumbs.map((id) => api.imageFile.path.replace(':id', id));
+  await vi.waitFor(() => expect([...loaded]).toEqual(expect.arrayContaining(all)));
+});

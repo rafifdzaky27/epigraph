@@ -25,7 +25,7 @@ export const readAnswer = <R extends RouteDef>(
   if (status === 0 || status === 401) throw new ApiError('login_required');
   if (!answer.contentType?.includes('application/json')) {
     // Cloudflare answers with a page of its own while the server is down.
-    if (status >= 502) throw new ApiError('offline');
+    if (status >= 502) throw new ApiError('server_down');
     throw new ApiError(ok ? 'login_required' : 'internal');
   }
   const body: unknown = JSON.parse(answer.text);

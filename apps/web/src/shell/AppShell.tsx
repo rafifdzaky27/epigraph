@@ -8,6 +8,7 @@ import {
   BottomNav,
   Button,
   cx,
+  forgetBook,
   Logo,
   rememberBook,
   SideNav,
@@ -33,6 +34,12 @@ export const AppShell = () => {
   useEffect(() => {
     if (foundId) rememberBook(foundId);
   }, [foundId]);
+
+  // Removed on another device. The app would start with it again and again.
+  const isGone = book === null && bookId !== null && bookId !== '';
+  useEffect(() => {
+    if (isGone) forgetBook(bookId);
+  }, [isGone, bookId]);
 
   // Undefined means that the book is not loaded yet. Keep the colours until it is.
   const settled = book !== undefined;

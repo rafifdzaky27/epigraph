@@ -132,29 +132,27 @@ label.text {
 }
 .track,
 .done {
-  top: calc(var(--y) - 1.5px);
+  top: calc(var(--y) - 3px);
   left: 0;
   width: 100%;
-  height: 3px;
-  border-radius: 1.5px;
+  height: 6px;
+  border-radius: 3px;
   background: var(--color-track);
+}
+.track {
+  opacity: 0.55;
 }
 .done {
   background: var(--color-accent);
+}
+.behind {
+  opacity: 0.4;
 }
 .searching {
   top: calc(var(--y) - 3.5px);
   height: 7px;
   border-radius: 3.5px;
   background: var(--color-accent);
-}
-.dot {
-  top: calc(var(--y) - 7px);
-  width: 14px;
-  height: 14px;
-  border-radius: 7px;
-  background: var(--color-accent);
-  transform: translateX(-50%);
 }
 .clueTick {
   top: calc(var(--y) - 13px);

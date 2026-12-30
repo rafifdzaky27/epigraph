@@ -5,6 +5,7 @@ import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
 import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
 import { type CSSProperties, useState } from 'react';
 import { useConnection, useOps } from '../../data';
+import type { ConnectionState } from '../../data/types';
 import { paths } from '../../routes';
 import { ConfirmSheet, formatMoment, QuietLine, ReadingLine, StatusMessage } from '../../ui';
 import { Answer } from './Answer';
@@ -33,6 +34,11 @@ const Thinking = ({ chapters }: { chapters: Chapter[] }) => {
   );
 };
 
+const NOT_SENT: Partial<Record<ConnectionState, string>> = {
+  offline: 'No connection. ',
+  down: 'The server is not answering. ',
+};
+
 export interface UnsentExchangeProps {
   text: string;
   sending: boolean;
@@ -43,7 +49,7 @@ export interface UnsentExchangeProps {
 }
 
 export const UnsentExchange = ({ text, sending, chapters, onSend, onEdit }: UnsentExchangeProps) => {
-  const offline = useConnection().state === 'offline';
+  const { state } = useConnection();
   return (
     <article className={styles.exchange}>
       <h2 className="t-question">{text}</h2>
@@ -55,7 +61,7 @@ export const UnsentExchange = ({ text, sending, chapters, onSend, onEdit }: Unse
           primary={{ label: 'Try again', onClick: onSend }}
           secondary={onEdit && { label: 'Edit question', onClick: onEdit }}
         >
-          {offline ? 'No connection. This question was not sent.' : 'This question was not sent.'}
+          {NOT_SENT[state] ?? ''}This question was not sent.
         </StatusMessage>
       )}
     </article>

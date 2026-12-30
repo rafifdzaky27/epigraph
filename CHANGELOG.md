@@ -2,6 +2,18 @@
 
 Every version here has run on the server. The tag `vX.Y.Z` names its commit. The AI logic has its own number, see [versions](docs/RELEASE.md#versions).
 
+## 0.3.8 (30 December 2026), AI logic 2
+
+- The app says what is wrong: no connection, a server that does not answer, or a fault in Epigraph itself. Before, it always said "No connection".
+- The app opens with the book that was open last. Library is in the menu.
+- Pictures load before somebody looks at them, so that they are there without a connection. First the small ones, then the large ones of recaps and cards. Not with data saver, and not on a device that is short of space.
+- The first load of a book is about five times smaller, because the server compresses its answers.
+- Coming back to the app on an iPad measures and paints the background again. It could stay cut off.
+- The filters of Cards and of the relationship map stay in one row that scrolls sideways.
+- The notice about pictures on the way stands beside the heading of a recap, so that the text does not jump when it goes away.
+- A swipe up or down closes a picture, as in other photo apps. The button stays.
+- The progress line no longer looks like something to drag.
+
 ## 0.3.7 (30 December 2026), AI logic 2
 
 - A picture with a long description no longer cuts the connection. Its caption was longer than a recap may hold, and the server then sent nothing at all.

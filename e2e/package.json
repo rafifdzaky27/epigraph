@@ -1,7 +1,7 @@
 {
   "name": "@epigraph/e2e",
   "private": true,
-  "version": "0.3.7",
+  "version": "0.3.8",
   "type": "module",
   "scripts": {
     "e2e": "playwright test",

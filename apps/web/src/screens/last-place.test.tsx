@@ -12,6 +12,13 @@ const { book } = fixtureIds;
 const card = paths.cardDetail(book, fixtureCardId('Tessa Venn'));
 const recap = paths.chapterRecap(book, fixtureIds.chapter(8));
 
+/**
+ * The router knows the new address before the screen is there, and until then the old screen still has its own way
+ * back. A click on that one can be lost.
+ */
+let left: HTMLElement | null = null;
+const isShown = () => waitFor(() => expect(screen.getByRole('main')).not.toBe(left));
+
 const open = async (address: string) => {
   window.history.replaceState(null, '', address);
   const router = createBrowserRouter(routes);
@@ -21,8 +28,15 @@ const open = async (address: string) => {
   const at = () => router.state.location.pathname;
   return {
     at,
-    go: (to: string) => act(() => router.navigate(to)),
-    arrive: (path: string) => expect.poll(at).toBe(path),
+    go: async (to: string) => {
+      left = screen.getByRole('main');
+      await act(() => router.navigate(to));
+      await isShown();
+    },
+    arrive: async (path: string) => {
+      await expect.poll(at).toBe(path);
+      await isShown();
+    },
   };
 };
 const tab = async (name: string) => {
@@ -32,11 +46,16 @@ const tab = async (name: string) => {
   // The screen behind the tab is there.
   await waitFor(() => expect(link).toHaveAttribute('aria-current', 'page'));
 };
-const back = async (name: string) => userEvent.click(await screen.findByRole('button', { name }));
+const back = async (name: string) => {
+  const button = await screen.findByRole('button', { name });
+  left = screen.getByRole('main');
+  await userEvent.click(button);
+};
 
 let isWide = false;
 beforeEach(() => {
   isWide = false;
+  left = null;
   localStorage.clear();
   vi.stubGlobal('matchMedia', () => ({
     matches: isWide,

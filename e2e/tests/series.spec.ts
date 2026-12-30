@@ -81,7 +81,11 @@ test('a series grows out of order, with a novella between two books', async ({ p
   await expect(sheet).toHaveCount(0);
   await expect(page.getByText('Book 0.5', { exact: false }).first()).toBeVisible();
 
+  // A fresh start opens the last book, so the menu leads to the library.
   await page.goto('/');
+  await expect(page.getByRole('heading', { name: NOVELLA, level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('link', { name: 'Library' }).click();
   for (const title of [TITLE, SECOND, NOVELLA]) {
     await expect(page.getByRole('link', { name: new RegExp(title) }).first()).toBeVisible();
   }

@@ -8,6 +8,7 @@ import { cx } from './helpers';
 import styles from './picture-viewer.module.css';
 import { Modal } from './sheet';
 import { safeSource } from './source-link';
+import { useSwipeAway } from './swipe-away';
 
 export interface ViewerPicture {
   id: string;
@@ -37,7 +38,10 @@ const OVERVIEW_WIDTH = 150;
 
 const lessMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
-/** Pictures over everything, one at a time. A tap switches between the whole picture and its largest size. */
+/**
+ * Pictures over everything, one at a time. A tap switches between the whole picture and its largest size, and a swipe
+ * up or down closes it.
+ */
 export const PictureViewer = ({ pictures, startAt, onClose }: PictureViewerProps) => {
   const [at, setAt] = useState(() =>
     Math.max(
@@ -56,6 +60,7 @@ export const PictureViewer = ({ pictures, startAt, onClose }: PictureViewerProps
   const [zoom, setZoom] = useState<{ x: number; y: number } | null>(null);
   /** Quarter turns to the left. Books print wide maps with their top at the right side of the page. */
   const [turns, setTurns] = useState(0);
+  const swipeAway = useSwipeAway({ onAway: onClose, lessMotion });
   const [frame, setFrame] = useState({ left: 0, top: 0, width: 1, height: 1 });
   const width = picture?.width ?? 1;
   const height = picture?.height ?? 1;
@@ -191,9 +196,11 @@ export const PictureViewer = ({ pictures, startAt, onClose }: PictureViewerProps
           ref={strip}
           className={styles.strip}
           onScroll={follow}
+          {...swipeAway}
           // From here on the finger decides, also in the middle of a step.
-          onPointerDown={() => {
+          onPointerDown={(event) => {
             goal.current = null;
+            swipeAway.onPointerDown(event);
           }}
           onWheel={() => {
             goal.current = null;

@@ -118,8 +118,12 @@ const MainPoints = ({ bookId, recap, body }: { bookId: Id; recap: Recap; body: R
   };
   return (
     <>
-      <Section title={body.version ? 'What happens' : 'Main points'} gap={15} space={22}>
-        <PicturesToCome recap={recap} />
+      <Section
+        title={body.version ? 'What happens' : 'Main points'}
+        gap={15}
+        space={22}
+        note={recap.picturesState === 'searching' && <PicturesToCome />}
+      >
         {points.map((point, index) => {
           // Only pictures, and none of them can be shown: a dot without anything beside it says nothing.
           if (

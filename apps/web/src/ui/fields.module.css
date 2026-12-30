@@ -186,6 +186,7 @@
 }
 
 .tabs {
+  position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
@@ -198,8 +199,28 @@
   gap: 0 26px;
   font-size: var(--text-row);
 }
-.wrap {
-  flex-wrap: wrap;
+.moreLeft,
+.moreRight {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade-left, 0px),
+    #000 calc(100% - var(--fade-right, 0px)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade-left, 0px),
+    #000 calc(100% - var(--fade-right, 0px)),
+    transparent
+  );
+}
+.moreLeft {
+  --fade-left: 44px;
+}
+.moreRight {
+  --fade-right: 44px;
 }
 .tabs > svg {
   flex: none;
@@ -214,9 +235,6 @@
   height: 46px;
   color: var(--color-text-soft);
   cursor: pointer;
-}
-.wrap label {
-  height: var(--tap);
 }
 .tabs label > span,
 .tabs label::after {

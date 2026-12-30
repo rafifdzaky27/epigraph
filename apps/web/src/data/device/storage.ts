@@ -438,7 +438,8 @@ export const storeQuestion = (db: Database, data: EntityMap['question']): Promis
     if (!isKnown) await db.rows.put({ scope: data.bookId, type: 'question', id: data.id, data });
   });
 
-const MAX_PICTURES = 500;
+/** Thumbnails and large pictures of several long books. The browser says itself when the disk is full. */
+const MAX_PICTURES = 4000;
 
 /** The addresses of all pictures that rows on the device show, or null before the first sync. */
 export const shownPictures = async (db: Database): Promise<Set<string> | null> => {
@@ -451,6 +452,31 @@ export const shownPictures = async (db: Database): Promise<Set<string> | null> =
     }
   }
   return shown;
+};
+
+/**
+ * The pictures to load before somebody looks at them, so that they are there without a connection: covers, the
+ * main pictures of cards, the pictures in recaps, and then a thumbnail of every other one.
+ */
+export const wantedPictures = async (db: Database): Promise<string[]> => {
+  const first = new Set<Id>();
+  const thumbs: string[] = [];
+  const large: string[] = [];
+  const rowsOf = async <T extends SyncType>(type: T) =>
+    (await db.rows.where('type').equals(type).toArray()).map(({ data }) => data as EntityMap[T]);
+  const want = (files: EntityMap['image']['files'], isLarge: boolean) => {
+    if (files.thumb) thumbs.push(PICTURE_PATH + files.thumb);
+    if (isLarge && files.screen) large.push(PICTURE_PATH + files.screen);
+  };
+  for (const { cover, hero } of await rowsOf('book')) {
+    for (const picture of [cover, hero]) if (picture) want(picture.files, true);
+  }
+  for (const { heroImageId } of await rowsOf('card')) if (heroImageId) first.add(heroImageId);
+  for (const { body } of await rowsOf('recap')) {
+    for (const block of body?.blocks ?? []) if (block.type === 'picture') first.add(block.imageId);
+  }
+  for (const image of await rowsOf('image')) want(image.files, first.has(image.id));
+  return [...new Set([...thumbs, ...large])];
 };
 
 /** Removes the stored pictures of unticked chapters, and the oldest ones above the limit. */

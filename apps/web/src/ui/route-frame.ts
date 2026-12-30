@@ -1,6 +1,6 @@
 import type { Id } from '@epigraph/shared';
 import { matchPath, useLocation } from 'react-router';
-import { patterns, type ScreenName } from '../routes';
+import { paths, patterns, type ScreenName } from '../routes';
 
 export type Tab = 'home' | 'chapters' | 'ask' | 'cards' | 'mysteries';
 
@@ -40,6 +40,17 @@ export const forgetBook = (bookId: Id): void => {
 
 /** The book opened last on this device. */
 export const lastBook = (): Id | null => localStorage.getItem(LAST_BOOK);
+
+/**
+ * Opens the app where the reader left it: the start address becomes the last book. Only for a fresh start, so that
+ * Library can still be opened, loaded again and reached with the way back.
+ */
+export const startAtLastBook = (): void => {
+  const [entry] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+  const bookId = lastBook();
+  if (!bookId || location.pathname !== paths.library() || (entry && entry.type !== 'navigate')) return;
+  history.replaceState(history.state, '', paths.bookHome(bookId));
+};
 
 export interface RouteFrame extends Frame {
   bookId: Id | null;

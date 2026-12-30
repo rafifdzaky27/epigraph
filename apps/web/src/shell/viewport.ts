@@ -4,6 +4,8 @@ import { isTextField } from '../ui/typing';
 const KEYBOARD_FROM = 120;
 /** Safari needs this long to give the window its height back. */
 const SETTLE_MS = 700;
+/** After a return to the app the window gets its real size within this time, and not always with an event. */
+const RETURN_MS = [0, 150, SETTLE_MS, 1500];
 
 export interface Seen {
   /** Height without a keyboard. */
@@ -56,6 +58,7 @@ export const watchViewport = (): (() => void) => {
   let width = window.innerWidth;
   let open = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let returning: ReturnType<typeof setTimeout>[] = [];
 
   const showStrip = () => {
     const tall = window.innerHeight > window.innerWidth;
@@ -114,18 +117,40 @@ export const watchViewport = (): (() => void) => {
     settle();
   };
 
+  /**
+   * iPadOS gives an app in the background other sizes, for its pictures in the app switcher, and can close the
+   * keyboard there. The page is not told when it comes back, so fixed layers keep a size that is too small. The
+   * nudge moves their edge for a moment, which makes Safari measure and paint them again.
+   */
+  const comeBack = () => {
+    if (document.hidden) return;
+    returning.forEach(clearTimeout);
+    returning = RETURN_MS.map((ms, at) =>
+      setTimeout(() => {
+        if (!isTextField(document.activeElement)) open = false;
+        root.style.setProperty('--nudge', at % 2 === 0 ? '-1px' : '0px');
+        update();
+      }, ms),
+    );
+  };
+
   view.addEventListener('resize', update);
   view.addEventListener('scroll', update);
   window.addEventListener('resize', update);
   document.addEventListener('focusin', focus);
   document.addEventListener('focusout', settle);
+  document.addEventListener('visibilitychange', comeBack);
+  window.addEventListener('pageshow', comeBack);
   update();
   return () => {
     clearTimeout(timer);
+    returning.forEach(clearTimeout);
     view.removeEventListener('resize', update);
     view.removeEventListener('scroll', update);
     window.removeEventListener('resize', update);
     document.removeEventListener('focusin', focus);
     document.removeEventListener('focusout', settle);
+    document.removeEventListener('visibilitychange', comeBack);
+    window.removeEventListener('pageshow', comeBack);
   };
 };

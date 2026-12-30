@@ -98,6 +98,13 @@ export const EmptyState = ({ title, detail, action }: EmptyStateProps) => (
   </div>
 );
 
+/** Why nothing new arrives. Only the first one can be the network of the reader. */
+const REASONS = {
+  offline: 'No connection to Epigraph',
+  down: 'The Epigraph server is not answering',
+  fault: 'Epigraph has a fault, your connection is fine',
+} as const;
+
 export interface StatusBannerProps {
   connection: Pick<Connection, 'state' | 'storage' | 'retry' | 'signIn'>;
   /** Leave it out where the state of Claude does not matter. */
@@ -124,7 +131,7 @@ export const StatusBanner = ({ connection, ai, settingsTo = paths.settings() }: 
       >
         {connection.state === 'online'
           ? 'This browser cannot save anything right now. Changes may be lost when you close the page.'
-          : `${signIn ? 'Your session has ended' : 'No connection to Epigraph'}, and this browser cannot save anything right now. What you write now is lost when you close the page.`}
+          : `${connection.state === 'login' ? 'Your session has ended' : REASONS[connection.state]}, and this browser cannot save anything right now. What you write now is lost when you close the page.`}
       </StatusMessage>
     );
   }
@@ -135,12 +142,15 @@ export const StatusBanner = ({ connection, ai, settingsTo = paths.settings() }: 
       </StatusMessage>
     );
   }
-  if (connection.state === 'offline') {
+  if (connection.state !== 'online') {
     return (
       // One line, because it stands above every screen and the app goes on without a connection.
       <div role="status">
-        <QuietLine icon={WifiSlashIcon} action={{ label: 'Try again', onClick: connection.retry }}>
-          No connection to Epigraph. Saved pages still work.
+        <QuietLine
+          icon={connection.state === 'offline' ? WifiSlashIcon : WarningCircleIcon}
+          action={{ label: 'Try again', onClick: connection.retry }}
+        >
+          {REASONS[connection.state]}. Saved pages still work.
         </QuietLine>
       </div>
     );

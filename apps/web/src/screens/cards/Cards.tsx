@@ -179,7 +179,7 @@ const Grid = ({ bookId }: { bookId: Id }) => {
         </div>
       </div>
       <div className={styles.controls}>
-        <Tabs label="Filter" wrap options={FILTERS} value={view.kind} onChange={(kind) => change({ kind })} />
+        <Tabs label="Filter" options={FILTERS} value={view.kind} onChange={(kind) => change({ kind })} />
         {/* A search has its own order: the best match first. */}
         {found.length > 0 && !query && (
           <Tabs

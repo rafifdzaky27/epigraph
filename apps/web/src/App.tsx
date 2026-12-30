@@ -4,6 +4,7 @@ import { patterns, type ScreenName } from './routes';
 import { AppShell } from './shell/AppShell';
 import { NotFound } from './shell/NotFound';
 import { ScreenError } from './shell/ScreenError';
+import { startAtLastBook } from './ui/route-frame';
 
 const screens: Record<ScreenName, () => Promise<{ default: ComponentType }>> = {
   library: () => import('./screens/library'),
@@ -61,6 +62,7 @@ export const routes: RouteObject[] = [
     : []),
 ];
 
+startAtLastBook();
 const router = createBrowserRouter(routes);
 
 export const App = () => <RouterProvider router={router} />;

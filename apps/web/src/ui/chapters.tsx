@@ -221,15 +221,13 @@ export const ReadingLine = ({ read, total, clues, searching, label }: ReadingLin
   return (
     <div ref={ref} role="img" aria-label={label} className={cx(styles.line, hasClues && styles.withClues)}>
       <span className={styles.track} />
-      {searching ? (
+      <span className={cx(styles.done, searching && styles.behind)} style={{ width: percent(read) }} />
+      {searching && (
         <span
           className={styles.searching}
           style={{ left: percent(searching[0]), right: `calc(100% - ${percent(searching[1])})` }}
         />
-      ) : (
-        <span className={styles.done} style={{ width: percent(read) }} />
       )}
-      <span className={styles.dot} style={{ left: `clamp(7px, ${percent(read)}, 100% - 7px)` }} />
       {ticks.map(({ key, left }) => (
         <span key={key} className={styles.clueTick} style={{ left }} />
       ))}

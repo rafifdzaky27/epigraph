@@ -109,6 +109,8 @@
   /* Set by `watchViewport` while the keyboard is open */
   --keyboard: 0px;
   --view-top: 0px;
+  /* Set by it for a moment when the reader comes back to the app */
+  --nudge: 0px;
 
   /* Grid of the page. Screens may use these to line up with it. */
   --page-pad: 20px;
