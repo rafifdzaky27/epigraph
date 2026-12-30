@@ -1,6 +1,9 @@
 import {
+  ApiError,
   api,
+  type BookText,
   buildUrl,
+  type ErrorCode,
   type Id,
   type PainterAccount,
   type PictureRequest,
@@ -11,6 +14,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { useParams } from 'react-router';
 import {
   selectAsk,
+  selectBookmarks,
   selectCard,
   selectCardPictures,
   selectCardScenes,
@@ -30,7 +34,15 @@ import {
   selectSuggestion,
   selectUpdatedCards,
 } from '../select';
-import type { BookImport, DataHooks, DeviceRows, Loadable, PicturePicker, RefusedText } from '../types';
+import type {
+  BookImport,
+  BookTextView,
+  DataHooks,
+  DeviceRows,
+  Loadable,
+  PicturePicker,
+  RefusedText,
+} from '../types';
 import { device, start } from './instance';
 import { uploadBook } from './upload';
 import type { Readable } from './value';
@@ -179,6 +191,38 @@ const usePicturePicker = (target: PictureTarget): PicturePicker => {
   };
 };
 
+/** The last text stays in memory, so that opening the same book again does not read it anew. */
+let lastText: BookText | undefined;
+
+const useBookText = (bookId: Id): BookTextView => {
+  const { state } = useValue(device.link);
+  const isOnline = state === 'online';
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState<BookText | undefined>(lastText);
+  const [error, setError] = useState<ErrorCode | null>(null);
+  const text = loaded?.bookId === bookId ? loaded : undefined;
+  const isMissing = !text;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a connection or a tap starts another attempt.
+  useEffect(() => {
+    if (!isMissing) return;
+    let isCurrent = true;
+    setError(null);
+    device.bookText(bookId).then(
+      (found) => {
+        lastText = found;
+        if (isCurrent) setLoaded(found);
+      },
+      (reason) => {
+        if (isCurrent) setError(reason instanceof ApiError ? reason.code : 'internal');
+      },
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [bookId, isMissing, isOnline, attempt]);
+  return useMemo(() => ({ text, error, retry: () => setAttempt((now) => now + 1) }), [text, error]);
+};
+
 const bookImport: BookImport = {
   upload: uploadBook,
   loadDraft: (id, readOrds) =>
@@ -264,6 +308,9 @@ export const deviceHooks: DataHooks = {
       [view, bookId],
     );
   },
+  useBookText,
+  usePlace: (bookId) => useRows(bookId, (rows) => rows.place.get(bookId) ?? null, [bookId]),
+  useBookmarks: (bookId) => useRows(bookId, (rows) => selectBookmarks(rows, bookId), [bookId]),
   useSuggestion: (bookId) => useRows(bookId, (rows) => selectSuggestion(rows, bookId), [bookId]),
   useImage: (imageId) => {
     const image = useOpenRows((rows) => selectImage(rows, imageId), [imageId]);

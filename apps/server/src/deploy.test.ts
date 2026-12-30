@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { newId, now, type OpInput, type SyncResponse } from '@epigraph/shared';
+import { newId, now, type OpInput, SYNC_SHAPE, type SyncResponse } from '@epigraph/shared';
 import { allOrds, fixtureIds } from '@epigraph/shared/fixtures/tiny-novel';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { currentRev, openDb } from './db/index';
@@ -49,7 +49,7 @@ describe.skipIf(!hasSqlite)('restore.sh apply', () => {
     const { db, services, ownerId } = createTestServices();
     storeTinyNovel(db, ownerId, allOrds(3));
     const pullFrom = (from: typeof db, since: number): SyncResponse =>
-      pullChanges({ ...services, db: from }, ownerId, { book, since });
+      pullChanges({ ...services, db: from }, ownerId, { book, since, shape: SYNC_SHAPE });
     const send = (input: OpInput, to = db) =>
       applyOps({ ...services, db: to }, ownerId, [{ opId: newId(), at: now(), ...input }]);
 

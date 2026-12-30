@@ -294,6 +294,20 @@ export const applyOp = (rows: DeviceRows, op: Op): DeviceRows => {
         if (row.bookId === op.payload.bookId) patch('position', row.id, () => ({ dismissed: true }));
       }
       break;
+    case 'place.save': {
+      const { bookId } = op.payload;
+      const known = next.place.get(bookId);
+      if (!known || known.at <= op.at) put('place', { id: bookId, ...op.payload, at: op.at });
+      break;
+    }
+    case 'bookmark.add': {
+      const { bookmarkId, ...bookmark } = op.payload;
+      put('bookmark', { id: bookmarkId, ...bookmark, createdAt: op.at });
+      break;
+    }
+    case 'bookmark.delete':
+      remove('bookmark', op.payload.bookmarkId);
+      break;
     case 'settings.update':
       for (const id of next.settings.keys()) patch('settings', id, () => op.payload);
       break;

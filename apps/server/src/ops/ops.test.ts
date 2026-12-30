@@ -724,6 +724,50 @@ describe('small marks', () => {
     expect(row('chapter', chapterId(9))).toMatchObject({ title });
   });
 
+  it('keep the last place that the reader was at, not the last one that arrives', () => {
+    const { send, row } = novel(3);
+    const place = (ord: number, deviceName: string) =>
+      ({
+        type: 'place.save',
+        payload: { bookId, chapterId: chapterId(ord), offset: 40, share: 0.3, deviceId: newId(), deviceName },
+      }) as const;
+    expect(send(place(5, 'iPad'), newId(), later(12))).toBeNull();
+    // From a phone that was offline for a while.
+    expect(send(place(2, 'iPhone'), newId(), later(11))).toBeNull();
+    expect(row('place', bookId)).toMatchObject({
+      chapterId: chapterId(5),
+      offset: 40,
+      deviceName: 'iPad',
+      at: later(12),
+    });
+    expect(send(place(4, 'iPhone'), newId(), later(13))).toBeNull();
+    expect(row('place', bookId)).toMatchObject({ chapterId: chapterId(4), deviceName: 'iPhone' });
+    const foreign = { ...place(4, 'iPhone').payload, chapterId: newId() };
+    expect(send({ type: 'place.save', payload: foreign }, newId(), later(14))).toBe('not_found');
+  });
+
+  it('keep bookmarks also in chapters that are not ticked', () => {
+    const { send, row } = novel(3);
+    const bookmarkId = newId();
+    const add: OpInput = {
+      type: 'bookmark.add',
+      payload: { bookmarkId, bookId, chapterId: chapterId(8), offset: 12, text: 'The water rose' },
+    };
+    expect(send(add)).toBeNull();
+    expect(send(add)).toBe('conflict');
+    expect(row('bookmark', bookmarkId)).toEqual({
+      id: bookmarkId,
+      bookId,
+      chapterId: chapterId(8),
+      offset: 12,
+      text: 'The water rose',
+      createdAt: AT,
+    });
+    expect(send({ type: 'bookmark.delete', payload: { bookmarkId } })).toBeNull();
+    expect(row('bookmark', bookmarkId)).toBeNull();
+    expect(send({ type: 'bookmark.delete', payload: { bookmarkId } })).toBe('not_found');
+  });
+
   it('never lie in the future, because that would hide later updates', () => {
     const { send, row, first } = novel(1);
     const cardId = first('card').id;

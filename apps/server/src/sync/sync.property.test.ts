@@ -1,4 +1,4 @@
-import { type Id, SyncResponse } from '@epigraph/shared';
+import { type Id, SYNC_SHAPE, SyncResponse } from '@epigraph/shared';
 import { tinyNovelStatus } from '@epigraph/shared/fixtures/tiny-novel';
 import * as fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -46,7 +46,7 @@ const setUp = async (shapes: [LibraryShape, LibraryShape]) => {
   const mine = storeLibrary(db, ownerId, 1, shapes[0]);
   const theirs = storeLibrary(db, other.id, 2, shapes[1]);
   const pull = (library: Library, book: Id | null, since = 0) =>
-    pullChanges(services, library.ownerId, { book: book ?? undefined, since });
+    pullChanges(services, library.ownerId, { book: book ?? undefined, since, shape: SYNC_SHAPE });
   const scopes = (library: Library) => [null, ...library.books];
   return { services, db, mine, theirs, pull, scopes };
 };

@@ -1,5 +1,6 @@
 import {
   ApiError,
+  type BookText,
   GENERATED_PER_REQUEST,
   type Id,
   type Image,
@@ -8,11 +9,19 @@ import {
   type PictureCandidate,
   type PictureRequest,
   type PictureTarget,
+  TEXT_VERSION,
 } from '@epigraph/shared';
-import { fixtureFileUrl, fixtureIds, tinyNovelStatus } from '@epigraph/shared/fixtures/tiny-novel';
+import {
+  chapters,
+  fixtureFileUrl,
+  fixtureIds,
+  PART_TITLES,
+  tinyNovelStatus,
+} from '@epigraph/shared/fixtures/tiny-novel';
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   selectAsk,
+  selectBookmarks,
   selectCard,
   selectCardPictures,
   selectCardScenes,
@@ -32,7 +41,7 @@ import {
   selectSuggestion,
   selectUpdatedCards,
 } from '../select';
-import type { DataHooks, DeviceRows, ImageSource, PicturePicker } from '../types';
+import type { BookPictureSource, DataHooks, DeviceRows, ImageSource, PicturePicker } from '../types';
 import { createFixtureStore } from './store';
 
 export { createFixtureStore, rowsFrom } from './store';
@@ -126,6 +135,22 @@ const connection = {
   signIn: () => undefined,
 } as const;
 
+const bookText: BookText = {
+  bookId: fixtureIds.book,
+  version: TEXT_VERSION,
+  chapters: chapters.map(({ ord, title, part, paragraphs }, index) => ({
+    chapterId: fixtureIds.chapter(ord),
+    title,
+    subtitles: [],
+    part:
+      part !== null && part !== (chapters[index - 1]?.part ?? null)
+        ? { number: part, title: PART_TITLES[part] ?? null }
+        : null,
+    pieces: paragraphs.map((text) => ({ type: 'text', text })),
+  })),
+};
+const bookTextView = { text: bookText, error: null, retry: () => undefined };
+
 const refusedTexts: ReturnType<DataHooks['useRefusedTexts']> = { texts: [], forget: async () => undefined };
 const cancel = async (id: Id) => fixtureStore.cancelQuestion(id);
 const retry = async (id: Id) => fixtureStore.retryQuestion(id);
@@ -165,6 +190,9 @@ export const fixtureHooks: DataHooks = {
     const ask = useCallback(async (text: string) => fixtureStore.ask(bookId, text), [bookId]);
     return useMemo(() => ({ ...view, ask, cancel, retry }), [view, ask]);
   },
+  useBookText: () => bookTextView,
+  usePlace: (bookId) => useRows((rows) => rows.place.get(bookId) ?? null, [bookId]),
+  useBookmarks: (bookId) => useRows((rows) => selectBookmarks(rows, bookId), [bookId]),
   useSuggestion: (bookId) => useRows((rows) => selectSuggestion(rows, bookId), [bookId]),
   useImage: (imageId) => useRows((rows) => selectImage(rows, imageId), [imageId]),
   useBookImages: (bookId) =>
@@ -202,3 +230,5 @@ export const fixtureHooks: DataHooks = {
 
 export const fixtureImageSource: ImageSource = (image, variant) =>
   fixtureFileUrl(image.files[variant] ?? image.files.blur) ?? '';
+
+export const fixtureBookPictureSource: BookPictureSource = () => '';

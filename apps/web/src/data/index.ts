@@ -1,7 +1,7 @@
-import { imageUrl } from '@epigraph/shared';
+import { bookPictureUrl, imageUrl } from '@epigraph/shared';
 import { deviceHooks } from './device/hooks';
-import { fixtureHooks, fixtureImageSource } from './fixture/index';
-import type { DataHooks, ImageSource } from './types';
+import { fixtureBookPictureSource, fixtureHooks, fixtureImageSource } from './fixture/index';
+import type { BookPictureSource, DataHooks, ImageSource } from './types';
 
 /**
  * The only door between screens and data. `VITE_DATA=fixture` answers every hook from the invented novel, for
@@ -12,6 +12,8 @@ const isFixture = import.meta.env.VITE_DATA === 'fixture';
 const hooks: DataHooks = isFixture ? fixtureHooks : deviceHooks;
 
 export const imageSource: ImageSource = isFixture ? fixtureImageSource : imageUrl;
+
+export const bookPictureSource: BookPictureSource = isFixture ? fixtureBookPictureSource : bookPictureUrl;
 
 export const {
   useSession,
@@ -33,6 +35,9 @@ export const {
   useMystery,
   useNotes,
   useAsk,
+  useBookText,
+  usePlace,
+  useBookmarks,
   useSuggestion,
   useImage,
   useBookImages,
@@ -49,4 +54,5 @@ export const {
 } = hooks;
 
 export { request } from './api';
+export { localPlace, saveLocalPlace, thisDevice } from './this-device';
 export type * from './types';

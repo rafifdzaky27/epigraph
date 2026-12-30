@@ -65,6 +65,7 @@ export const createFixtureStore = (
     );
     fresh.question = rows.question;
     fresh.position = rows.position;
+    fresh.place = rows.place;
     set(written.reduce(applyOp, fresh));
   };
 

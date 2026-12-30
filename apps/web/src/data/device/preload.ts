@@ -1,4 +1,4 @@
-import { PICTURE_CACHE } from '../../pwa/picture-cache';
+import { pictureCacheOf } from '../../pwa/picture-cache';
 
 /** Few enough to leave the connection to what the reader does. */
 const AT_ONCE = 3;
@@ -14,15 +14,23 @@ export interface PreloadOptions {
   estimate?: (() => Promise<StorageEstimate>) | undefined;
 }
 
-/** Loads the pictures that are not on the device yet. Ends quietly at the first failure: the next sync goes on. */
-export const preloadPictures = async (wanted: readonly string[], options: PreloadOptions): Promise<void> => {
+/**
+ * Loads the pictures that are not on the device yet, all of them for the same cache. Ends quietly at the first
+ * failure: the next sync goes on. True when nothing is missing any more.
+ */
+export const preloadPictures = async (
+  wanted: readonly string[],
+  options: PreloadOptions,
+): Promise<boolean> => {
   const { caches, load, mayGoOn, estimate } = options;
-  const cache = await caches.open(PICTURE_CACHE);
+  if (!wanted[0]) return true;
+  const cache = await caches.open(pictureCacheOf(wanted[0]));
   const stored = new Set((await cache.keys()).map(({ url }) => new URL(url).pathname));
   const missing = wanted.filter((address) => !stored.has(address));
   const { usage = 0, quota = Number.POSITIVE_INFINITY } =
     (await estimate?.().catch((): StorageEstimate => ({}))) ?? {};
-  if (missing.length === 0 || usage > quota * MAX_SHARE) return;
+  if (missing.length === 0) return true;
+  if (usage > quota * MAX_SHARE) return false;
   let isStopped = false;
   const work = async () => {
     for (let next = missing.shift(); next && !isStopped; next = missing.shift()) {
@@ -30,4 +38,5 @@ export const preloadPictures = async (wanted: readonly string[], options: Preloa
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE }, work));
+  return !isStopped;
 };

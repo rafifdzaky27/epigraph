@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
-import { PICTURE_CACHE, PICTURE_PATH } from './picture-cache';
+import { PICTURE_PATH, pictureCacheOf } from './picture-cache';
 
 declare const self: ServiceWorkerGlobalScope;
 
@@ -22,7 +22,7 @@ registerRoute(
 registerRoute(
   ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith(PICTURE_PATH),
   async ({ event, request, url }) => {
-    const cache = await caches.open(PICTURE_CACHE);
+    const cache = await caches.open(pictureCacheOf(url.pathname));
     const stored = await cache.match(url.href);
     if (stored) return stored;
     // Only this cache may keep a copy, because the page has to remove hidden pictures from it.

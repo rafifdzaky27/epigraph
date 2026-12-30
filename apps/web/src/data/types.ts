@@ -1,13 +1,16 @@
 import type {
   Book,
   BookDraft,
+  Bookmark,
   BookStory,
+  BookText,
   BookUsage,
   Card,
   CardKind,
   Chapter,
   ConfirmBook,
   EntityMap,
+  ErrorCode,
   Id,
   Image,
   ImageVariant,
@@ -18,6 +21,7 @@ import type {
   PictureRequest,
   PictureTarget,
   Question,
+  ReadingPlace,
   ReadingPosition,
   Recap,
   Relationship,
@@ -214,6 +218,14 @@ export interface BookImport {
  * The hooks behind `src/data`. `fixture/` implements them with the invented novel. The real version reads
  * Dexie. Both have to keep these signatures.
  */
+export interface BookTextView {
+  /** Undefined until it is on the device. */
+  text: Loadable<BookText>;
+  /** Why it could not be loaded. */
+  error: ErrorCode | null;
+  retry(): void;
+}
+
 export interface DataHooks {
   useSession(): Loadable<Session | null>;
   useLibrary(): Loadable<LibraryView>;
@@ -244,6 +256,12 @@ export interface DataHooks {
   /** Changed last comes first. */
   useNotes(bookId: Id, filter?: NoteFilter): Loadable<NoteView[]>;
   useAsk(bookId: Id): Loadable<AskView>;
+  /** The text of all chapters. It is loaded once and then read from the device. */
+  useBookText(bookId: Id): BookTextView;
+  /** Where the reader stopped, on whichever device that was last. Null before the first page. */
+  usePlace(bookId: Id): Loadable<ReadingPlace | null>;
+  /** In reading order. */
+  useBookmarks(bookId: Id): Loadable<Bookmark[]>;
   /** What another reading app suggests, or null. */
   useSuggestion(bookId: Id): Loadable<Suggestion | null>;
   useImage(imageId: Id | null): Loadable<Image | null>;
@@ -267,6 +285,9 @@ export interface DataHooks {
 
 /** Address of a stored picture. A picture that may be a spoiler always gives its blurred copy. */
 export type ImageSource = (image: Pick<Image, 'files'>, variant: ImageVariant) => string;
+
+/** Address of a picture inside the text of a book. */
+export type BookPictureSource = (text: Pick<BookText, 'bookId' | 'version'>, file: number) => string;
 
 /** All rows of one book on the device, by type and id. */
 export type DeviceRows = { [T in SyncType]: Map<Id, EntityMap[T]> };

@@ -32,6 +32,7 @@ const REPLACES: { [T in OpType]?: (payload: OpPayload<T>) => Id } = {
   'mystery.edit_question': ({ mysteryId }) => mysteryId,
   'mystery.set_status': ({ mysteryId }) => mysteryId,
   'picture.rate': ({ imageId }) => imageId,
+  'place.save': ({ bookId }) => bookId,
 };
 
 interface Context {
@@ -47,8 +48,8 @@ interface Context {
 type Value = string | number | null;
 
 /** Tables whose rows an operation names by id. */
-type Owned = 'chapters' | 'cards' | 'mysteries' | 'images' | 'recaps' | 'questions' | 'notes';
-const WITH_DELETED: readonly Owned[] = ['cards', 'mysteries', 'images', 'notes'];
+type Owned = 'chapters' | 'cards' | 'mysteries' | 'images' | 'recaps' | 'questions' | 'notes' | 'bookmarks';
+const WITH_DELETED: readonly Owned[] = ['cards', 'mysteries', 'images', 'notes', 'bookmarks'];
 
 /** Rows that are hidden now count too: a device may send its changes long after the chapter was unticked. */
 const find = <R>({ db, ownerId }: Context, table: Owned, columns: string, id: Id): R => {
@@ -78,7 +79,7 @@ const update = (
 };
 
 /** The client chooses ids of new rows. Reusing one would show or change another row. */
-const checkFree = ({ db }: Context, table: 'notes' | 'mysteries' | 'clues', id: Id): void => {
+const checkFree = ({ db }: Context, table: 'notes' | 'mysteries' | 'clues' | 'bookmarks', id: Id): void => {
   if (db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id)) throw new ApiError('conflict');
 };
 
@@ -97,6 +98,11 @@ const findBook = ({ db, ownerId }: Context, bookId: Id): BookRow => {
     .get(bookId, ownerId);
   if (!book) throw new ApiError('not_found');
   return book;
+};
+
+const checkChapterOf = (context: Context, chapterId: Id, bookId: Id): void => {
+  const chapter = find<{ book_id: Id }>(context, 'chapters', 'book_id', chapterId);
+  if (chapter.book_id !== bookId) throw new ApiError('not_found');
 };
 
 /** Remembers a change and returns true, or false when the reader has made a later one already. */
@@ -640,6 +646,43 @@ const handlers: { [T in OpType]: (context: Context, payload: OpPayload<T>) => vo
         'UPDATE kosync_progress SET dismissed = 1, rev = ? WHERE owner_id = ? AND book_id = ? AND dismissed = 0',
       )
       .run(context.rev(), context.ownerId, bookId);
+  },
+  'place.save': (context, { bookId, chapterId, offset, share, deviceId, deviceName }) => {
+    findBook(context, bookId);
+    checkChapterOf(context, chapterId, bookId);
+    context.db
+      .prepare(
+        `INSERT INTO reading_places (id, owner_id, book_id, chapter_id, offset, share, device_id, device_name, at, rev)
+         VALUES (:bookId, :ownerId, :bookId, :chapterId, :offset, :share, :deviceId, :deviceName, :at, :rev)
+         ON CONFLICT (id) DO UPDATE SET chapter_id = :chapterId, offset = :offset, share = :share,
+           device_id = :deviceId, device_name = :deviceName, at = :at, rev = :rev`,
+      )
+      .run({
+        bookId,
+        chapterId,
+        offset,
+        share,
+        deviceId,
+        deviceName,
+        ownerId: context.ownerId,
+        at: context.at,
+        rev: context.rev(),
+      });
+  },
+  'bookmark.add': (context, { bookmarkId, bookId, chapterId, offset, text }) => {
+    checkFree(context, 'bookmarks', bookmarkId);
+    findBook(context, bookId);
+    checkChapterOf(context, chapterId, bookId);
+    context.db
+      .prepare(
+        `INSERT INTO bookmarks (id, owner_id, book_id, chapter_id, offset, text, created_at, rev)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(bookmarkId, context.ownerId, bookId, chapterId, offset, text, context.at, context.rev());
+  },
+  'bookmark.delete': (context, { bookmarkId }) => {
+    check(context, 'bookmarks', bookmarkId);
+    update(context, 'bookmarks', bookmarkId, { deleted_at: context.at });
   },
   'settings.update': (context, { showUnreadTitles, pictures }) => {
     const { db, ownerId } = context;

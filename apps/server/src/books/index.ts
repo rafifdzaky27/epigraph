@@ -26,6 +26,7 @@ import { estimates } from './estimates';
 import { findSeries } from './find-series';
 import { toPassages } from './passages';
 import { changeSeries, chooseSeries, listSeries, placeBook } from './series';
+import { bookPicture, bookText } from './text';
 import { receiveUpload } from './upload';
 import { usageOf } from './usage';
 
@@ -499,6 +500,8 @@ export const bookRoutes = (app: App, services: Services): void => {
     findBook(services.db, ownerId, params.id);
     return usageOf(services, params.id);
   });
+  route(app, api.bookText, ({ ownerId, params }) => bookText(services, ownerId, params.id));
+  route(app, api.bookPicture, ({ ownerId, params }) => bookPicture(services, ownerId, params));
   route(app, api.confirmBook, ({ ownerId, params, body }) => {
     confirmBook(services, ownerId, params.id, body);
     return { bookId: params.id };

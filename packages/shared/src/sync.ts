@@ -14,6 +14,7 @@ import {
   Settings,
 } from './entities';
 import { Id } from './ids';
+import { Bookmark, ReadingPlace } from './reader';
 import { ServerStatus } from './status';
 
 /** Sent with every sync, so that Library and Settings work without an open book. */
@@ -34,6 +35,8 @@ export const BOOK_TYPES = [
   'note',
   'image',
   'position',
+  'place',
+  'bookmark',
 ] as const;
 
 export const SYNC_TYPES = [...LIBRARY_TYPES, ...BOOK_TYPES] as const;
@@ -41,6 +44,14 @@ export const SyncType = z.enum(SYNC_TYPES);
 export type SyncType = z.infer<typeof SyncType>;
 export type LibraryType = (typeof LIBRARY_TYPES)[number];
 export type BookType = (typeof BOOK_TYPES)[number];
+
+/**
+ * Which types a device knows. An app that is open during an update refuses the whole answer when it holds a type
+ * that it does not know, so it says its shape and newer types are left out. Raise it with every new type.
+ */
+export const SYNC_SHAPE = 2;
+/** The shape that brought each type. The others were there from the start. */
+export const SHAPE_OF_TYPE: Partial<Record<SyncType, number>> = { place: 2, bookmark: 2 };
 
 export const ENTITY_SCHEMAS = {
   settings: Settings,
@@ -55,6 +66,8 @@ export const ENTITY_SCHEMAS = {
   note: Note,
   image: Image,
   position: ReadingPosition,
+  place: ReadingPlace,
+  bookmark: Bookmark,
 } as const satisfies Record<SyncType, z.ZodType>;
 
 export type EntityMap = { [T in SyncType]: z.infer<(typeof ENTITY_SCHEMAS)[T]> };
@@ -78,6 +91,8 @@ export const SyncRow = z.discriminatedUnion('type', [
   upsert('note', Note),
   upsert('image', Image),
   upsert('position', ReadingPosition),
+  upsert('place', ReadingPlace),
+  upsert('bookmark', Bookmark),
 ]);
 export type SyncRow = z.infer<typeof SyncRow>;
 
@@ -89,6 +104,8 @@ export const SyncQuery = z.object({
   book: Id.optional(),
   /** The `rev` of the last sync with the same `book`. 0 asks for everything. */
   since: z.coerce.number().int().min(0).default(0),
+  /** See `SYNC_SHAPE`. The first released apps do not say it. */
+  shape: z.coerce.number().int().min(1).default(1),
 });
 export type SyncQuery = z.infer<typeof SyncQuery>;
 
