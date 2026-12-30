@@ -1,0 +1,50 @@
+/* Page colours of the reader. `epigraph` keeps those of the book. The sheets above the page inherit them. */
+[data-reader-theme] {
+  --color-sheet: color-mix(in srgb, var(--color-page) 91%, #ffffff);
+  --color-button: color-mix(in srgb, var(--color-page) 85%, #ffffff);
+  --color-touched: color-mix(in srgb, var(--color-accent) 24%, var(--color-page));
+}
+[data-reader-theme="sepia"] {
+  color-scheme: light;
+  --color-page: #f1e6d0;
+  --color-page-0: #f1e6d000;
+  --color-page-90: #f1e6d0e6;
+  --color-text: #33281b;
+  --color-text-soft: #6b5a42;
+  --color-title: #1d150b;
+  --color-accent: #844e0f;
+  --color-on-accent: #fffaf0;
+  --color-highlight: #dcc394;
+  --color-glass: #e4d6b9;
+  --color-glass-solid: #e4d6b9;
+  --color-line: #33281b2b;
+  --color-outline: #33281b66;
+  --color-track: #33281b4d;
+  --color-fill-12: #33281b12;
+  --color-fill-14: #33281b14;
+  --color-sheet: #e8dbbf;
+  --color-button: #dccdab;
+  --color-touched: #dbc698;
+}
+[data-reader-theme="light"] {
+  color-scheme: light;
+  --color-page: #fcfbf8;
+  --color-page-0: #fcfbf800;
+  --color-page-90: #fcfbf8e6;
+  --color-text: #24201b;
+  --color-text-soft: #665e54;
+  --color-title: #14110d;
+  --color-accent: #844e0f;
+  --color-on-accent: #fffaf0;
+  --color-highlight: #ead9bd;
+  --color-glass: #efece6;
+  --color-glass-solid: #efece6;
+  --color-line: #24201b24;
+  --color-outline: #24201b59;
+  --color-track: #24201b40;
+  --color-fill-12: #24201b12;
+  --color-fill-14: #24201b14;
+  --color-sheet: #f1eee8;
+  --color-button: #e4dfd6;
+  --color-touched: #ecdcc2;
+}

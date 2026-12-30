@@ -79,7 +79,10 @@ export const ReadingPlace = z.object({
 export type ReadingPlace = z.infer<typeof ReadingPlace>;
 
 /** What a device remembers itself about the page that it showed last. */
-export const LocalPlace = ReadingPlace.pick({ chapterId: true, offset: true, share: true, at: true });
+export const LocalPlace = ReadingPlace.pick({ chapterId: true, offset: true, share: true, at: true }).extend({
+  /** Page of the book as this screen shows it. */
+  page: z.number().int().positive().optional(),
+});
 export type LocalPlace = z.infer<typeof LocalPlace>;
 
 export const Bookmark = z.object({

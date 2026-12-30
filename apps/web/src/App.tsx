@@ -10,6 +10,7 @@ const screens: Record<ScreenName, () => Promise<{ default: ComponentType }>> = {
   library: () => import('./screens/library'),
   addBook: () => import('./screens/add-book'),
   bookHome: () => import('./screens/book-home'),
+  reader: () => import('./screens/reader'),
   storySoFar: () => import('./screens/story-so-far'),
   chapters: () => import('./screens/chapters'),
   chapterRecap: () => import('./screens/chapter-recap'),

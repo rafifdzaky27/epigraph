@@ -15,6 +15,7 @@ const addresses: Record<ScreenName, string> = {
   library: paths.library(),
   addBook: paths.addBook(),
   bookHome: paths.bookHome(book),
+  reader: paths.reader(book),
   chapters: paths.chapters(book),
   chapterRecap: paths.chapterRecap(book, fixtureIds.chapter(1)),
   ask: paths.ask(book, 'Who is it?'),

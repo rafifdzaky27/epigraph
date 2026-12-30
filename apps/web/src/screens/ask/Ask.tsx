@@ -3,7 +3,6 @@ import {
   chapterLabel,
   furthestRead,
   type Id,
-  newId,
   readChapters,
   scopeSentence,
 } from '@epigraph/shared';
@@ -26,16 +25,8 @@ import {
 } from '../../ui';
 import { Exchange, UnsentExchange } from '../message';
 import styles from './ask.module.css';
-import {
-  dropUnsent,
-  placeOf,
-  putUnsent,
-  rememberSuggested,
-  suggestedDeps,
-  type Unsent,
-  useQuestionDraft,
-  useUnsent,
-} from './storage';
+import { useSending } from './sending';
+import { dropUnsent, placeOf, suggestedDeps, type Unsent, useQuestionDraft } from './storage';
 
 /** The newest exchange is brought into view when the screen opens and when a question is added. */
 const useShowNewest = (newest: string | undefined, count: number) => {
@@ -58,7 +49,7 @@ const Conversation = ({ bookId, view, chapters }: { bookId: Id; view: AskView; c
   const session = useSession();
   const status = useStatus();
   const place = placeOf(session?.user.id ?? '', bookId);
-  const unsent = useUnsent(place);
+  const { unsent, send } = useSending(place, view);
   const draft = useQuestionDraft(bookId, chapters);
   const fill = (text: string, deps: Id[] = []) =>
     draft.save([draft.value, text].filter(Boolean).join(' '), [...draft.deps, ...deps]);
@@ -77,30 +68,7 @@ const Conversation = ({ bookId, view, chapters }: { bookId: Id; view: AskView; c
     setParams({}, { replace: true });
   });
 
-  const arrived = (entry: Unsent) =>
-    view.questions.find((question) => question.text === entry.text && !entry.knownIds.includes(question.id));
-  const waiting = unsent.filter((entry) => !arrived(entry) && isTicked(entry.deps));
-  useEffect(() => {
-    for (const entry of unsent) {
-      const question = arrived(entry);
-      if (!question) continue;
-      if (entry.deps) rememberSuggested(place, question.id, entry.deps);
-      dropUnsent(place, entry.key);
-    }
-  });
-
-  const send = (text: string, deps?: Id[], key: string = newId()) => {
-    const knownIds = view.questions.map((question) => question.id);
-    const entry = { key, text, knownIds, sending: true, ...(deps && { deps }) };
-    putUnsent(place, entry);
-    view.ask(text).then(
-      (question) => {
-        if (deps) rememberSuggested(place, question.id, deps);
-        dropUnsent(place, key);
-      },
-      () => putUnsent(place, { ...entry, sending: false }),
-    );
-  };
+  const waiting = unsent.filter((entry) => isTicked(entry.deps));
 
   const edit = (entry: Unsent) => {
     fill(entry.text, entry.deps);

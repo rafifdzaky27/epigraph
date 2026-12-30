@@ -1,10 +1,10 @@
 import type { Chapter } from '@epigraph/shared';
 import { allOrds, fixtureIds, tinyNovelRows } from '@epigraph/shared/fixtures/tiny-novel';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { useBookImport, useRefusedTexts } from '../../data';
+import { saveLocalPlace, useBookImport, useRefusedTexts } from '../../data';
 import { fixtureStore, rowsFrom } from '../../data/fixture';
 import { paths, patterns } from '../../routes';
 import { Ask } from '../ask/Ask';
@@ -35,7 +35,10 @@ vi.mock('../../data', async (original) => {
   };
 });
 
-beforeEach(() => fixtureStore.reset(rowsAt(9)));
+beforeEach(() => {
+  localStorage.clear();
+  fixtureStore.reset(rowsAt(9));
+});
 
 it('ticks the next chapter and moves on to the one after it', async () => {
   open();
@@ -45,13 +48,57 @@ it('ticks the next chapter and moves on to the one after it', async () => {
   expect(screen.getByText('Chapter 9 of 12')).toBeInTheDocument();
 });
 
-it('offers only the first chapter when nothing is read', () => {
+const readButton = () => screen.getByRole('link', { name: /reading|Read again/ });
+
+it('offers the book itself when nothing is read, and the chapters to someone who began elsewhere', () => {
   fixtureStore.reset(rowsFrom(tinyNovelRows({ read: [] })));
   open();
-  expect(screen.getByText('Nothing read yet')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Mark the Prologue as read' })).toBeInTheDocument();
+  expect(screen.getByText('Not started yet')).toBeInTheDocument();
+  expect(readButton()).toHaveTextContent('Start reading');
+  expect(readButton()).toHaveAttribute('href', paths.reader(fixtureIds.book));
+  expect(screen.getByRole('link', { name: 'I have already read some of it' })).toHaveAttribute(
+    'href',
+    paths.chapters(fixtureIds.book),
+  );
+  expect(screen.queryByRole('button', { name: /^Mark/ })).toBeNull();
   expect(screen.queryByRole('textbox')).toBeNull();
-  expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
+  expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('What you will find here');
+});
+
+it('names the page where the reader stopped, until a later chapter is ticked', async () => {
+  open();
+  expect(readButton()).toHaveTextContent('Continue readingChapter 9');
+  const at = new Date().toISOString();
+  saveLocalPlace(fixtureIds.book, {
+    chapterId: fixtureIds.chapter(10),
+    offset: 5,
+    share: 0.6,
+    page: 1812,
+    at,
+  });
+  cleanup();
+  open();
+  expect(readButton()).toHaveTextContent('Chapter 9, page 1,812');
+  // Two chapters more on paper, so the page says nothing about where the reader is now.
+  await userEvent.click(screen.getByRole('button', { name: 'Mark Chapter 9 as read' }));
+  const later = { ...chapterAt(11), read: true, readAt: new Date(Date.now() + 60_000).toISOString() };
+  const rows = fixtureStore.rows();
+  rows.chapter.set(later.id, later);
+  fixtureStore.reset(rows);
+  cleanup();
+  open();
+  expect(readButton()).not.toHaveTextContent('page');
+});
+
+it('offers a finished book from its beginning', () => {
+  const rows = rowsAt(15);
+  for (const chapter of rows.chapter.values()) rows.chapter.set(chapter.id, { ...chapter, read: true });
+  fixtureStore.reset(rows);
+  open();
+  expect(screen.getByText('You have read all 12 chapters')).toBeInTheDocument();
+  expect(readButton()).toHaveTextContent('Read againFrom the Prologue');
+  expect(readButton()).toHaveAttribute('href', paths.reader(fixtureIds.book, fixtureIds.chapter(0)));
+  expect(screen.getByRole('link', { name: 'Ask about anything in the book' })).toBeInTheDocument();
 });
 
 const suggestReading = () => {

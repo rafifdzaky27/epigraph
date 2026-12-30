@@ -8,6 +8,7 @@ import { type Tab, useRouteFrame } from './route-frame';
 const NAMES: Partial<Record<ScreenName, string>> = {
   library: 'Library',
   bookHome: 'Home',
+  reader: 'Reading',
   storySoFar: 'The story so far',
   chapters: 'Chapters',
   chapterRecap: 'Recap',

@@ -5,6 +5,7 @@ import {
   completeMarks,
   furthestRead,
   type Id,
+  nextToRead,
   readChapters,
 } from '@epigraph/shared';
 import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
@@ -114,7 +115,7 @@ const Previously = ({ bookId, chapters, hasEarlier }: SectionProps & { hasEarlie
   const hasNews = chapters.some(({ read, recapState }) => read && !['none', 'ready'].includes(recapState));
   if (!latest && !hasNews) return null;
   return (
-    <Section title="Previously on">
+    <Section title={nextToRead(chapters) ? 'Previously on' : 'The last chapters'}>
       <RecapProgress bookId={bookId} chapters={chapters} />
       {paragraphs.map(({ chapter, value }) => (
         <div key={chapter.id} className={styles.chapter}>
@@ -275,6 +276,15 @@ export const Sections = ({ bookId, chapters }: SectionProps) => {
   const now = useNow({ bookId, chapters });
   const earlier = useStorySoFar(bookId)?.at(-1);
   const isBeginning = readChapters(chapters).length < FIRST_CHAPTERS;
+  if (!furthestRead(chapters) && !earlier) {
+    return (
+      <Section title="What you will find here">
+        <p className="t-body">
+          Recaps, cards and mysteries appear here chapter by chapter, as you mark them as read.
+        </p>
+      </Section>
+    );
+  }
   return (
     <>
       {earlier && isBeginning && <StorySoFar bookId={bookId} latest={earlier} />}

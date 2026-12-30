@@ -1,14 +1,16 @@
 import { type Book, type Chapter, chapterLabel, furthestRead, nextToRead } from '@epigraph/shared';
 import { ArrowUpIcon } from '@phosphor-icons/react/dist/csr/ArrowUp';
 import { BookBookmarkIcon } from '@phosphor-icons/react/dist/csr/BookBookmark';
+import { BookOpenIcon } from '@phosphor-icons/react/dist/csr/BookOpen';
 import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
 import { ImageIcon } from '@phosphor-icons/react/dist/csr/Image';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { imageSource, useLibrary, useOps, useSession, useSuggestion } from '../../data';
+import { imageSource, localPlace, useLibrary, useOps, usePlace, useSession, useSuggestion } from '../../data';
 import { paths } from '../../routes';
 import { Button, CoverPicture, cx, openKeyboard, QuietLine, ReadingLine, StatusMessage } from '../../ui';
 import { useQuestionDraft } from '../ask/storage';
+import { lastPlace } from '../reader/start';
 import styles from './book-home.module.css';
 import { ChangePicture } from './ChangePicture';
 import { chapterInSentence, positionLabel } from './position';
@@ -49,7 +51,7 @@ const AskLink = ({ book, chapters, label }: { book: Book; chapters: readonly Cha
         openKeyboard(draft.value ?? '', (text) => (text ? draft.save(text, draft.deps) : draft.clear()));
       }}
     >
-      {`Ask about anything up to ${label}`}
+      {`Ask about anything ${label}`}
       <ArrowUpIcon size={21} weight="bold" aria-hidden />
     </Link>
   );
@@ -110,10 +112,17 @@ const NextStep = ({ book, chapters }: { book: Book; chapters: readonly Chapter[]
     );
   }
   const next = nextToRead(chapters);
+  if (!furthestRead(chapters)) {
+    return (
+      <Button variant="outline" fullWidth to={paths.chapters(book.id)}>
+        I have already read some of it
+      </Button>
+    );
+  }
   return (
     <>
       {next && (
-        <Button variant="main" icon={CheckIcon} onClick={() => tick([next])}>
+        <Button variant="outline" fullWidth icon={CheckIcon} onClick={() => tick([next])}>
           {`Mark ${chapterInSentence(next)} as read`}
         </Button>
       )}
@@ -122,7 +131,35 @@ const NextStep = ({ book, chapters }: { book: Book; chapters: readonly Chapter[]
   );
 };
 
-/** Picture, title, position, and the two things a reader comes for: ticking a chapter and asking. */
+/** The way into the book. It names the place where the reader opens. */
+const ReadButton = ({ book, chapters }: { book: Book; chapters: readonly Chapter[] }) => {
+  const place = lastPlace(chapters, localPlace(book.id), usePlace(book.id));
+  const at = chapters.find(({ id }) => id === place?.chapterId);
+  const next = nextToRead(chapters);
+  const [first] = chapters;
+  const isFinished = !next && (!at || at.id === chapters.at(-1)?.id);
+  const page = place && 'page' in place && place.page ? `, page ${place.page.toLocaleString('en')}` : '';
+  const chapter = at ?? next;
+  const [title, detail] = isFinished
+    ? ['Read again', first && `From ${chapterInSentence(first)}`]
+    : place || furthestRead(chapters)
+      ? ['Continue reading', chapter && `${chapterLabel(chapter)}${page}`]
+      : ['Start reading', undefined];
+  return (
+    <Link
+      to={paths.reader(book.id, isFinished ? first?.id : undefined)}
+      className={cx(styles.read, !detail && styles.short)}
+    >
+      <BookOpenIcon size={26} aria-hidden />
+      <span>
+        <strong>{title}</strong>
+        {detail && <small>{detail}</small>}
+      </span>
+    </Link>
+  );
+};
+
+/** Picture, title, position, and what a reader comes for: the book, ticking a chapter and asking. */
 export const BookBlock = ({ book, chapters }: { book: Book; chapters: readonly Chapter[] }) => {
   const [choosing, setChoosing] = useState(false);
   const title = useTitleSize(book.title);
@@ -174,9 +211,14 @@ export const BookBlock = ({ book, chapters }: { book: Book; chapters: readonly C
           )}
           <ReadingLine read={book.chaptersRead} total={book.chaptersTotal} label={position} />
           <div className={styles.actions}>
+            <ReadButton book={book} chapters={chapters} />
             <NextStep book={book} chapters={chapters} />
             {last && session?.features.ask !== false && (
-              <AskLink book={book} chapters={chapters} label={chapterInSentence(last)} />
+              <AskLink
+                book={book}
+                chapters={chapters}
+                label={nextToRead(chapters) ? `up to ${chapterInSentence(last)}` : 'in the book'}
+              />
             )}
           </div>
         </>
