@@ -57,20 +57,22 @@ import { lineAt, offsetAtPoint } from './measure';
 import { indexNames, newNameAt } from './names';
 import { PagedView } from './PagedView';
 import { PageIsDark } from './Picture';
-import { type Measured, pageInChapter, placeOfPage, shareOf, useBookPages } from './pages';
+import { type Measured, pageInChapter, shareOf, useBookPages } from './pages';
 import './themes.css';
 import styles from './reader.module.css';
 import { ScrolledView } from './ScrolledView';
 import { type Picked, SelectionMenu } from './SelectionMenu';
 import { SettingsPanel } from './SettingsPanel';
 import { FONTS, type ReaderSettings, useReaderSettings } from './settings';
-import { type Goal, hasSelection, type Seen, type Tapped, type ViewHandle } from './view';
+import { clearSelection, type Goal, hasSelection, type Seen, type Tapped, type ViewHandle } from './view';
 
 /** The server gets the place this often at most. The device itself knows every page. */
 const REPORT_MS = 30_000;
 /** From this width on a panel lies over one side of the pages. Their text stays where it is. */
 const BESIDE_FROM = 1000;
 const BESIDE = 360;
+/** The second tap of a double tap selects the word, when its card is already open. */
+const DOUBLE_TAP_MS = 700;
 
 type Open =
   | { type: 'card'; cardId: Id; word: string }
@@ -435,6 +437,23 @@ export const Reading = ({ bookId, title, text, rows, start, further: isElsewhere
   };
 
   const isCovered = viewing !== null || (open !== null && !isBeside);
+  const isOpen = viewing !== null || open !== null;
+  // Words that are selected by accident while something opens would stay selected below it. iOS then draws the handles
+  // over the sheet and keeps every tap for itself.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: again for everything that opens.
+  useEffect(() => {
+    if (!isOpen) return;
+    const since = performance.now();
+    const clear = () => {
+      const node = document.getSelection()?.anchorNode;
+      if (!node || !stage.current?.contains(node)) return;
+      if (isCovered || performance.now() - since < DOUBLE_TAP_MS) clearSelection();
+    };
+    clear();
+    document.addEventListener('selectionchange', clear);
+    return () => document.removeEventListener('selectionchange', clear);
+  }, [isOpen, isCovered, open]);
+
   const keys = useRef<(event: KeyboardEvent) => void>(() => undefined);
   keys.current = (event) => {
     if (isCovered || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -496,6 +515,7 @@ export const Reading = ({ bookId, title, text, rows, start, further: isElsewhere
       className={cx(styles.reader, isMouse && styles.withMouse)}
       data-reader-theme={theme}
       data-panel={isPanelLeft ? 'left' : 'right'}
+      data-covered={isCovered || undefined}
       style={
         {
           '--size': `${layout.fontSize}px`,
@@ -574,10 +594,6 @@ export const Reading = ({ bookId, title, text, rows, start, further: isElsewhere
                 if (!back) return;
                 setGoal({ ...back });
                 setBack(null);
-              }}
-              onPage={(wanted) => {
-                const to = placeOfPage(chapters, pages, wanted);
-                if (to) jump(to);
               }}
               onAsk={canAsk ? () => show({ type: 'ask', subject: null }) : undefined}
             />

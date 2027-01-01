@@ -4,7 +4,6 @@ import { ChatCircleIcon } from '@phosphor-icons/react/dist/csr/ChatCircle';
 import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
 import { TextAaIcon } from '@phosphor-icons/react/dist/csr/TextAa';
 import { XIcon } from '@phosphor-icons/react/dist/csr/X';
-import { type CSSProperties, useState } from 'react';
 import { cx, IconButton } from '../../ui';
 import styles from './reader.module.css';
 
@@ -52,51 +51,20 @@ interface BottomBarProps {
   /** The page of the place before the last jump. */
   back: number | null;
   onBack(): void;
-  onPage(page: number): void;
   /** Left out where asking is not possible. */
   onAsk: (() => void) | undefined;
 }
 
-export const BottomBar = ({ page, across, total, back, onBack, onPage, onAsk }: BottomBarProps) => {
-  /** While the finger is on the slider. The book only opens there when it lets go. */
-  const [wanted, setWanted] = useState<number | null>(null);
-  const at = Math.min(total, wanted ?? page);
-  const go = () => {
-    if (wanted !== null && wanted !== page) onPage(wanted);
-    setWanted(null);
-  };
-  return (
-    <footer className={styles.bottomBar}>
-      {back !== null && (
-        <IconButton
-          icon={ArrowUUpLeftIcon}
-          size={21}
-          label={`Back to page ${number(back)}`}
-          onClick={onBack}
-        />
-      )}
-      <div className={styles.slider}>
-        <input
-          type="range"
-          aria-label="Page"
-          aria-valuetext={pageText(at, across, total)}
-          min={1}
-          max={Math.max(1, total)}
-          step={1}
-          value={at}
-          style={{ '--share': `${total > 1 ? ((at - 1) / (total - 1)) * 100 : 0}%` } as CSSProperties}
-          onChange={(event) => setWanted(Number(event.target.value))}
-          onPointerUp={go}
-          onKeyUp={go}
-          onBlur={go}
-        />
-        <p>{pageText(at, across, total)}</p>
-      </div>
-      {onAsk && (
-        <span className={styles.ask}>
-          <IconButton icon={ChatCircleIcon} size={23} label="Ask" onClick={onAsk} />
-        </span>
-      )}
-    </footer>
-  );
-};
+export const BottomBar = ({ page, across, total, back, onBack, onAsk }: BottomBarProps) => (
+  <footer className={styles.bottomBar}>
+    <p>{pageText(Math.min(total, page), across, total)}</p>
+    {back !== null && (
+      <IconButton icon={ArrowUUpLeftIcon} size={21} label={`Back to page ${number(back)}`} onClick={onBack} />
+    )}
+    {onAsk && (
+      <span className={styles.ask}>
+        <IconButton icon={ChatCircleIcon} size={23} label="Ask" onClick={onAsk} />
+      </span>
+    )}
+  </footer>
+);

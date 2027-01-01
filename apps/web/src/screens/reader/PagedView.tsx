@@ -13,19 +13,28 @@ import { Flow } from './Flow';
 import type { Layout } from './layout';
 import { boxOfOffset, firstOffset } from './measure';
 import styles from './reader.module.css';
-import { type Goal, hasSelection, type Tapped, type ViewProps } from './view';
+import { clearSelection, type Goal, hasSelection, type Tapped, type ViewProps } from './view';
 
 /** Before this many pixels nobody can tell a swipe from a tap. */
 const START = 8;
 /** Letting go after this many pixels turns the page, and so does a shorter flick. */
-const FAR = 56;
+const FAR = 40;
 const FAST = 0.35;
+/** A touch that lasts longer is a long press. */
+const TAP_MS = 350;
 /** For a page that slides, where the reader wants less motion or the next page is not laid out yet. */
 const SLIDE_MS = 240;
-/** For a sheet that turns over completely. */
-const CURL_MS = 460;
+/** For a sheet that turns over completely. One that is let go goes on as fast as the finger was, within these. */
+const CURL_MS = 300;
+const CURL_MIN_MS = 140;
+/** A sheet follows the finger: its fold where one page shows, its edge where two do. */
+const FOLLOW = { fold: 2, edge: 1.25 };
+/** The screen learns of the new page when the sheet lies still, and after the last of several quick turns. */
+const SETTLE_MS = 50;
 /** Copies for the next turn are made when the reader has been still for so long. */
-const PREPARE_MS = 450;
+const PREPARE_MS = 200;
+/** The same for the chapters beside this one, which take longer. */
+const CENTRE_MS = 380;
 /** How much the fold leans when no finger holds the sheet, as from its lower corner. */
 const LEAN = -0.09;
 /** Here iOS starts its own swipe back, which would leave the book. */
@@ -67,6 +76,8 @@ interface Turning {
   lean: number;
   frame: number;
 }
+
+const followOf = ({ size }: Turning) => (size.spine > 0 ? FOLLOW.edge : FOLLOW.fold);
 
 const likesMotion = () => window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches ?? false;
 
@@ -126,8 +137,8 @@ export const PagedView = ({
   const paper = useRef<HTMLDivElement>(null);
   const curl = useRef<Curl>(null);
   const turning = useRef<Turning>(null);
-  /** The text looks different from its copies. */
-  const isStale = useRef(false);
+  /** Chapters that look different from their copies. */
+  const stale = useRef(new Set<Id>());
   const shown = useRef(at);
   if (last.goal !== goal) {
     setLast({ goal, measureKey });
@@ -215,7 +226,7 @@ export const PagedView = ({
   useEffect(() => {
     if (centre === at.chapterId) return;
     // Laying out a chapter takes a moment, which a moving page would show.
-    const timer = setTimeout(() => setCentre(at.chapterId), CURL_MS + 80);
+    const timer = setTimeout(() => setCentre(at.chapterId), CENTRE_MS);
     return () => clearTimeout(timer);
   }, [centre, at.chapterId]);
 
@@ -223,13 +234,16 @@ export const PagedView = ({
   const count = known[at.chapterId] ?? 1;
   const beforeId = at.turn === 0 ? chapters[here - 1]?.chapterId : undefined;
   const afterId = isAcross && at.turn >= count - 1 ? chapters[here + 1]?.chapterId : undefined;
+  const forgetStale = () => {
+    curl.current?.forget(stale.current);
+    stale.current.clear();
+  };
   const prepare = useRef(() => {});
   prepare.current = () => {
     if (!curl.current || turning.current || at.wanted !== null) return;
-    if (isStale.current) curl.current.forget();
-    isStale.current = false;
+    forgetStale();
     const front = beforeId ? [at.chapterId, beforeId] : [at.chapterId];
-    curl.current.prepare({ front, back: isAcross ? [at.chapterId, ...(afterId ? [afterId] : [])] : front });
+    curl.current.prepare({ front, back: isAcross ? [at.chapterId, ...(afterId ? [afterId] : [])] : [] });
   };
   useEffect(() => {
     const sheet = paper.current;
@@ -238,11 +252,17 @@ export const PagedView = ({
     curl.current = createCurl(sheet, text);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const observer = new MutationObserver((changes) => {
-      // The strip and the places of the chapters on it move with every turn. That changes no page.
-      const isOfText = ({ type, target }: MutationRecord) =>
-        target !== text && (type !== 'attributes' || target.parentElement !== text);
-      if (!changes.some(isOfText)) return;
-      isStale.current = true;
+      const before = stale.current.size;
+      for (const { type, target, attributeName } of changes) {
+        // The strip and the places of the chapters on it move with every turn. That changes no page, and a copy never
+        // shows which name is open.
+        if (target === text || attributeName === 'data-open') continue;
+        if (type === 'attributes' && target.parentElement === text) continue;
+        const element = target instanceof Element ? target : target.parentElement;
+        const flow = element?.closest('section')?.querySelector<HTMLElement>('[data-flow]');
+        if (flow?.dataset.flow) stale.current.add(flow.dataset.flow);
+      }
+      if (stale.current.size === before) return;
       clearTimeout(timer);
       timer = setTimeout(() => prepare.current(), PREPARE_MS);
     });
@@ -250,6 +270,7 @@ export const PagedView = ({
     return () => {
       observer.disconnect();
       clearTimeout(timer);
+      clearTimeout(settling.current);
       if (turning.current) cancelAnimationFrame(turning.current.frame);
       turning.current = null;
       sheet.replaceChildren();
@@ -278,6 +299,7 @@ export const PagedView = ({
   };
   const placeOnStrip = ({ origin, turn: turns }: At) => origin + turns * layout.step;
 
+  const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** Puts the sheet away. The page that was chosen lies there already. */
   const finish = () => {
     const now = turning.current;
@@ -287,19 +309,27 @@ export const PagedView = ({
     move(placeOnStrip(shown.current), false);
     curl.current?.end();
     stage.current?.closest('main')?.removeAttribute('data-turning');
+    // Finding out what stands on the page takes longer than one frame, so it waits for a pause.
+    settling.current = setTimeout(() => setAt(shown.current), SETTLE_MS);
   };
 
   /** Lifts a sheet. Null where the page has to slide instead. */
   const lift = (by: 1 | -1): Turning | null => {
     finish();
+    clearTimeout(settling.current);
     const now = shown.current;
     const to = nextOf(now, by);
-    if (!curl.current || !to || to.wanted !== null || now.wanted !== null) return null;
-    if (isStale.current) curl.current.forget();
-    isStale.current = false;
+    if (!curl.current || !to || to.wanted !== null || now.wanted !== null) {
+      setAt(now);
+      return null;
+    }
+    forgetStale();
     const [ahead, behind] = by > 0 ? [now, to] : [to, now];
     const size = curl.current.begin(ahead, isAcross ? behind : null, layout);
-    if (!size) return null;
+    if (!size) {
+      setAt(now);
+      return null;
+    }
     const edge = by > 0 ? size.width : 2 * size.spine - size.width;
     turning.current = { by, to, size, edge, lean: LEAN, frame: 0 };
     curl.current.draw(edge, LEAN);
@@ -308,22 +338,24 @@ export const PagedView = ({
     return turning.current;
   };
 
-  /** Lets the sheet fall on one side. */
-  const letFall = (isAhead: boolean) => {
+  /** Lets the sheet fall on one side. `speed` is how fast its edge was moving there, in pixels a millisecond. */
+  const letFall = (isAhead: boolean, speed = 0) => {
     const now = turning.current;
     if (!now) return;
     const { width, spine } = now.size;
     const from = now.edge;
     const end = isAhead ? width : 2 * spine - width;
-    const time = 160 + (CURL_MS - 160) * Math.min(1, Math.abs(end - from) / (2 * (width - spine)));
+    const way = Math.abs(end - from);
+    const most = CURL_MIN_MS + (CURL_MS - CURL_MIN_MS) * Math.min(1, way / (2 * (width - spine)));
+    // The curve below starts three times as fast as its average.
+    const time = Math.max(CURL_MIN_MS, Math.min(most, speed > 0 ? (3 * way) / speed : most));
     let start: number | undefined;
     const step = (at: number) => {
       start ??= at;
       const share = Math.min(1, (at - start) / time);
       if (share >= 1) return finish();
       // Quick at first, as the finger was, and slow where it lands.
-      const eased = share < 0.5 ? 2 * share * share : 1 - (2 - 2 * share) ** 2 / 2;
-      now.edge = from + (end - from) * (eased * 0.6 + (1 - (1 - share) ** 3) * 0.4);
+      now.edge = from + (end - from) * (1 - (1 - share) ** 3);
       curl.current?.draw(now.edge, now.lean);
       now.frame = requestAnimationFrame(step);
     };
@@ -342,8 +374,10 @@ export const PagedView = ({
     const sheet = lift(by);
     const to = sheet?.to ?? nextOf(shown.current, by);
     if (!to) return false;
-    go(to);
-    if (sheet) letFall(by < 0);
+    if (sheet) {
+      shown.current = to;
+      letFall(by < 0);
+    } else go(to);
     return true;
   };
   useImperativeHandle(ref, () => ({ turn: (by) => void turn(by) }));
@@ -361,7 +395,15 @@ export const PagedView = ({
   /** The click that some browsers send after a swipe is none. */
   const wasSwipe = useRef(false);
 
+  /** Words were selected before the finger came down. The tap is for them then. */
+  const hadSelection = useRef(false);
+
   const tap = (tapped: Tapped) => {
+    if (hadSelection.current) {
+      hadSelection.current = false;
+      clearSelection();
+      return;
+    }
     if (!onTap(tapped)) onToggleBars();
   };
 
@@ -379,6 +421,7 @@ export const PagedView = ({
 
   const down = (event: PointerEvent) => {
     wasSwipe.current = false;
+    hadSelection.current = hasSelection();
     // A mouse selects text by dragging. It has the edges, the wheel and the keys.
     if (!event.isPrimary || event.pointerType === 'mouse') {
       touch.current = null;
@@ -416,12 +459,9 @@ export const PagedView = ({
       if (!sheet) return;
       const { width, height, spine } = sheet.size;
       const box = stage.current?.getBoundingClientRect();
-      const start = from.x - (box?.left ?? 0);
       const middle = height / 2;
       const top = from.y - (box?.top ?? 0);
-      // The sheet is nearly over when the finger has crossed the window, wherever it started.
-      const room = Math.max(width * 0.4, sheet.by > 0 ? start : width - start);
-      const way = Math.min(1, (Math.max(0, -by * sheet.by) / room) * 0.85) * 2 * (width - spine);
+      const way = Math.min(2 * (width - spine), Math.max(0, -by * sheet.by) * followOf(sheet));
       sheet.edge = sheet.by > 0 ? width - way : 2 * spine - width + way;
       // Held at a corner it leans, and more when the finger goes up or down.
       sheet.lean = ((middle - top) / middle) * 0.14 + ((event.clientY - from.y) / height) * 0.45;
@@ -440,18 +480,21 @@ export const PagedView = ({
     if (from?.id !== event.pointerId) return;
     touch.current = null;
     if (!from.isMoving) {
+      // A tap on the selected words themselves sends no click. A long press is not one, it selects.
+      if (isLetGo && hadSelection.current && event.timeStamp - from.at < TAP_MS) clearSelection();
       if (isLetGo && from.isSystem) tap(event);
       return;
     }
     const by = event.clientX - from.x;
-    const isFast = Math.abs(by) / Math.max(1, event.timeStamp - from.at) > FAST;
+    const speed = Math.abs(by) / Math.max(1, event.timeStamp - from.at);
+    const isFast = speed > FAST;
     const sheet = turning.current;
     if (from.isHeld) {
       if (!sheet) return;
       const way = -by * sheet.by;
       const isOver = isLetGo && way > 0 && (way > FAR || isFast);
-      if (isOver) go(sheet.to);
-      letFall(isOver ? sheet.by < 0 : sheet.by > 0);
+      if (isOver) shown.current = sheet.to;
+      letFall(isOver ? sheet.by < 0 : sheet.by > 0, isOver ? speed * followOf(sheet) : 0);
       return;
     }
     const isTurned = isLetGo && (Math.abs(by) > FAR || isFast) && turn(by < 0 ? 1 : -1);

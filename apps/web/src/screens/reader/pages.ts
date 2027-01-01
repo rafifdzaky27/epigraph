@@ -114,21 +114,6 @@ export const useBookPages = (bookId: Id, chapters: readonly ChapterPages[], layo
   return { pages, report };
 };
 
-/** The place that a page of the book number stands for, from 1. */
-export const placeOfPage = (
-  chapters: readonly ChapterPages[],
-  pages: BookPages,
-  page: number,
-): { chapterId: Id; offset: number } | null => {
-  const chapter = chapters.findLast(({ chapterId }) => pages.before(chapterId) < page) ?? chapters[0];
-  if (!chapter) return null;
-  const within = page - 1 - pages.before(chapter.chapterId);
-  const start = pages.startsOf(chapter.chapterId)?.[within];
-  if (start !== undefined) return { chapterId: chapter.chapterId, offset: start };
-  const share = Math.max(0, within / pages.of(chapter.chapterId));
-  return { chapterId: chapter.chapterId, offset: Math.round(share * lengthOf(chapter.pieces)) };
-};
-
 /** The page inside a chapter that a place is on, from 1. */
 export const pageInChapter = (chapter: ChapterPages, pages: BookPages, offset: number): number => {
   const starts = pages.startsOf(chapter.chapterId);
