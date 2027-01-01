@@ -33,6 +33,7 @@ const SHA256 = /^[0-9a-f]{64}$/;
 const UNREFERENCED = `
   SELECT id FROM files WHERE created_at < ?
   EXCEPT SELECT file_id FROM books
+  EXCEPT SELECT spine_file_id FROM books
   EXCEPT SELECT blur_file_id FROM images
   EXCEPT SELECT thumb_file_id FROM images
   EXCEPT SELECT screen_file_id FROM images

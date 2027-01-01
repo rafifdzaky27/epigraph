@@ -351,6 +351,19 @@ export const AiStory = z.object({
 });
 export type AiStory = z.infer<typeof AiStory>;
 
+/** Where photos show the spine of a book, the best one first. */
+export const AiSpine = z.object({
+  spines: z.array(
+    z.object({
+      photo: z.string().describe('The key of the photo'),
+      isSameDesign: z.boolean(),
+      corners: z.array(z.object({ x: z.number(), y: z.number() })).describe('Four, in any order'),
+      head: z.enum(['top', 'right', 'bottom', 'left']),
+    }),
+  ),
+});
+export type AiSpine = z.infer<typeof AiSpine>;
+
 export const AI_SCHEMAS = {
   recap: AiRecap,
   audit: AiAudit,
@@ -363,6 +376,7 @@ export const AI_SCHEMAS = {
   review: AiReview,
   terms: AiTerms,
   story: AiStory,
+  book_spine: AiSpine,
 } as const;
 
 export type AiTask = keyof typeof AI_SCHEMAS;

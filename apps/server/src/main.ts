@@ -10,11 +10,13 @@ import { createFileStore } from './files/index';
 import { createJobQueue, type JobHandler } from './jobs/index';
 import { CodexPainter } from './pictures/codex';
 import {
+  planSpines,
   resumePictureWork,
   runBookImagesJob,
   runGenerateJob,
   runRecapPicturesJob,
   runSearchJob,
+  runSpineJob,
 } from './pictures/index';
 import {
   completeClues,
@@ -37,6 +39,7 @@ const handlers: Record<JobKind, JobHandler> = {
   picture_search: runSearchJob,
   picture_generate: runGenerateJob,
   book_images: runBookImagesJob,
+  book_spine: runSpineJob,
 };
 
 const config = loadConfig();
@@ -63,6 +66,7 @@ planTies(services);
 planOutdated(services);
 planNextChapter(services);
 resumeStories(services);
+planSpines(services);
 services.jobs.start(handlers);
 
 const cleanUp = () => services.files.cleanUp(db).catch((error) => console.error(error));

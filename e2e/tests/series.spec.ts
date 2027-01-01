@@ -99,8 +99,11 @@ test('a series grows out of order, with a novella between two books', async ({ p
     .click();
   await goTo(page, 'Ask');
   await page.getByRole('textbox', { name: 'Ask about anything you have read' }).fill(question);
+  // The question shows at once. Opening the page again before it has left would lose it.
+  const sent = page.waitForResponse((response) => response.request().method() === 'POST' && response.ok());
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByRole('heading', { name: question })).toBeVisible();
+  await sent;
   await page.goto('/');
   await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('link', { name: 'Library' }).click();

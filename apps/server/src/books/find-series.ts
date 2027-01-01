@@ -14,7 +14,7 @@ const placeOf = (value: string | undefined): number | null =>
   value?.trim() ? (SeriesPlace.safeParse(Number(value)).data ?? null) : null;
 
 /** Files add a subtitle or the series to the title: "Harbour Light: A Novel", "Harbour Light (Harrow Quay)". */
-const plainTitle = (title: string): string => title.replace(/\s*[:(].*$/u, '').trim() || title.trim();
+export const plainTitle = (title: string): string => title.replace(/\s*[:(].*$/u, '').trim() || title.trim();
 
 const isSameTitle = (a: string, b: string) => normalizeText(plainTitle(a)) === normalizeText(plainTitle(b));
 

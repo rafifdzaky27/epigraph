@@ -67,6 +67,7 @@ export const fakeOutput = <T extends AiTask>(
     drawing_brief: () => ({ chapters: [], text: '' }),
     world_facts: () => ({ facts: [] }),
     visual_facts: () => ({ facts: [], unknown: ['Everything'] }),
+    book_spine: () => ({ spines: [] }),
   };
   return outputs[task]() as AiOutput<T> | null;
 };

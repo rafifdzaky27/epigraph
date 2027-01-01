@@ -85,8 +85,32 @@ const heightOf = (id: string): number => {
   return 79 + (sum % 14);
 };
 
-/** A book that is finished or not started. Longer books are thicker. */
+/**
+ * A book that is finished or not started. It shows a photo of its real spine. Without one it gets the title on the
+ * colours of its cover, and then longer books are thicker.
+ */
 export const SpineBook = ({ book, position, to }: ShelfBookProps) => {
+  if (book.spine) {
+    const { width, height } = book.spine;
+    return (
+      <li className={styles.standing}>
+        <Link
+          to={to}
+          className={cx(styles.spine, styles.realSpine)}
+          style={{ height: `${heightOf(book.id)}%`, aspectRatio: `${width} / ${height}` }}
+        >
+          <img
+            className={styles.photo}
+            src={imageSource(book.spine, 'screen')}
+            alt=""
+            width={width}
+            height={height}
+          />
+          <Spoken book={book} position={position} />
+        </Link>
+      </li>
+    );
+  }
   const style = {
     ...clothOf(book),
     '--thickness': `${Math.min(62, 44 + Math.round(book.chaptersTotal / 5))}px`,
@@ -95,8 +119,17 @@ export const SpineBook = ({ book, position, to }: ShelfBookProps) => {
   } as CSSProperties;
   return (
     <li className={styles.standing}>
-      <Link to={to} className={styles.spine} style={style}>
-        <span className={styles.spineTitle} aria-hidden>
+      <Link to={to} className={cx(styles.spine, book.cover && styles.coverSpine)} style={style}>
+        {book.cover && (
+          <img
+            className={styles.coverEdge}
+            src={imageSource(book.cover, 'thumb')}
+            alt=""
+            width={book.cover.width}
+            height={book.cover.height}
+          />
+        )}
+        <span className={cx(styles.spineTitle, book.cover && styles.onCover)} aria-hidden>
           {book.title}
         </span>
         <Spoken book={book} position={position} />

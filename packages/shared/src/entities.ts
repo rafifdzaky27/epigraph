@@ -75,6 +75,10 @@ export const BookPicture = z.object({
 });
 export type BookPicture = z.infer<typeof BookPicture>;
 
+/** A photo of the real spine, for the shelf. All sizes are the same file. */
+export const BookSpine = BookPicture.omit({ imageId: true });
+export type BookSpine = z.infer<typeof BookSpine>;
+
 /** What happened in a book, for a reader who begins a later one of its series. */
 export const StoryBody = z.object({
   /** The last chapter it knows, for example "Chapter 46". */
@@ -101,6 +105,8 @@ export const Book = z.object({
   title: z.string().min(1),
   author: z.string().nullable(),
   cover: BookPicture.nullable(),
+  /** Null when no photo of it was found. Missing in a copy from before there were any. */
+  spine: BookSpine.nullable().optional(),
   /** Chosen with `Change picture`. Null while its chapter is unticked, and then the cover is used. */
   hero: BookPicture.nullable(),
   /** Colours of the hero picture, or of the cover. Null means the default palette. */

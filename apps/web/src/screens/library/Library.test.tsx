@@ -52,6 +52,37 @@ it('puts the book opened last in front and turns the others', () => {
   expect(screen.getByRole('link', { name: /^Not Started Yet, .*Not started$/ })).toBeInTheDocument();
 });
 
+it('shows the photo of a spine, and else the title on the colours of the cover', () => {
+  const rows = tinyNovelRows({ read: [] });
+  const first = rows.find((row) => row.type === 'book');
+  if (first?.type !== 'book') throw new Error('The fixture has no book');
+  const other = (title: string, more: Partial<typeof first.data>) => {
+    const id = newId();
+    return { ...first, id, data: { ...first.data, id, title, chaptersRead: 0, ...more } };
+  };
+  const spine = { files: { blur: 's1', thumb: 's1', screen: 's1', original: 's1' }, width: 90, height: 640 };
+  localStorage.setItem('epigraph:last-book', fixtureIds.book);
+  fixtureStore.reset(
+    rowsFrom([
+      ...rows,
+      other('With Photo', { spine }),
+      other('With Cover', {}),
+      other('With Nothing', { cover: null }),
+    ]),
+  );
+  open();
+  const shown = (title: string) => {
+    const link = screen.getByRole('link', { name: new RegExp(`^${title}, .*Not started$`) });
+    return {
+      pictures: link.querySelectorAll('img').length,
+      hasTitle: link.textContent?.startsWith(title + title),
+    };
+  };
+  expect(shown('With Photo')).toEqual({ pictures: 1, hasTitle: false });
+  expect(shown('With Cover')).toEqual({ pictures: 1, hasTitle: true });
+  expect(shown('With Nothing')).toEqual({ pictures: 0, hasTitle: true });
+});
+
 it('warns about the backup and the login of the server, but not from an old copy', () => {
   const connection = { state: 'online', storage: 'device' } as ReturnType<typeof useConnection>;
   const inDays = (days: number) => new Date(Date.now() + days * 24 * 3_600_000).toISOString();

@@ -484,7 +484,7 @@ export const shownPictures = async (db: Database): Promise<Set<string> | null> =
   if (!(await db.revs.get(LIBRARY))) return null;
   const shown = new Set<string>();
   for (const { data } of await db.rows.where('type').anyOf('image', 'book').toArray()) {
-    const pictures = 'files' in data ? [data] : 'cover' in data ? [data.cover, data.hero] : [];
+    const pictures = 'files' in data ? [data] : 'cover' in data ? [data.cover, data.spine, data.hero] : [];
     for (const id of pictures.flatMap((picture) => Object.values(picture?.files ?? {}))) {
       if (id) shown.add(PICTURE_PATH + id);
     }
@@ -506,8 +506,8 @@ export const wantedPictures = async (db: Database): Promise<string[]> => {
     if (files.thumb) thumbs.push(PICTURE_PATH + files.thumb);
     if (isLarge && files.screen) large.push(PICTURE_PATH + files.screen);
   };
-  for (const { cover, hero } of await rowsOf('book')) {
-    for (const picture of [cover, hero]) if (picture) want(picture.files, true);
+  for (const { cover, spine, hero } of await rowsOf('book')) {
+    for (const picture of [cover, spine, hero]) if (picture) want(picture.files, true);
   }
   for (const { heroImageId } of await rowsOf('card')) if (heroImageId) first.add(heroImageId);
   for (const { body } of await rowsOf('recap')) {

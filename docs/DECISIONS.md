@@ -10,7 +10,7 @@ These win over the design specification and the research notes when they disagre
 | Way back | A screen opened by a link shows a button with the name of the screen before it, on every width, and it stays in reach while scrolling. A tab goes on where it was left, with its scroll place; tapping the open tab leads to its first screen. What was closed with the way back is forgotten (`ui/way-back.ts`) |
 | Window controls on iPad        | No control in the top left 80 x 44 px from 768 up                                                                                                                                                             |
 | Icons                          | Phosphor, `@phosphor-icons/react`, imported by file path. Bold for navigation, fill for the active tab, regular elsewhere                                                                                     |
-| Library | A bookshelf. The book opened last stands first with its details, other books that are being read face the reader, and the rest show their spines. Spine colours come from the palette of the book, its thickness from the number of parts |
+| Library | A bookshelf. The book opened last stands first with its details, other books that are being read face the reader, and the rest show their spines. A spine is a photo of the real one, see [Spines](#spines). Without a photo it has the colours of the left edge of the cover, and without a cover those of the palette. Its thickness then comes from the number of parts |
 | Logo | The word "Epigraph" with two bookmarks as the feet of the letters p, `ui/logo.tsx`. The bookmarks are gold in every book. The app icon is one such p |
 | Font                           | Hanken Grotesk only, self-hosted from `@fontsource-variable/hanken-grotesk`                                                                                                                                   |
 | Colours                        | Only through `--color-*` tokens. Palettes: default and cover, set on `<html>` from the book record. Dark only                                                                                                 |
@@ -249,3 +249,20 @@ These win over the design specification and the research notes when they disagre
 - "Remove book" stands at the end of Home and always asks first. It needs a connection.
 - The ticks are deleted, waiting jobs are cancelled, and the book leaves every device. Its rows stay in the database with `deleted_at`, so a mistake can be repaired by hand.
 - The same file can be added again and then starts as a new book.
+
+## Spines
+
+An EPUB contains the front of a book and never its spine, and no service offers photos of spines. So the job `book_spine` looks for one on the web, once for each book.
+
+| Step | How | AI |
+|---|---|---|
+| Search | Two searches for title and author, "book spine" and "dust jacket" | no |
+| Choice of ten photos | Words of the result first, then colours shared with the cover. Copies and photos of only the front are left out | no |
+| Which photo, and where | One answer about all ten, the edition of the cover first | yes |
+| Exact corners | One answer about the best photo, enlarged. Up to two more when the photo was taken from the side | yes |
+| Cutting out | Perspective is removed in code, 640 pixels high | no |
+
+- A try with seven books took 7,500 to 10,000 input and 900 to 1,700 output tokens for each. A smaller model chose worse and wrote more.
+- It has the last place in the queue and stops at the same limits as recaps. A blocked search goes on six hours later.
+- A book without a result is not searched again. `spine_searched_at` marks it, and setting that to null starts a new search with the next start of the server.
+- Nothing is drawn. Where the edition of the cover is not found, another edition of the same book is right too.
