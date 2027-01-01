@@ -384,10 +384,15 @@ const fanArtGivenTo = (db: Db, cardId: Id): Kept[] =>
     .all({ cardId });
 
 /** Takes pictures from a card, except liked ones, and shows the best of the others, also in the recaps. */
-const takeFromCard = (db: Db, ownerId: Id, cardId: Id, given: readonly Id[]): number =>
-  transact(db, () => {
+const takeFromCard = (
+  { db, shownDb = db }: Pick<Services, 'db' | 'shownDb'>,
+  ownerId: Id,
+  cardId: Id,
+  given: readonly Id[],
+): number => {
+  const rev = transact(db, () => {
     const imageIds = given.filter((id) => !isLiked(db, id));
-    const rev = nextRev(db, ownerId);
+    const next = nextRev(db, ownerId);
     const drop = db.prepare('DELETE FROM card_images WHERE card_id = ? AND image_id = ?');
     for (const imageId of imageIds) drop.run(cardId, imageId);
     const best = db
@@ -401,11 +406,13 @@ const takeFromCard = (db: Db, ownerId: Id, cardId: Id, given: readonly Id[]): nu
       `UPDATE cards SET rev = :rev, hero_image_id = CASE
          WHEN hero_image_id IN (SELECT value FROM json_each(:gone)) THEN :best ELSE hero_image_id END
        WHERE id = :cardId AND owner_id = :ownerId`,
-    ).run({ rev, gone: JSON.stringify(imageIds), best: best ?? null, cardId, ownerId });
+    ).run({ rev: next, gone: JSON.stringify(imageIds), best: best ?? null, cardId, ownerId });
     if (!best) forgetSearch(db, cardId);
     forgetEarly(db, cardId);
-    return spreadPictures(db, ownerId) ?? rev;
+    return next;
   });
+  return spreadPictures(shownDb, ownerId) ?? rev;
+};
 
 /** Takes away stored fan art whose own description names another character or a kind of picture that is no portrait. Needs no AI. True when any was. */
 export const removeMistaken = (db: Db, ownerId: Id, cardId: Id): boolean => {
@@ -413,7 +420,7 @@ export const removeMistaken = (db: Db, ownerId: Id, cardId: Id): boolean => {
   const wrong = fanArtGivenTo(db, cardId)
     .filter(({ imageId }) => isMistaken(db, ownerId, cardId, description.get(imageId) ?? null))
     .map(({ imageId }) => imageId);
-  if (wrong.length > 0) takeFromCard(db, ownerId, cardId, wrong);
+  if (wrong.length > 0) takeFromCard({ db }, ownerId, cardId, wrong);
   return wrong.length > 0;
 };
 
@@ -442,7 +449,7 @@ const judgeKept = async (run: JobRun, services: Services, subject: Subject, card
     return isRight ? [] : [imageId];
   });
   if (wrong.length === 0) return;
-  events.publish(run.ownerId, { type: 'sync', rev: takeFromCard(db, run.ownerId, cardId, wrong) });
+  events.publish(run.ownerId, { type: 'sync', rev: takeFromCard(services, run.ownerId, cardId, wrong) });
 };
 
 /**
@@ -487,11 +494,14 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
   }
   if (stored.length > 0) {
     const rev = giveToCard(db, run.ownerId, cardId, stored);
-    events.publish(run.ownerId, { type: 'sync', rev: spreadPictures(db, run.ownerId) ?? rev });
+    events.publish(run.ownerId, {
+      type: 'sync',
+      rev: spreadPictures(services.shownDb ?? db, run.ownerId) ?? rev,
+    });
   }
   const poor = kept.filter(({ fit }) => (fit ?? 0) < USABLE_FIT).map(({ imageId }) => imageId);
   if (poor.length > 0) {
-    events.publish(run.ownerId, { type: 'sync', rev: takeFromCard(db, run.ownerId, cardId, poor) });
+    events.publish(run.ownerId, { type: 'sync', rev: takeFromCard(services, run.ownerId, cardId, poor) });
   }
   const old = find()?.heroImageId;
   if ((old && !isPoorlyDrawn()) || card.facts.length < drawFrom) return;
@@ -517,8 +527,11 @@ const illustrateCard = async (run: JobRun, services: Services, cardId: Id): Prom
   };
   const imageId = await storePrepared(services, run.ownerId, image, drawn.picture);
   const given = giveToCard(db, run.ownerId, cardId, [{ imageId, fit: null }]);
-  const rev = old ? takeFromCard(db, run.ownerId, cardId, [old]) : given;
-  events.publish(run.ownerId, { type: 'sync', rev: spreadPictures(db, run.ownerId) ?? rev });
+  const rev = old ? takeFromCard(services, run.ownerId, cardId, [old]) : given;
+  events.publish(run.ownerId, {
+    type: 'sync',
+    rev: spreadPictures(services.shownDb ?? db, run.ownerId) ?? rev,
+  });
 };
 
 /**
@@ -563,6 +576,17 @@ const givePictureForStart = async (run: JobRun, services: Services, cardId: Id):
 const heroOf = (db: Db, ownerId: Id, cardId: Id): Id | null =>
   visibleRow(db, ownerId, 'card', cardId)?.data.heroImageId ?? null;
 
+/**
+ * A card that the reader knows already gets its picture from what they have read. One from a chapter that is only
+ * prepared would be hidden, and could take the place of the one they see.
+ */
+const forCard = ({ shownDb, ...services }: Services, ownerId: Id, cardId: Id): Services => {
+  if (!shownDb) return services;
+  return visibleRow(shownDb, ownerId, 'card', cardId)
+    ? { ...services, db: shownDb }
+    : { ...services, shownDb };
+};
+
 /** A job of a card finds its picture, and the next one makes sure that it can be seen from the first chapter on. */
 const runCardJob = async (run: JobRun, services: Services, cardId: Id): Promise<void> => {
   const { db, jobs } = services;
@@ -597,8 +621,9 @@ const facesFirst = async (run: JobRun, services: Services, subject: Subject): Pr
     const isLate = () => !inTimeOf(db, run.ownerId, subject, () => heroOf(db, run.ownerId, cardId));
     if (!isMissing && !(isLate() && wantsEarlyPicture(db, run.ownerId, cardId))) continue;
     try {
-      if (isMissing) await illustrateCard(run, services, cardId);
-      if (isLate()) await givePictureForStart(run, services, cardId);
+      const own = forCard(services, run.ownerId, cardId);
+      if (isMissing) await illustrateCard(run, own, cardId);
+      if (isLate()) await givePictureForStart(run, own, cardId);
       triedFaces.add(cardId);
     } catch (error) {
       run.signal.throwIfAborted();
@@ -739,7 +764,7 @@ const placePictures = (
 export const runRecapPicturesJob: JobHandler = async (run, services) => {
   const { db, events, jobs } = services;
   if (run.targetId && visibleRow(db, run.ownerId, 'card', run.targetId)) {
-    return runCardJob(run, services, run.targetId);
+    return runCardJob(run, forCard(services, run.ownerId, run.targetId), run.targetId);
   }
   const recap = db
     .prepare<[Id | null, Id], RecapRow>(
@@ -778,7 +803,10 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
   const save = (state: 'done' | 'searching') => {
     const rev = placePictures(db, run.ownerId, recap.id, placed, wishes, left, state);
     if (rev === null) return;
-    events.publish(run.ownerId, { type: 'sync', rev: spreadPictures(db, run.ownerId) ?? rev });
+    events.publish(run.ownerId, {
+      type: 'sync',
+      rev: spreadPictures(services.shownDb ?? db, run.ownerId) ?? rev,
+    });
   };
 
   /** Null when the recap was hidden meanwhile. */
@@ -921,6 +949,8 @@ export const runRecapPicturesJob: JobHandler = async (run, services) => {
         chapterId: recap.chapterId,
         targetId: cardId,
         dedupeKey: cardJobKey(cardId),
+        isLast:
+          services.shownDb !== undefined && !areTicked(services.shownDb, run.ownerId, [recap.chapterId]),
       });
     }
     mainCardsFirst(db);

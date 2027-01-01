@@ -1,10 +1,10 @@
-import { type AiStatus, type Chapter, furthestRead, type Question } from '@epigraph/shared';
+import { type AiStatus, bookName, type Chapter, furthestRead, type Question } from '@epigraph/shared';
 import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
 import { EyeSlashIcon } from '@phosphor-icons/react/dist/csr/EyeSlash';
 import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
 import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
 import { type CSSProperties, useState } from 'react';
-import { useConnection, useOps } from '../../data';
+import { useBook, useConnection, useOps } from '../../data';
 import type { ConnectionState } from '../../data/types';
 import { paths } from '../../routes';
 import { ConfirmSheet, formatMoment, QuietLine, ReadingLine, StatusMessage } from '../../ui';
@@ -80,6 +80,8 @@ export interface ExchangeProps {
 export const Exchange = ({ question, bookId, chapters, ai, onCancel, onRetry }: ExchangeProps) => {
   const offline = useConnection().state === 'offline';
   const { dispatch } = useOps();
+  // The conversation belongs to the series, so it also has questions from the other books.
+  const other = useBook(question.bookId === bookId ? '' : question.bookId);
   const [confirming, setConfirming] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -177,7 +179,10 @@ export const Exchange = ({ question, bookId, chapters, ai, onCancel, onRetry }: 
 
   return (
     <article className={styles.exchange}>
-      <h2 className="t-question">{question.text}</h2>
+      <div>
+        <h2 className="t-question">{question.text}</h2>
+        {other && <p className="t-small">{`Asked in ${bookName(other)}`}</p>}
+      </div>
       <div className={styles.body} aria-live="polite">
         {body()}
       </div>

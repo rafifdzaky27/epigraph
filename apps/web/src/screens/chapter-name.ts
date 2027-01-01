@@ -1,4 +1,4 @@
-import { type Book, type Chapter, chapterLabel, type Id } from '@epigraph/shared';
+import { type Book, bookName, type Chapter, chapterLabel, type Id } from '@epigraph/shared';
 import { useParams } from 'react-router';
 import { useBook } from '../data';
 
@@ -10,7 +10,7 @@ export const chapterName = (
 ): string => {
   const label = chapterLabel(chapter);
   if (!bookId || chapter.bookId === bookId || !book) return label;
-  return `${book.seriesNumber === null ? book.title : `Book ${book.seriesNumber}`}, ${label}`;
+  return `${bookName(book)}, ${label}`;
 };
 
 /** Every book of a series counts its chapters from one, so a chapter of another book says which book it is. */

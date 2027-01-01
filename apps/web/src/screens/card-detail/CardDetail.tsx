@@ -238,7 +238,7 @@ const Detail = ({ bookId, view }: { bookId: Id; view: CardView }) => {
               </Section>
             )}
 
-            <Timeline bookId={bookId} cardId={card.id} facts={card.facts} />
+            <Timeline cardId={card.id} facts={card.facts} />
 
             <CardNotes bookId={bookId} cardId={card.id} notes={notes} />
 

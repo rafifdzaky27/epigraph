@@ -68,10 +68,15 @@ const MAX_OTHER_SEARCHES = 2;
  * chapter that already has a recap is left as it is.
  */
 export const publishRecap = (services: Services, draft: RecapDraft): { recapId: Id } => {
-  const { recapId, rev } = transact(services.db, () => store(services, draft));
+  const { ownerId, chapterId } = draft;
+  const isAhead = services.shownDb !== undefined && !areTicked(services.shownDb, ownerId, [chapterId]);
+  const { recapId, rev } = transact(services.db, () => store(services, draft, isAhead));
   if (rev !== null) {
-    planReview(services, draft.ownerId, draft.bookId);
-    planStories(services, draft.ownerId);
+    // What is prepared counts from its tick on.
+    if (!isAhead) {
+      planReview(services, draft.ownerId, draft.bookId);
+      planStories(services, draft.ownerId);
+    }
     services.events.publish(draft.ownerId, { type: 'sync', rev });
     services.jobs.wake();
   }
@@ -169,7 +174,11 @@ const createParts = ({
   return { rich, supported, blocks, explained: supported(output.explained).map(titled), wishes };
 };
 
-const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: number | null } => {
+const store = (
+  { db, jobs }: Services,
+  draft: RecapDraft,
+  isAhead: boolean,
+): { recapId: Id; rev: number | null } => {
   const { ownerId, bookId, chapterId, output, refs } = draft;
   const existing = db
     .prepare<[Id, Id], Id>('SELECT id FROM recaps WHERE chapter_id = ? AND owner_id = ?')
@@ -475,8 +484,8 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
 
   db.prepare(
     `INSERT INTO recaps (id, owner_id, book_id, chapter_id, body, held, pictures_state, wishes, rev, created_at,
-                         ai_mode, ai_logic)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                         ai_mode, ai_logic, ahead)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     recapId,
     ownerId,
@@ -490,6 +499,7 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
     at,
     modeOf(db, bookId),
     AI_LOGIC,
+    isAhead ? 1 : 0,
   );
   setDeps(db, 'recap', recapId, depsFor([...textsOf(body), ...wordsOf(wishes)], cited));
   db.prepare('UPDATE chapters SET recap_state = ?, recap_error = NULL, rev = ? WHERE id = ?').run(
@@ -507,6 +517,7 @@ const store = ({ db, jobs }: Services, draft: RecapDraft): { recapId: Id; rev: n
     targetId: recapId,
     ord: recapPicturesOrd(ordOf(db, chapterId)),
     dedupeKey: `recap_pictures:${recapId}`,
+    isLast: isAhead,
   });
   return { recapId, rev };
 };

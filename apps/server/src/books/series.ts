@@ -121,7 +121,7 @@ export const changeSeries = (services: Services, ownerId: Id, bookId: Id, choice
       db.prepare(`UPDATE ${table} SET rev = :rev WHERE ${IN_HOME}`).run({ ...home, rev: next });
     }
     const together = [bookId, ...othersIn.all(seriesId, bookId)];
-    for (const table of ['chapters', 'images']) {
+    for (const table of ['chapters', 'images', 'questions']) {
       db.prepare(
         `UPDATE ${table} SET rev = ? WHERE owner_id = ? AND book_id IN (SELECT value FROM json_each(?))`,
       ).run(next, ownerId, JSON.stringify(together));

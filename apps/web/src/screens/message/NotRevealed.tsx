@@ -38,11 +38,11 @@ export interface NotRevealedProps {
 export const NotRevealed = ({ question, answer, chapters }: NotRevealedProps) => {
   const { dispatch } = useOps();
   const navigate = useNavigate();
-  const asOf = useRecap(answer.asOfChapterId)?.chapter;
+  const asOf = useChapterName(useRecap(answer.asOfChapterId)?.chapter);
   const mystery = useMystery(question.mysteryId ?? '')?.mystery;
 
   const chapterOf = new Map(chapters.map((chapter) => [chapter.id, chapter]));
-  // A clue from an earlier book of the series has no place on the line of this one, only in the list below it.
+  // A clue from another book of the series has no place on the line of this one, only in the list below it.
   const clues = answer.clues
     .flatMap((clue) => {
       const chapter = chapterOf.get(clue.chapterId);

@@ -256,7 +256,8 @@ describe('chapter check', () => {
       rows(db, 'SELECT ch.ord FROM reads r JOIN chapters ch ON ch.id = r.chapter_id ORDER BY 1'),
     ).toEqual([{ ord: 0 }, { ord: 1 }, { ord: 3 }]);
     expect(services.jobs.added.filter((job) => job.kind === 'recap').map((job) => job.ord)).toEqual([
-      0, 1, 3,
+      // The last one is made ready before its tick.
+      0, 1, 3, 4,
     ]);
     expect(services.jobs.added[0]).toMatchObject({ chapterId: id(0), dedupeKey: `recap:${id(0)}` });
     expect(rows(db, "SELECT ord FROM chapters WHERE recap_state = 'queued' ORDER BY ord")).toHaveLength(3);

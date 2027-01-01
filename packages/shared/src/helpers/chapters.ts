@@ -68,6 +68,30 @@ export const scopeLabel = (chapters: readonly Readable[]): string | null => {
   return first === last ? chapterLabel(first) : `${chapterLabel(first)} to ${chapterLabel(last)}`;
 };
 
+/**
+ * The same for a question about a series: "Book 1 and Book 2 up to Chapter 12". While only the book itself is begun,
+ * its chapters alone say enough. Null when nothing is read.
+ */
+export const seriesScopeLabel = (
+  /** In the order of the series. The name of a book on its own is not needed. */
+  books: readonly { name: string | null; isHere: boolean; chapters: readonly Readable[] }[],
+): string | null => {
+  const begun = books.filter(({ chapters }) => chapters.some((chapter) => chapter.read));
+  const [only] = begun;
+  if (!only) return null;
+  if (begun.length === 1 && only.isHere) return scopeLabel(only.chapters);
+  const parts = begun.map(({ name, chapters }) => {
+    const read = readChapters(chapters);
+    const last = read.at(-1);
+    if (!last || read.length === chapters.length) return `${name}`;
+    const before = chapters.filter((chapter) => chapter.ord <= last.ord).length;
+    return before > read.length
+      ? `${read.length} chapters of ${name}`
+      : `${name} up to ${chapterLabel(last)}`;
+  });
+  return new Intl.ListFormat('en', { type: 'conjunction' }).format(parts);
+};
+
 /** The line above the question field, for example "Answers use Prologue to Chapter 46". */
 export const scopeSentence = (scope: string): string => `Answers use ${scope}`;
 
@@ -92,8 +116,11 @@ export const chaptersUpTo = <T extends Readable>(chapters: readonly T[], chapter
 };
 
 /** The only sentence shown for a question the read chapters do not answer. */
-export const notRevealedSentence = (asOf: Labelled): string =>
-  `This has not been revealed as of ${chapterLabel(asOf)}.`;
+export const notRevealedSentence = (asOf: string): string => `This has not been revealed as of ${asOf}.`;
+
+/** What a book is called beside the others of its series. */
+export const bookName = (book: { title: string; seriesNumber: number | null }): string =>
+  book.seriesNumber === null ? book.title : `Book ${book.seriesNumber}`;
 
 /** Two catalogues rarely write a series the same way: "The Harrow Quay Series" and "Harrow Quay". */
 export const isSameSeries = (a: string, b: string): boolean => {

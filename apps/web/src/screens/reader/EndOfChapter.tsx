@@ -1,9 +1,11 @@
 import { type Chapter, chapterLabel, type Id } from '@epigraph/shared';
 import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
 import { useState } from 'react';
-import { useOps } from '../../data';
+import { imageSource, useOps } from '../../data';
 import { paths } from '../../routes';
 import { Button, QuietLine } from '../../ui';
+import type { RecapPicture } from '../chapter-recap/RecapPictures';
+import { useChapterPictures } from './MarginPictures';
 import styles from './reader.module.css';
 
 interface EndOfChapterProps {
@@ -15,17 +17,31 @@ interface EndOfChapterProps {
   /** The text runs on below, so there is no way to the next chapter needed. */
   isScrolled: boolean;
   onNext(): void;
+  onOpen(pictures: readonly RecapPicture[], startAt: Id, from: string): void;
 }
 
-const recapText = ({ recapState }: Chapter): string => {
-  if (recapState === 'ready') return 'The recap is ready.';
+/** As many as fit beside each other on a phone. The viewer has the others. */
+const SHOWN_PICTURES = 5;
+
+const recapText = ({ recapState }: Chapter, isSearching: boolean): string => {
+  if (recapState === 'ready')
+    return isSearching ? 'The recap is ready. Its pictures are still being made.' : 'The recap is ready.';
   if (recapState === 'failed') return 'The recap could not be written.';
   if (recapState === 'held') return 'The recap is hidden, it may contain a spoiler.';
   return 'The recap is being written. You can read on.';
 };
 
 /** The last thing in a chapter. Both states are equally high, so that no page moves when one becomes the other. */
-export const EndOfChapter = ({ bookId, chapters, chapter, next, isScrolled, onNext }: EndOfChapterProps) => {
+export const EndOfChapter = ({
+  bookId,
+  chapters,
+  chapter,
+  next,
+  isScrolled,
+  onNext,
+  onOpen,
+}: EndOfChapterProps) => {
+  const { recap, pictures } = useChapterPictures(chapter.id);
   const { dispatch } = useOps();
   const [ticked, setTicked] = useState<Id[] | null>(null);
   const label = chapterLabel(chapter);
@@ -46,6 +62,20 @@ export const EndOfChapter = ({ bookId, chapters, chapter, next, isScrolled, onNe
             <CheckIcon size={19} weight="bold" aria-hidden />
             {`${label} is read`}
           </p>
+          {pictures.length > 0 && (
+            <div className={styles.endPictures}>
+              {pictures.slice(0, SHOWN_PICTURES).map(({ block, image }) => (
+                <button
+                  key={block.id}
+                  type="button"
+                  aria-label={`Picture: ${block.caption}`}
+                  onClick={() => onOpen(pictures, block.id, label)}
+                >
+                  <img src={imageSource(image, 'thumb')} alt="" draggable={false} />
+                </button>
+              ))}
+            </div>
+          )}
           <div className={styles.endButtons}>
             {next && !isScrolled && (
               <Button variant="main" onClick={onNext}>
@@ -74,7 +104,7 @@ export const EndOfChapter = ({ bookId, chapters, chapter, next, isScrolled, onNe
                 : undefined
             }
           >
-            {recapText(chapter)}
+            {recapText(chapter, recap?.picturesState === 'searching')}
           </QuietLine>
         </>
       ) : (
@@ -93,7 +123,7 @@ export const EndOfChapter = ({ bookId, chapters, chapter, next, isScrolled, onNe
           <p>
             {before.length > 0
               ? `${before.length + 1} chapters. Their recaps and pictures use your AI limit.`
-              : 'Then its recap and pictures are made. This uses your AI limit.'}
+              : 'Its recap and pictures appear then. They are made while you read and use your AI limit.'}
           </p>
         </>
       )}

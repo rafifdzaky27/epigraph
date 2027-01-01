@@ -6,7 +6,7 @@ import {
   type Id,
   type Mystery,
   type Relationship,
-  scopeLabel,
+  seriesScopeLabel,
 } from '@epigraph/shared';
 import type { Db } from '../../db/index';
 import { promptContext, readChapterTexts, visibleIds, visibleRow } from '../../db/visible';
@@ -29,11 +29,11 @@ export interface KnownPicture {
   deps: Id[];
 }
 
-/** Everything an answer may be made from. Only ticked chapters of this book and of earlier ones. */
+/** Everything an answer may be made from. Only ticked chapters, of this book and of the others in its series. */
 export interface Knowledge {
-  /** In reading order, earlier books of the series first. Never empty. */
+  /** In the order of the series. Never empty. */
   chapters: ScopeChapter[];
-  /** The last read chapter of the book itself. */
+  /** The last read chapter of the series. */
   asOf: ScopeChapter;
   /** True when a chapter before it is not ticked. */
   skipped: boolean;
@@ -50,6 +50,7 @@ interface ChapterRow {
   ord: number;
   kind: ChapterKind;
   number: number | null;
+  book_id: Id;
   series_place: number | null;
   current: 0 | 1;
   read: 0 | 1;
@@ -58,29 +59,37 @@ interface ChapterRow {
 const chapterRows = (db: Db, ownerId: Id, bookId: Id): ChapterRow[] =>
   db
     .prepare<{ ownerId: Id; bookId: Id }, ChapterRow>(
-      `SELECT c.id, c.ord, c.kind, c.number, b.series_place, b.id = asked.id AS current,
+      `SELECT c.id, c.book_id, c.ord, c.kind, c.number, b.series_place, b.id = asked.id AS current,
          EXISTS (SELECT 1 FROM reads r WHERE r.owner_id = :ownerId AND r.chapter_id = c.id) AS read
        FROM books asked
-       JOIN books b ON b.id = asked.id
-         OR (b.series_id = asked.series_id AND b.series_place < asked.series_place)
+       JOIN books b ON b.id = asked.id OR b.series_id = asked.series_id
        JOIN chapters c ON c.book_id = b.id
        WHERE asked.id = :bookId AND asked.owner_id = :ownerId AND b.owner_id = :ownerId
          AND b.state = 'active' AND b.deleted_at IS NULL AND c.included = 1
-       ORDER BY current, b.series_place, c.ord`,
+       ORDER BY b.series_place, c.ord`,
     )
     .all({ ownerId, bookId });
 
-const ofBook = (rows: ChapterRow[]) =>
-  rows.filter((row) => row.current).map((row) => ({ ...row, read: row.read === 1 }));
+const scopeOf = (rows: ChapterRow[], bookId: Id): string | null => {
+  const books = new Map<Id, ChapterRow[]>();
+  for (const row of rows) books.set(row.book_id, [...(books.get(row.book_id) ?? []), row]);
+  return seriesScopeLabel(
+    [...books].map(([id, chapters]) => ({
+      name: id === bookId && books.size === 1 ? null : `Book ${chapters[0]?.series_place}`,
+      isHere: id === bookId,
+      chapters: chapters.map((row) => ({ ...row, read: row.read === 1 })),
+    })),
+  );
+};
 
-/** For example "Prologue to Chapter 46". Null when no chapter of this book is ticked. */
+/** For example "Book 1 and Book 2 up to Chapter 12". Null when no chapter of the series is ticked. */
 export const questionScope = (db: Db, ownerId: Id, bookId: Id): string | null =>
-  scopeLabel(ofBook(chapterRows(db, ownerId, bookId)));
+  scopeOf(chapterRows(db, ownerId, bookId), bookId);
 
-/** Null when no chapter of this book is ticked. */
+/** Null when no chapter of the series is ticked. */
 export const loadKnowledge = (db: Db, ownerId: Id, bookId: Id): Knowledge | null => {
   const rows = chapterRows(db, ownerId, bookId);
-  const scope = scopeLabel(ofBook(rows));
+  const scope = scopeOf(rows, bookId);
   const read = rows.filter((row) => row.read);
   const texts = new Map(
     readChapterTexts(
@@ -100,7 +109,7 @@ export const loadKnowledge = (db: Db, ownerId: Id, bookId: Id): Knowledge | null
   const asOf = chapters.at(-1);
   if (!asOf || scope === null) return null;
 
-  // Cards belong to the whole series, so a later book could speak through them. Its ticks do not count here.
+  // Without what the reader opened although a check had held it back.
   const { cards, relationships, mysteries, recaps, images } = withOnly(
     db,
     ownerId,

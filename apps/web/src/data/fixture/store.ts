@@ -11,11 +11,10 @@ import {
   SYNC_TYPES,
   type SyncRow,
   type SyncType,
-  scopeLabel,
 } from '@epigraph/shared';
 import { allOrds, fixtureIds, tinyNovelRows } from '@epigraph/shared/fixtures/tiny-novel';
 import { applyOp } from '../apply-op';
-import { selectChapters } from '../select';
+import { selectAsk, selectChapters } from '../select';
 import type { DeviceRows } from '../types';
 
 export const rowsFrom = (list: SyncRow[]): DeviceRows => {
@@ -109,7 +108,7 @@ export const createFixtureStore = (
         state: 'running',
         answer: null,
         deps: [],
-        scope: scopeLabel(selectChapters(rows, bookId)) ?? '',
+        scope: selectAsk(rows, bookId).scope ?? '',
         mysteryId: null,
         error: null,
         resumesAt: null,

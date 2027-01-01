@@ -90,4 +90,26 @@ test('a series grows out of order, with a novella between two books', async ({ p
     await expect(page.getByRole('link', { name: new RegExp(title) }).first()).toBeVisible();
   }
   await shot(page, project, 'library');
+
+  // What was asked in one book of the series is there in the others, with the name of its book.
+  const question = 'What does the bird want from Pim?';
+  await page
+    .getByRole('link', { name: new RegExp(TITLE) })
+    .first()
+    .click();
+  await goTo(page, 'Ask');
+  await page.getByRole('textbox', { name: 'Ask about anything you have read' }).fill(question);
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('heading', { name: question })).toBeVisible();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('link', { name: 'Library' }).click();
+  await page
+    .getByRole('link', { name: new RegExp(SECOND) })
+    .first()
+    .click();
+  await goTo(page, 'Ask');
+  const asked = page.getByRole('article').filter({ has: page.getByRole('heading', { name: question }) });
+  await expect(asked.getByText('Asked in Book 1')).toBeVisible();
+  await shot(page, project, 'ask');
 });

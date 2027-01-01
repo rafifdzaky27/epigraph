@@ -122,7 +122,7 @@ describe('ticks', () => {
     expect(row('recap', fixtureIds.recap(4))).toBeNull();
     expect(send({ type: 'read.tick', payload: { bookId, chapterIds: [chapterId(4)] } })).toBeNull();
     expect(row('recap', fixtureIds.recap(4))).not.toBeNull();
-    expect(services.jobs.added).toEqual([]);
+    expect(services.jobs.added.filter(({ isLast }) => !isLast)).toEqual([]);
   });
 
   it('search again for the pictures of a recap that was hidden before they were found', () => {

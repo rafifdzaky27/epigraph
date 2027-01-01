@@ -77,7 +77,10 @@ it('opens a card on a name, without a word of chapters that are not read', async
   const id = name.dataset.card ?? '';
   await userEvent.click(name);
   const sheet = within(await screen.findByRole('dialog', { name: rows().card.get(id)?.name ?? '-' }));
-  expect(sheet.getByText('Known up to Chapter 8')).toBeInTheDocument();
+  expect(sheet.getByText(/^Known since (Prologue|Chapter 1)$/)).toBeInTheDocument();
+  const learned = within(sheet.getByRole('region', { name: 'Learned last' })).getAllByRole('listitem');
+  expect(learned.length).toBeLessThanOrEqual(3);
+  expect(learned[0]).toHaveTextContent(rows().card.get(id)?.facts.at(-1)?.text ?? '-');
   expect(sheet.getByRole('link', { name: 'Open card' })).toHaveAttribute('href', paths.cardDetail(book, id));
   expect(name).toHaveAttribute('data-open');
   await userEvent.click(sheet.getByRole('button', { name: /^Ask about/ }));
@@ -91,7 +94,7 @@ it('puts the card beside the page where there is room, and Escape closes it', as
   const name = (await page('Chapter 1')).querySelector<HTMLElement>('[data-card]') as HTMLElement;
   name.focus();
   await turn('Enter');
-  expect(await screen.findByRole('complementary')).toHaveTextContent('Known up to Chapter 8');
+  expect(await screen.findByRole('complementary')).toHaveTextContent('Known since');
   expect(screen.queryByRole('dialog')).toBeNull();
   await turn('Escape');
   expect(screen.queryByRole('complementary')).toBeNull();
@@ -109,6 +112,21 @@ it('marks a chapter at its end, only when asked to, and takes it back', async ()
   expect(chapterAt(10).read).toBe(false);
   await userEvent.click(chapter.getByRole('button', { name: 'Next chapter' }));
   expect(await page('Chapter 10')).toBeInTheDocument();
+});
+
+it('shows the pictures of a read chapter at its end, and none of an unread one', async () => {
+  const withPicture = [...rows().recap.values()].find(({ body }) =>
+    body?.blocks.some((block) => {
+      const image = block.type === 'picture' ? rows().image.get(block.imageId) : undefined;
+      return image && !image.blurOnly && image.origin !== 'book';
+    }),
+  );
+  const chapterId = withPicture?.chapterId ?? '';
+  open(paths.reader(book, chapterId));
+  const end = (await page()).querySelector<HTMLElement>('[data-end]') as HTMLElement;
+  const picture = within(end).getAllByRole('button', { name: /^Picture: / })[0];
+  await userEvent.click(picture as HTMLElement);
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
 });
 
 it('marks the unread chapters before it too, and says how many', async () => {

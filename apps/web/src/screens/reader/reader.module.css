@@ -339,7 +339,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 272px;
+  min-height: 344px;
   max-width: 420px;
   gap: 16px;
   margin-inline: auto;
@@ -348,6 +348,22 @@
   font: 400 var(--text-small) / 1.4 var(--font-ui);
   text-align: center;
   text-indent: 0;
+}
+.endPictures {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.endPictures button {
+  overflow: hidden;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-media);
+}
+.endPictures img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .endButtons {
   display: grid;

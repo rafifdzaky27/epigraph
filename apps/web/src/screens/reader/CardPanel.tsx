@@ -1,8 +1,9 @@
-import { type Card, type Chapter, chapterLabel, furthestRead, type Id } from '@epigraph/shared';
-import { imageSource, useCard, useImage } from '../../data';
+import type { Card, CardFact, Id } from '@epigraph/shared';
+import { imageSource, useCard, useImage, useRecap } from '../../data';
 import { paths } from '../../routes';
 import { Button, Portrait } from '../../ui';
 import { KIND_NAMES } from '../card-detail/words';
+import { useChapterName } from '../chapter-name';
 import { Panel } from './Panel';
 import styles from './panel.module.css';
 
@@ -25,12 +26,47 @@ const lineOf = ({ kind, aliases }: Card): string | null =>
       : null
     : KIND_NAMES[kind];
 
+const useNameOf = (chapterId: Id | undefined) => useChapterName(useRecap(chapterId ?? '')?.chapter);
+
+/** Where the reader met them, also when that was in another book of the series. */
+const Since = ({ facts }: { facts: readonly CardFact[] }) => {
+  const name = useNameOf(facts[0]?.chapterId);
+  return name ? <p className="t-small">{`Known since ${name}`}</p> : null;
+};
+
+const LEARNED = 3;
+
+const Fact = ({ fact }: { fact: CardFact }) => {
+  const name = useNameOf(fact.chapterId);
+  return (
+    <li>
+      <p className="t-body">{fact.text}</p>
+      {name && <p className="t-small">{name}</p>}
+    </li>
+  );
+};
+
+/** The newest facts, each with the chapter that told it. The card has the others. */
+const Learned = ({ facts }: { facts: readonly CardFact[] }) =>
+  facts.length > 0 ? (
+    <section className={styles.learned} aria-label="Learned last">
+      <h3 className="t-heading">Learned last</h3>
+      <ul>
+        {facts
+          .slice(-LEARNED)
+          .reverse()
+          .map((fact) => (
+            <Fact key={fact.id} fact={fact} />
+          ))}
+      </ul>
+    </section>
+  ) : null;
+
 interface CardPanelProps {
   bookId: Id;
   cardId: Id;
   /** The name as the book writes it here, which is often the short one. */
   word: string;
-  chapters: readonly Chapter[];
   isBeside: boolean;
   canAsk: boolean;
   onAsk(name: string): void;
@@ -38,21 +74,11 @@ interface CardPanelProps {
 }
 
 /** Who that was. Everything comes from the chapters that are marked as read, as on the card itself. */
-export const CardPanel = ({
-  bookId,
-  cardId,
-  word,
-  chapters,
-  isBeside,
-  canAsk,
-  onAsk,
-  onClose,
-}: CardPanelProps) => {
+export const CardPanel = ({ bookId, cardId, word, isBeside, canAsk, onAsk, onClose }: CardPanelProps) => {
   const card = useCard(cardId)?.card;
   const image = useImage(card?.heroImageId ?? null);
   if (!card) return null;
   const line = lineOf(card);
-  const last = furthestRead(chapters);
   const buttons = (
     <div className={styles.buttons}>
       <Button variant="small" fullWidth to={paths.cardDetail(bookId, card.id)}>
@@ -77,9 +103,10 @@ export const CardPanel = ({
           {!isBeside && <p className="t-heading">{card.name}</p>}
           {line && <p className="t-small">{line}</p>}
           <p className={`t-body ${styles.summary}`}>{beginOf(card.summary)}</p>
-          {last && <p className="t-small">{`Known up to ${chapterLabel(last)}`}</p>}
+          <Since facts={card.facts} />
         </div>
       </div>
+      <Learned facts={card.facts} />
     </Panel>
   );
 };

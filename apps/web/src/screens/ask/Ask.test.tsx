@@ -1,3 +1,4 @@
+import type { Book, Chapter, Question } from '@epigraph/shared';
 import { fixtureIds, tinyNovelRows } from '@epigraph/shared/fixtures/tiny-novel';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -50,6 +51,28 @@ it('shows a sent question at once and then the answer in place of the waiting st
   await act(() => vi.advanceTimersByTimeAsync(1500));
   expect(screen.getByText(/This has not been revealed as of/)).toBeInTheDocument();
   expect(screen.queryByText(/Looking through your chapters/)).not.toBeInTheDocument();
+});
+
+it('is one conversation for the whole series, and says in which book a question was asked', () => {
+  const rows = rowsFrom(tinyNovelRows({ read }));
+  const here = rows.book.get(book) as Book;
+  rows.book.set(book, { ...here, seriesId: 'series', seriesNumber: 1 });
+  rows.book.set('second', { ...here, id: 'second', title: 'Second', seriesId: 'series', seriesNumber: 2 });
+  rows.book.set('other', { ...here, id: 'other', title: 'Other', seriesId: 'another', seriesNumber: 1 });
+  const first = [...rows.chapter.values()].find((chapter) => chapter.read) as Chapter;
+  rows.chapter.set('later', { ...first, id: 'later', bookId: 'second', kind: 'chapter', number: 4 });
+  const [known] = rows.question.values();
+  for (const bookId of ['second', 'other']) {
+    rows.question.set(bookId, { ...(known as Question), id: bookId, bookId, text: `Asked in ${bookId}?` });
+  }
+  fixtureStore.reset(rows);
+  open();
+  expect(screen.getByText('Answers use Book 1 up to Chapter 5 and Book 2')).toBeInTheDocument();
+  const asked = screen.getByRole('heading', { name: 'Asked in second?' }).closest('article');
+  expect(asked).toHaveTextContent('Asked in Book 2');
+  expect(screen.getAllByText(/^Asked in Book/)).toHaveLength(1);
+  expect(screen.queryByText('Asked in other?')).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'Ask about anything you have read' })).toBeInTheDocument();
 });
 
 it('keeps typed text when the screen is left and opened again', async () => {

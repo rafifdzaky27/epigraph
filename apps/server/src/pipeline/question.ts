@@ -151,18 +151,20 @@ const unwrap = <T>(result: AiResult<T>): T => {
 };
 
 /**
- * The questions just before this one, oldest first. Hidden ones are left out. An answer that the check held
+ * The questions about the series just before this one, oldest first. Hidden ones are left out. An answer that the check held
  * back is no context, not even after the reader opened it.
  */
 const earlierQuestions = (db: Db, ownerId: Id, question: QuestionRow): Question[] =>
   db
-    .prepare<[Id, Id, Id, number], { id: Id; held: 0 | 1 }>(
+    .prepare<[Id, Id, number], { id: Id; held: 0 | 1 }>(
       `SELECT q.id, q.state = 'held' AS held FROM questions q JOIN questions here ON here.id = ?
-       WHERE q.owner_id = ? AND q.book_id = ? AND q.id <> here.id AND q.state IN ('done', 'held')
+       JOIN books b ON b.id = q.book_id JOIN books asked ON asked.id = here.book_id
+       WHERE q.owner_id = ? AND (b.id = asked.id OR b.series_id = asked.series_id)
+         AND q.id <> here.id AND q.state IN ('done', 'held')
          AND (q.asked_at, q.id) < (here.asked_at, here.id)
        ORDER BY q.asked_at DESC, q.id DESC LIMIT ?`,
     )
-    .all(question.id, ownerId, question.book_id, EARLIER_QUESTIONS)
+    .all(question.id, ownerId, EARLIER_QUESTIONS)
     .flatMap(({ id, held }) => {
       const earlier = visibleRow(db, ownerId, 'question', id)?.data;
       if (!earlier || earlier.state === 'hidden') return [];

@@ -22,7 +22,7 @@ import type { Services } from '../services';
 import { recordCall } from './calls';
 import { EngineState, isPauseReason } from './engine-state';
 import { showOnTarget } from './targets';
-import { JobError, type JobHandler, type JobQueue, type JobRun } from './types';
+import { JobError, type JobHandler, type JobQueue, type JobRun, LAST_PRIORITY } from './types';
 
 interface JobRow {
   id: Id;
@@ -33,6 +33,7 @@ interface JobRow {
   chapter_id: Id | null;
   target_id: Id | null;
   dedupe_key: string;
+  priority: number;
   attempts: number;
   run_after: Timestamp | null;
   error: ErrorCode | null;
@@ -189,7 +190,8 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
 
   /**
    * The next job for a slot. A recap waits for all unfinished recaps of earlier chapters in its book, and for new ones
-   * of earlier books in the series, because it builds on them. It does not wait until old ones are written again.
+   * of earlier books in the series, because it builds on them. It does not wait until old ones are written again, nor
+   * for a chapter that is made ready in advance.
    */
   const next = (kinds: readonly JobKind[]): JobRow | undefined => {
     const isFree = (service: Service, kind: JobKind): boolean => {
@@ -210,13 +212,13 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
            AND NOT (kind = 'recap' AND EXISTS (
              SELECT 1 FROM jobs AS earlier
              WHERE earlier.kind = 'recap' AND earlier.book_id = job.book_id AND earlier.ord < job.ord
-               AND earlier.state IN ('queued', 'running')
+               AND earlier.state IN ('queued', 'running') AND earlier.priority <> ${LAST_PRIORITY}
              UNION ALL
              SELECT 1 FROM books here
              JOIN books before ON before.series_id = here.series_id AND before.series_place < here.series_place
              JOIN jobs AS earlier ON earlier.book_id = before.id
              WHERE here.id = job.book_id AND earlier.kind = 'recap' AND earlier.chapter_id IS NOT NULL
-               AND earlier.state IN ('queued', 'running')))
+               AND earlier.state IN ('queued', 'running') AND earlier.priority <> ${LAST_PRIORITY}))
          ORDER BY priority, ord, id LIMIT 1`,
       )
       .get({ kinds: JSON.stringify(allowed), now: now() });
@@ -491,7 +493,7 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
             newId(),
             ownerId,
             input.kind,
-            JOB_PRIORITY[input.kind],
+            input.isLast ? LAST_PRIORITY : JOB_PRIORITY[input.kind],
             input.ord ?? 0,
             input.bookId,
             input.chapterId ?? null,
@@ -544,7 +546,9 @@ export const createJobQueue = (base: Omit<Services, 'jobs'>): JobQueue => {
     list(ownerId) {
       return db
         .prepare<[Id, number], JobRow>(
-          `SELECT * FROM jobs WHERE owner_id = ? AND state IN ('queued', 'running', 'failed')
+          `SELECT * FROM jobs WHERE owner_id = ? AND (state IN ('queued', 'running')
+             OR (state = 'failed' AND NOT (priority = ${LAST_PRIORITY} AND NOT EXISTS (
+               SELECT 1 FROM reads r WHERE r.owner_id = jobs.owner_id AND r.chapter_id = jobs.chapter_id))))
            ORDER BY CASE state WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END, priority, ord, id LIMIT ?`,
         )
         .all(ownerId, MAX_LISTED)

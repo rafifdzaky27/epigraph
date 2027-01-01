@@ -1,11 +1,4 @@
-import {
-  type Chapter,
-  chapterLabel,
-  furthestRead,
-  type Id,
-  readChapters,
-  scopeSentence,
-} from '@epigraph/shared';
+import { type Chapter, chapterLabel, type Id, readChapters, scopeSentence } from '@epigraph/shared';
 import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
 import { LockSimpleIcon } from '@phosphor-icons/react/dist/csr/LockSimple';
 import { useEffect, useRef } from 'react';
@@ -26,7 +19,7 @@ import {
 import { Exchange, UnsentExchange } from '../message';
 import styles from './ask.module.css';
 import { useSending } from './sending';
-import { dropUnsent, placeOf, suggestedDeps, type Unsent, useQuestionDraft } from './storage';
+import { dropUnsent, isShown, placeOf, type Unsent, useQuestionDraft } from './storage';
 
 /** The newest exchange is brought into view when the screen opens and when a question is added. */
 const useShowNewest = (newest: string | undefined, count: number) => {
@@ -48,7 +41,8 @@ const Conversation = ({ bookId, view, chapters }: { bookId: Id; view: AskView; c
   const [params, setParams] = useSearchParams();
   const session = useSession();
   const status = useStatus();
-  const place = placeOf(session?.user.id ?? '', bookId);
+  const userId = session?.user.id ?? '';
+  const place = placeOf(userId, bookId);
   const { unsent, send } = useSending(place, view);
   const draft = useQuestionDraft(bookId, chapters);
   const fill = (text: string, deps: Id[] = []) =>
@@ -58,7 +52,6 @@ const Conversation = ({ bookId, view, chapters }: { bookId: Id; view: AskView; c
   const read = readChapters(chapters);
   const source = useRecap(read.at(-1)?.id ?? '')?.recap?.deps;
   const isTicked = (deps: Id[] = []) => deps.every((id) => read.some((chapter) => chapter.id === id));
-  const behind = suggestedDeps(place);
 
   // A question in the address goes into the field once, behind what waits there.
   const asked = params.get('q');
@@ -78,7 +71,9 @@ const Conversation = ({ bookId, view, chapters }: { bookId: Id; view: AskView; c
   const count = view.questions.length + waiting.length;
   const newest = waiting.at(-1)?.key ?? view.questions.at(-1)?.id;
   const newestRef = useShowNewest(newest, count);
-  const last = furthestRead(chapters);
+  const last = view.read.at(-1);
+  // The name of a chapter is enough while no other book of the series is begun.
+  const isAlone = view.read.every((chapter) => chapter.bookId === bookId);
   const busy =
     waiting.some((entry) => entry.sending) || view.questions.some((question) => question.state === 'running');
   const canAsk = view.scope !== null && session?.features.ask !== false;
@@ -88,7 +83,9 @@ const Conversation = ({ bookId, view, chapters }: { bookId: Id; view: AskView; c
 
   const dock = canAsk && last && (
     <QuestionField
-      placeholder={`Ask about anything up to ${chapterLabel(last)}`}
+      placeholder={
+        isAlone ? `Ask about anything up to ${chapterLabel(last)}` : 'Ask about anything you have read'
+      }
       value={draft.value ?? ''}
       onChange={(text) => (text ? draft.save(text, draft.deps) : draft.clear())}
       busy={busy}
@@ -110,7 +107,7 @@ const Conversation = ({ bookId, view, chapters }: { bookId: Id; view: AskView; c
           <div key={question.id} ref={question.id === newest ? newestRef : null} className={styles.item}>
             <Exchange
               question={
-                isTicked(behind[question.id])
+                isShown(userId, question, view.read)
                   ? question
                   : { ...question, text: 'A suggested question', state: 'hidden', answer: null }
               }

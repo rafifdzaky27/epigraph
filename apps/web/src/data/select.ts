@@ -1,5 +1,7 @@
 import {
+  type Book,
   type Bookmark,
+  bookName,
   byReadingOrder,
   type Card,
   type Chapter,
@@ -12,7 +14,7 @@ import {
   type Note,
   type Relationship,
   readChapters,
-  scopeLabel,
+  seriesScopeLabel,
   suggestTicks,
   sureNames,
 } from '@epigraph/shared';
@@ -351,15 +353,31 @@ export const selectNotes = (rows: DeviceRows, bookId: Id, filter: NoteFilter = {
     .filter(({ note, target }) => matches(filter.search, note.text, target?.label ?? ''))
     .sort((a, b) => newestFirst(a.note.updatedAt, b.note.updatedAt));
 
+/** The book and the others of its series, in their order. */
+const booksOfSeries = (rows: DeviceRows, bookId: Id): Book[] => {
+  const here = rows.book.get(bookId);
+  if (!here?.seriesId) return here ? [here] : [];
+  return [...rows.book.values()]
+    .filter(({ seriesId }) => seriesId === here.seriesId)
+    .sort((a, b) => (a.seriesNumber ?? 0) - (b.seriesNumber ?? 0));
+};
+
+/** One conversation for a whole series, because its books tell one story. */
 export const selectAsk = (rows: DeviceRows, bookId: Id): Omit<AskView, 'ask' | 'cancel' | 'retry'> => {
-  const chapters = selectChapters(rows, bookId);
-  const latest = readChapters(chapters).at(-1);
+  const books = booksOfSeries(rows, bookId).map((book) => ({
+    book,
+    isHere: book.id === bookId,
+    chapters: selectChapters(rows, book.id),
+  }));
+  const ids = new Set([bookId, ...books.map(({ book }) => book.id)]);
+  const latest = readChapters(selectChapters(rows, bookId)).at(-1);
   const recap = latest ? selectRecap(rows, latest.id)?.recap : null;
   return {
     questions: [...rows.question.values()]
-      .filter((question) => question.bookId === bookId)
+      .filter((question) => ids.has(question.bookId))
       .sort((a, b) => newestFirst(b.askedAt, a.askedAt)),
-    scope: scopeLabel(chapters),
+    scope: seriesScopeLabel(books.map(({ book, ...rest }) => ({ ...rest, name: bookName(book) }))),
+    read: books.flatMap(({ chapters }) => readChapters(chapters)),
     suggestions: recap?.body?.suggestedQuestions ?? [],
   };
 };

@@ -4,7 +4,7 @@ import { type AskView, useAsk, useSession, useStatus } from '../../data';
 import { paths } from '../../routes';
 import { Button, ConnectionBanner, QuestionField, quoted, StatusMessage } from '../../ui';
 import { useSending } from '../ask/sending';
-import { dropUnsent, placeOf, suggestedDeps, useQuestionDraft } from '../ask/storage';
+import { dropUnsent, isShown, placeOf, useQuestionDraft } from '../ask/storage';
 import { Exchange, UnsentExchange } from '../message';
 import { Panel } from './Panel';
 import styles from './panel.module.css';
@@ -42,7 +42,8 @@ const Asking = ({
 }: AskPanelProps & { view: AskView }) => {
   const session = useSession();
   const status = useStatus();
-  const place = placeOf(session?.user.id ?? '', bookId);
+  const userId = session?.user.id ?? '';
+  const place = placeOf(userId, bookId);
   const { unsent, send } = useSending(place, view);
   const draft = useQuestionDraft(bookId, chapters);
   // What was asked before stands above, and the words that this is about come after it.
@@ -65,10 +66,8 @@ const Asking = ({
   const canAsk = view.scope !== null && session?.features.ask !== false;
   const ask = (question: string) =>
     send(subject?.type === 'quote' ? about(subject.text) + question : question);
-  const behind = suggestedDeps(place);
-  const isTicked = (deps: Id[] = []) => deps.every((id) => chapters.some((row) => row.id === id && row.read));
   const shown = (question: Question): Question =>
-    isTicked(behind[question.id])
+    isShown(userId, question, view.read)
       ? { ...question, text: withoutQuote(question.text, subject) }
       : { ...question, text: 'A suggested question', state: 'hidden', answer: null };
   const exchange = (question: Question) => (

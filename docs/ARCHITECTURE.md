@@ -62,7 +62,7 @@ The tables are in `apps/server/migrations/0001_init.sql`, which also explains ea
 
 - Ids are UUIDv7 strings, created by whoever creates the row, so the device can create rows offline.
 - Every synced row has `rev`, taken from one counter that increases per owner.
-- Cards, relationships and mysteries belong to a series, or to the book when it has no series. `books.series_place` is the decimal place of the book, unique in its series. A chapter comes before another when its book has a lower place, or the same book and a lower `ord`.
+- Cards, relationships and mysteries belong to a series, or to the book when it has no series. `books.series_place` is the decimal place of the book, unique in its series. A chapter comes before another when its book has a lower place, or the same book and a lower `ord`. Questions belong to a book and show in all books of its series.
 - "Previously on" is not stored. Every recap has a `summary` of one or two sentences, and Book home joins those of the latest three read chapters. It follows the ticks and needs no AI call.
 - A mystery is solved when the reader said so, or when an accepted answer is visible. Unticking the chapter of the answer opens it again.
 - A book row carries its cover, hero picture, palette and a blurred background of at most 4 KB, so Library and Book home never wait for a picture row.

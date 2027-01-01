@@ -1,6 +1,7 @@
 import type { Id, Timestamp } from '@epigraph/shared';
 import { type Db, nextRev, transact } from '../db/index';
 import { touchChapterDependents } from '../db/visible';
+import { showPrepared } from '../pipeline/ahead';
 import { planOutdated } from '../pipeline/outdated';
 import { planStories } from '../pipeline/story-plan';
 import type { Services } from '../services';
@@ -74,6 +75,7 @@ export const tickChapters = (services: Services, ownerId: Id, chapterIds: Id[], 
       showJob.run(job.state === 'running' ? 'running' : 'queued', job.id, id);
     }
     const ids = added.map((chapter) => chapter.id);
+    showPrepared(services, ownerId, ids);
     resumePictures(services, ownerId, ids);
     planOutdated(services);
     touchChapterDependents(db, ownerId, ids, nextRev(db, ownerId));

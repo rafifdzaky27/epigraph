@@ -2,6 +2,14 @@
 
 Every version here has run on the server. The tag `vX.Y.Z` names its commit. The AI logic has its own number, see [versions](docs/RELEASE.md#versions).
 
+## 0.4.3 (1 January 2027), AI logic 2
+
+- The next chapter is made ready while it is read: recap, cards and pictures. Nothing of it shows before the chapter is marked as read, and then it is there at once. One chapter ahead at most, so it uses no more AI than before, only earlier.
+- Ask is one conversation for the whole series. Answers use every read chapter of all its books, and the questions of all books stand together.
+- The card of a name in the reader says since which chapter it is known, also when that was in an earlier book, and lists the newest facts with their chapters.
+- The pictures of a read chapter stand in a row at its end too. The small ones in the margin were easy to miss.
+- Ask keeps AI logic 2, although it sees more now. Prompts, formats and models are the same.
+
 ## 0.4.2 (1 January 2027), AI logic 2
 
 - Turning a page is faster. The fold follows the finger, the sheet lies still at most 0.3 seconds after it is let go (before: 0.46), and the next swipe does not wait for it. The browser has less to draw and to copy.

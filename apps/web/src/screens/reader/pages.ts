@@ -4,7 +4,7 @@ import { readItem, writeItem } from '../../ui';
 import type { Layout } from './layout';
 
 /** Lines of the title of a chapter and of the buttons at its end. */
-const EXTRA_LINES = 16;
+const EXTRA_LINES = 18;
 /** Width of a usual letter of a text, in font sizes. */
 const LETTER = 0.45;
 
