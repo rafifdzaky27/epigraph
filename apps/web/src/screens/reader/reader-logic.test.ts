@@ -5,7 +5,7 @@ import { beginOf } from './CardPanel';
 import { layoutOf } from './layout';
 import { placesOf } from './MarginPictures';
 import { createLines, findNames, indexNames, newNameAt } from './names';
-import { countPages, pageInChapter, placeOfPage, shareOf } from './pages';
+import { countPages, pageInChapter, shareOf } from './pages';
 import { DEFAULTS } from './settings';
 import { startOf } from './start';
 
@@ -56,17 +56,15 @@ it('knows a new name by its capital inside a sentence, when no earlier chapter h
 const chapters = [chapterOf('1', 'a'.repeat(3000)), chapterOf('2', 'b'.repeat(6000))];
 const layout = layoutOf({ width: 390, height: 660 }, DEFAULTS);
 
-it('counts the pages that were laid out, and leads from every page number to that page and back', () => {
+it('counts the pages that were laid out, and finds the page of every place', () => {
   const guessed = countPages(chapters, layout, {});
   expect(guessed.of('2')).toBeGreaterThan(guessed.of('1'));
   const pages = countPages(chapters, layout, { 1: [0, 900, 2100], 2: [0, 700, 1500, 4000, 6000] });
   expect(pages.total).toBe(8);
-  for (let page = 1; page <= pages.total; page += 1) {
-    const place = placeOfPage(chapters, pages, page);
-    const chapter = chapters.find(({ chapterId }) => chapterId === place?.chapterId) as ChapterPages;
-    const back = pages.before(chapter.chapterId) + pageInChapter(chapter, pages, place?.offset ?? -1);
-    expect(back).toBe(page);
-  }
+  expect(pages.before('2')).toBe(3);
+  expect([0, 700, 3999, 4000].map((at) => pageInChapter(chapters[1] as ChapterPages, pages, at))).toEqual([
+    1, 2, 3, 4,
+  ]);
   expect(pageInChapter(chapters[0] as ChapterPages, pages, 899)).toBe(1);
   expect(shareOf(chapters, { chapterId: '2', offset: 1500 })).toBe(0.5);
 });

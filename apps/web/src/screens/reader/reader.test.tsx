@@ -215,6 +215,47 @@ it('saves selected words as a note and as a mystery', async () => {
   ]);
 });
 
+it('lets go of words that were selected by accident, so that taps work again', async () => {
+  open(paths.reader(book, fixtureIds.chapter(1)));
+  const chapter = await page('Chapter 1');
+  const paragraph = chapter.querySelector('[data-at]') as HTMLElement;
+  const name = chapter.querySelector<HTMLElement>('[data-card]') as HTMLElement;
+  const isSelected = () => document.getSelection()?.isCollapsed === false;
+
+  // The tap after a selection is for the selection, and the one after it is for the page.
+  select(paragraph);
+  await userEvent.click(name);
+  expect(isSelected()).toBe(false);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await userEvent.click(name);
+  const sheet = await screen.findByRole('dialog');
+
+  // The second tap of a double tap comes when the card is already open.
+  select(name);
+  expect(isSelected()).toBe(false);
+  await userEvent.click(within(sheet).getByRole('link', { name: 'Open card' }));
+  expect(await screen.findByText('Other screen')).toBeInTheDocument();
+});
+
+it('keeps the questions when Ask is closed, and the words in its field', async () => {
+  open(paths.reader(book, fixtureIds.chapter(1)));
+  const openAsk = async () => {
+    await showBars();
+    expect(screen.getByText(/^Page \d+ of \d+$/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    return within(await screen.findByRole('dialog', { name: 'Ask' }));
+  };
+  const first = await openAsk();
+  const field = first.getByRole('textbox');
+  await userEvent.type(field, 'Who keeps the lamp?{Enter}');
+  expect(await first.findByText('Who keeps the lamp?')).toBeInTheDocument();
+  await userEvent.type(field, 'And why');
+  await userEvent.click(first.getByRole('button', { name: 'Close' }));
+  const again = await openAsk();
+  expect(again.getByText('Who keeps the lamp?')).toBeInTheDocument();
+  expect(again.getByRole('textbox')).toHaveValue('And why');
+});
+
 it('says that a wrong address is no book', async () => {
   open('/books/nope/read');
   expect(await screen.findByText('This book is not in your library.')).toBeInTheDocument();

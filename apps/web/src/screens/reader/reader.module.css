@@ -55,17 +55,12 @@
   background: var(--color-page);
   will-change: clip-path, transform;
 }
-.sheet[data-through] {
+.sheet[data-empty] {
   background: var(--color-back);
 }
 .leaf {
   position: absolute;
   inset: 0;
-}
-/* One page has nothing on its back. What stands on the front shows through a little, as in thin paper. */
-.sheet[data-through] .leaf {
-  opacity: 0.09;
-  transform: scaleX(-1);
 }
 .shade,
 .lift {
@@ -73,12 +68,16 @@
   top: 0;
   left: 0;
   height: 200%;
+  will-change: transform, opacity;
 }
 .shade {
+  width: 120px;
   background: linear-gradient(to left, var(--fold-dark), var(--fold-light) 22%, transparent);
   transform-origin: 100% 50%;
 }
+/* The whole part that the fold lights up. `curl.ts` scales it. */
 .lift {
+  width: 70px;
   background: linear-gradient(to right, var(--fold-shadow), transparent);
   transform-origin: 0 50%;
 }
@@ -86,6 +85,7 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: 34px;
+  will-change: transform, opacity;
   background: linear-gradient(to left, var(--fold-shadow), transparent);
 }
 .measuring {
@@ -161,7 +161,7 @@
 }
 .bottomBar {
   bottom: calc(var(--safe-bottom) + 6px);
-  gap: 14px;
+  min-height: var(--tap);
 }
 /* The text runs on below the bar there. */
 .inFlow .bottomBar::before {
@@ -175,51 +175,18 @@
   background: var(--color-accent);
   color: var(--color-on-accent);
 }
-.slider {
-  flex: 1;
-  min-width: 0;
-}
-.slider p {
+.bottomBar p {
+  position: absolute;
+  inset: 0 64px;
+  display: grid;
+  place-items: center;
   color: var(--color-text-soft);
-  font: 400 14px / 1.2 var(--font-ui);
+  font: 400 14.5px / 1.3 var(--font-ui);
   font-variant-numeric: tabular-nums;
-  text-align: center;
+  pointer-events: none;
 }
-.slider input {
-  display: block;
-  width: 100%;
-  height: 30px;
-  margin: 0;
-  background: none;
-  appearance: none;
-  touch-action: none;
-  cursor: pointer;
-}
-.slider input::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 3px;
-  background: linear-gradient(to right, var(--color-title) var(--share), var(--color-track) var(--share));
-}
-.slider input::-moz-range-track {
-  height: 6px;
-  border-radius: 3px;
-  background: linear-gradient(to right, var(--color-title) var(--share), var(--color-track) var(--share));
-}
-.slider input::-webkit-slider-thumb {
-  width: 20px;
-  height: 20px;
-  margin-top: -7px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--color-title);
-  appearance: none;
-}
-.slider input::-moz-range-thumb {
-  width: 20px;
-  height: 20px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--color-title);
+.bottomBar .ask {
+  margin-left: auto;
 }
 
 .corner {
@@ -311,6 +278,10 @@
   color: var(--color-title);
   font: 600 14px / 1.2 var(--font-ui);
   white-space: nowrap;
+}
+.reader[data-covered] .stage {
+  -webkit-user-select: none;
+  user-select: none;
 }
 .reader ::selection {
   background: color-mix(in srgb, var(--color-accent) 34%, transparent);

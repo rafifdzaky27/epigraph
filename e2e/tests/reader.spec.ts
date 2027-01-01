@@ -11,6 +11,8 @@ const pagesLeft = async (page: Page): Promise<number> => {
   return Number(/(\d+) pages? left/.exec(text)?.[1] ?? 0);
 };
 const next = (page: Page) => page.keyboard.press('ArrowRight');
+/** What one tap shows. */
+const bars = (page: Page) => page.getByText(/^Pages? [\d,]+( and [\d,]+)? of [\d,]+$/);
 /** Turns one page inside a chapter and says how many are left then. */
 const turnOn = async (page: Page): Promise<number> => {
   const before = await pagesLeft(page);
@@ -20,7 +22,7 @@ const turnOn = async (page: Page): Promise<number> => {
 };
 const showBars = async (page: Page) => {
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('slider', { name: 'Page' })).toBeVisible();
+  await expect(bars(page)).toBeVisible();
 };
 const openText = async (page: Page) => {
   await showBars(page);
@@ -138,14 +140,13 @@ test('turn pages with a finger and pull the contents down', async ({ page }, { p
   const drag = await fingerOn(page);
   const { width, height } = page.viewportSize() ?? { width: 390, height: 660 };
   const left = await pagesLeft(page);
-  const slider = page.getByRole('slider', { name: 'Page' });
   const sheet = page.locator('main [data-turning]');
 
   await test.step('a tap at the edge shows the bars and turns nothing', async () => {
     await page.touchscreen.tap(width - 6, height / 2);
-    await expect(slider).toBeVisible();
+    await expect(bars(page)).toBeVisible();
     await page.touchscreen.tap(6, height / 2);
-    await expect(slider).toHaveCount(0);
+    await expect(bars(page)).toHaveCount(0);
     expect(await pagesLeft(page)).toBe(left);
   });
 
@@ -157,6 +158,24 @@ test('turn pages with a finger and pull the contents down', async ({ page }, { p
     await expect.poll(() => pagesLeft(page)).toBe(left - 1);
     await drag({ x: width * 0.2, y: height * 0.5 }, { x: width * 0.8, y: height * 0.5 });
     await expect.poll(() => pagesLeft(page)).toBe(left);
+  });
+
+  await test.step('quick swipes turn one page each, without waiting for the last one', async () => {
+    for (let swipe = 0; swipe < 3; swipe += 1) {
+      await drag({ x: width * 0.8, y: height * 0.5 }, { x: width * 0.3, y: height * 0.5 });
+    }
+    await expect.poll(() => pagesLeft(page)).toBe(left - 3);
+  });
+
+  await test.step('words that are selected do not lock the page', async () => {
+    await chapter(page, 'Chapter 5')
+      .locator('[data-at]')
+      .first()
+      .evaluate((element) => document.getSelection()?.selectAllChildren(element));
+    await page.touchscreen.tap(width / 2, height / 2);
+    await expect.poll(() => page.evaluate(() => document.getSelection()?.isCollapsed)).toBe(true);
+    await drag({ x: width * 0.2, y: height * 0.5 }, { x: width * 0.8, y: height * 0.5 });
+    await expect.poll(() => pagesLeft(page)).toBe(left - 2);
   });
 
   await test.step('the contents close when they are pulled down', async () => {

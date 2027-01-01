@@ -78,9 +78,17 @@ p.end {
   cursor: pointer;
 }
 .flow [data-open] {
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--color-touched);
-  box-shadow: 0 0 0 4px var(--color-touched);
+}
+/*
+ * Nothing may reach beyond the words themselves. Safari makes room for a shadow or an outline where a page begins or
+ * ends, and then every line of the page moves.
+ */
+.flow [data-card]:focus-visible {
+  border-radius: 4px;
+  outline: none;
+  background: var(--color-touched);
 }
 
 .break {

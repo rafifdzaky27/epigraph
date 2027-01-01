@@ -61,3 +61,8 @@ export const hasSelection = (): boolean => {
   const selection = document.getSelection();
   return selection !== null && !selection.isCollapsed && selection.toString().trim() !== '';
 };
+
+/** iOS keeps selected words selected under everything that opens, and every tap is for them until they are not. */
+export const clearSelection = (): void => {
+  if (hasSelection()) document.getSelection()?.removeAllRanges();
+};

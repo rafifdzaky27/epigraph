@@ -2,6 +2,14 @@
 
 Every version here has run on the server. The tag `vX.Y.Z` names its commit. The AI logic has its own number, see [versions](docs/RELEASE.md#versions).
 
+## 0.4.2 (1 January 2027), AI logic 2
+
+- Turning a page is faster. The fold follows the finger, the sheet lies still at most 0.3 seconds after it is let go (before: 0.46), and the next swipe does not wait for it. The browser has less to draw and to copy.
+- Words that were selected by accident while a card opened kept every tap for themselves, and the app seemed frozen. Whatever opens now lets go of them, and so does a tap on the page.
+- In Safari all lines of a page moved down a little when the card of a name near its edge was open.
+- One tap shows the number of the page without a slider. The contents lead to another place.
+- Ask in the reader shows the earlier questions about the book, and keeps what was typed but not sent.
+
 ## 0.4.1 (30 December 2026), AI logic 2
 
 - A page turns like a sheet of paper. It follows the finger, folds over with its shadow, and falls back when it is let go early. On two pages the back of the sheet carries the next page. Where the device asks for less motion, pages slide as before.

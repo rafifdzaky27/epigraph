@@ -152,7 +152,7 @@ export const Panel = ({
         </div>
         {top}
       </div>
-      <div ref={body} className={styles.body}>
+      <div ref={body} className={styles.body} data-panel-body>
         {children}
       </div>
       {foot && <div className={styles.foot}>{foot}</div>}

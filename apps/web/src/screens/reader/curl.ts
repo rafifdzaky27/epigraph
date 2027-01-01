@@ -10,7 +10,9 @@ export interface Spread {
 }
 
 const CAST = 34;
+/** Their full width, as in the styles. A shadow is scaled, because another width would be painted again. */
 const LIFT = 70;
+const SHADE = 120;
 
 const polygon = (points: readonly Point[], left = 0): string =>
   points.length < 3
@@ -26,7 +28,8 @@ const piece = (parent: HTMLElement, name: string | undefined): HTMLElement => {
 
 /**
  * The sheet of paper that turns. The strip can show only one place at a time, so the pages on the sheet are copies of
- * its chapters. They are made while the reader reads, and a turn then only moves them.
+ * its chapters. They are made while the reader reads, and a turn then only moves them. A single page has an empty back,
+ * which saves the second copy.
  */
 export const createCurl = (paper: HTMLElement, strip: HTMLElement) => {
   const lift = piece(paper, styles.lift);
@@ -48,8 +51,9 @@ export const createCurl = (paper: HTMLElement, strip: HTMLElement) => {
     copy.inert = true;
     copy.removeAttribute('aria-label');
     copy.style.left = '0';
-    copy.style.visibility = '';
+    copy.style.visibility = 'hidden';
     for (const flow of copy.querySelectorAll('[data-flow]')) flow.removeAttribute('data-flow');
+    for (const word of copy.querySelectorAll('[data-open]')) word.removeAttribute('data-open');
     for (const image of copy.querySelectorAll('img')) image.decoding = 'sync';
     pages[side].append(copy);
     copies[side].set(chapterId, copy);
@@ -58,9 +62,11 @@ export const createCurl = (paper: HTMLElement, strip: HTMLElement) => {
 
   const show = (side: 'front' | 'back', { chapterId, turn }: Spread, layout: Layout): boolean => {
     const copy = copyOf(side, chapterId);
-    for (const [id, element] of copies[side]) element.style.display = id === chapterId ? '' : 'none';
+    // Hidden and not removed, which would lay out the whole chapter again.
+    for (const [id, element] of copies[side]) element.style.visibility = id === chapterId ? '' : 'hidden';
     pages[side].style.left = `${layout.margin}px`;
-    pages[side].style.transform = `translate3d(${-turn * layout.step}px, 0, 0)`;
+    // Not in 3D: a layer of its own would be as wide as the whole chapter.
+    pages[side].style.transform = `translate(${-turn * layout.step}px, 0)`;
     return copy !== null;
   };
 
@@ -76,23 +82,26 @@ export const createCurl = (paper: HTMLElement, strip: HTMLElement) => {
         for (const id of wanted[side]) copyOf(side, id);
       }
     },
-    /** The chapters look different now. */
-    forget() {
-      for (const side of [copies.front, copies.back]) {
-        for (const element of side.values()) element.remove();
-        side.clear();
+    /** These chapters look different now. */
+    forget(ids: Iterable<Id>) {
+      for (const id of ids) {
+        for (const side of [copies.front, copies.back]) {
+          side.get(id)?.remove();
+          side.delete(id);
+        }
       }
     },
-    /** Shows a sheet with these pages. `behind` is on its back, and one page shows through where there is none. */
+    /** Shows a sheet with these pages. `behind` is on its back. */
     begin(ahead: Spread, behind: Spread | null, layout: Layout): typeof size | null {
       const { width, height } = paper.getBoundingClientRect();
+      if (width === 0) return null;
       size = { width, height, spine: behind ? width / 2 : 0 };
-      if (!show('front', ahead, layout) || !show('back', behind ?? ahead, layout)) return null;
+      if (!show('front', ahead, layout) || (behind && !show('back', behind, layout))) return null;
       const left = 2 * size.spine - width;
       back.style.left = `${left}px`;
       back.style.width = `${width - size.spine}px`;
       back.style.transformOrigin = `${-left}px 0`;
-      back.toggleAttribute('data-through', behind === null);
+      back.toggleAttribute('data-empty', behind === null);
       cast.style.left = `${left - CAST}px`;
       cast.style.transformOrigin = `${CAST - left}px 0`;
       paper.toggleAttribute('data-turning', true);
@@ -111,11 +120,9 @@ export const createCurl = (paper: HTMLElement, strip: HTMLElement) => {
       const strength = Math.min(1, folded / 60) * Math.min(1, (fold.x - spine) / 60 + 0.15);
       cast.style.opacity = strength.toFixed(3);
       lift.style.opacity = strength.toFixed(3);
-      lift.style.width = `${Math.min(LIFT, 12 + folded)}px`;
-      lift.style.transform = `translate(${fold.x}px, ${-height / 2}px) rotate(${fold.angle}rad)`;
-      const bend = Math.min(120, Math.max(24, folded));
-      shade.style.width = `${bend}px`;
-      shade.style.transform = `translate(${width - fold.x - bend}px, ${-height / 2}px) rotate(${-fold.angle}rad)`;
+      lift.style.transform = `translate(${fold.x}px, ${-height / 2}px) rotate(${fold.angle}rad) scaleX(${Math.min(1, (12 + folded) / LIFT)})`;
+      const bend = Math.min(SHADE, Math.max(24, folded));
+      shade.style.transform = `translate(${width - fold.x - SHADE}px, ${-height / 2}px) rotate(${-fold.angle}rad) scaleX(${bend / SHADE})`;
       return fold;
     },
     end() {
