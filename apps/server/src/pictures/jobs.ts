@@ -56,7 +56,7 @@ import { isLiked } from './ratings';
 import { nameIn, recapsOf, spreadPictures } from './recap-pictures';
 import { beginRequest, finishRequest, isRepeated } from './requests';
 import { isAmong, paintingOf, paintingsNear } from './same';
-import { type FoundPicture, findFanArt, lookAgain, storeFanArt } from './search';
+import { BLOCKED_MS, type FoundPicture, findFanArt, lookAgain, storeFanArt } from './search';
 import {
   forgetSearch,
   refusedAddresses,
@@ -297,8 +297,6 @@ const fanArtFor = async (
   }
   return { imageId: null, left };
 };
-
-const BLOCKED_MS = 30 * 60_000;
 
 /** Pictures for each search. What the book says most about has the most fan art, much of it of later books. */
 const LOOK_AT = { main: 24, other: 16 };
