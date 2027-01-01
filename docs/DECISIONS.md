@@ -263,6 +263,6 @@ An EPUB contains the front of a book and never its spine, and no service offers 
 | Cutting out | Perspective is removed in code, 640 pixels high | no |
 
 - A try with seven books took 7,500 to 10,000 input and 900 to 1,700 output tokens for each. A smaller model chose worse and wrote more.
-- It runs after recaps and before their pictures, which can take hours for a long book. It stops at the same limits as recaps. A blocked search goes on six hours later.
+- It runs after recaps and before their pictures, which can take hours for a long book. It stops at the same limits as recaps. A blocked search goes on 30 minutes later.
 - A book without a result is not searched again. `spine_searched_at` marks it, and setting that to null starts a new search with the next start of the server.
 - Nothing is drawn. Where the edition of the cover is not found, another edition of the same book is right too.

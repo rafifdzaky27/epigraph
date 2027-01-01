@@ -64,6 +64,9 @@ const artistOf = (
   return named?.trim().slice(0, 200) || null;
 };
 
+/** After a blocked search, for work that nobody waits for. */
+export const BLOCKED_MS = 30 * 60_000;
+
 let lastSearch = 0;
 
 const askSearxng = async (
