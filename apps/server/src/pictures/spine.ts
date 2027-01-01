@@ -288,7 +288,7 @@ export const planSpines = ({ config, db, jobs }: Services): void => {
   }
 };
 
-/** Handles `book_spine`. Nobody waits for it, so a blocked search goes on hours later. */
+/** Handles `book_spine`. The shelf is complete without it, so a blocked search goes on hours later. */
 export const runSpineJob: JobHandler = async (run, services) => {
   const { db, events, files } = services;
   const book = db

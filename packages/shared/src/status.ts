@@ -20,9 +20,10 @@ export const JOB_PRIORITY = {
   picture_search: 10,
   picture_generate: 10,
   recap: 20,
+  // Short, and seen at once. The pictures of a long book take hours.
+  book_spine: 25,
   recap_pictures: 30,
   book_images: 40,
-  book_spine: 50,
 } as const satisfies Record<JobKind, number>;
 
 /** Kinds that need Claude. They wait while the limit is reached or the login has expired. */
