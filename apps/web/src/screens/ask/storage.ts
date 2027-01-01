@@ -1,4 +1,4 @@
-import type { Chapter, Id } from '@epigraph/shared';
+import type { Chapter, Id, Question } from '@epigraph/shared';
 import { useMemo, useSyncExternalStore } from 'react';
 import { type Draft, readItem, useDraft, writeItem } from '../../ui';
 
@@ -34,6 +34,12 @@ export const suggestedDeps = (place: string): Record<Id, Id[]> => {
   } catch {
     return {};
   }
+};
+
+/** True while every chapter behind a question is ticked. A question of another book has its own list. */
+export const isShown = (userId: Id, question: Question, read: readonly Chapter[]): boolean => {
+  const deps = suggestedDeps(placeOf(userId, question.bookId))[question.id] ?? [];
+  return deps.every((id) => read.some((chapter) => chapter.id === id));
 };
 
 export const rememberSuggested = (place: string, questionId: Id, deps: Id[]): void =>

@@ -1,29 +1,24 @@
-import { type CardFact, chapterLabel, type Id } from '@epigraph/shared';
-import { useBook, useRecap } from '../../data';
+import type { CardFact, Id } from '@epigraph/shared';
+import { useRecap } from '../../data';
 import { paths } from '../../routes';
 import { ChapterEntry, Folded, Section } from '../../ui';
+import { useChapterName } from '../chapter-name';
 import styles from './CardDetail.module.css';
 
 interface EntryProps {
-  bookId: Id;
   chapterId: Id;
   facts: CardFact[];
   last: boolean;
 }
 
-const Entry = ({ bookId, chapterId, facts, last }: EntryProps) => {
+const Entry = ({ chapterId, facts, last }: EntryProps) => {
   const chapter = useRecap(chapterId)?.chapter;
-  const book = useBook(chapter?.bookId ?? '');
-  if (!chapter) return null;
   // A card of a series also has facts from other books of it.
-  const other = chapter.bookId !== bookId && book ? `, ${book.title}` : '';
+  const label = useChapterName(chapter);
+  if (!chapter || !label) return null;
   return (
     <li>
-      <ChapterEntry
-        to={paths.chapterRecap(chapter.bookId, chapter.id)}
-        label={`${chapterLabel(chapter)}${other}`}
-        last={last}
-      >
+      <ChapterEntry to={paths.chapterRecap(chapter.bookId, chapter.id)} label={label} last={last}>
         {facts.map((fact) => (
           <p key={fact.id} className={styles.fact}>
             {fact.text}
@@ -37,13 +32,12 @@ const Entry = ({ bookId, chapterId, facts, last }: EntryProps) => {
 const RECENT_CHAPTERS = 3;
 
 interface TimelineProps {
-  bookId: Id;
   cardId: Id;
   facts: CardFact[];
 }
 
 /** What each chapter added, the newest first. The older ones wait behind a control. */
-export const Timeline = ({ bookId, cardId, facts }: TimelineProps) => {
+export const Timeline = ({ cardId, facts }: TimelineProps) => {
   const chapters = new Map<Id, CardFact[]>();
   // Facts come in reading order.
   for (const fact of [...facts].reverse()) {
@@ -53,13 +47,7 @@ export const Timeline = ({ bookId, cardId, facts }: TimelineProps) => {
   const list = (entries: [Id, CardFact[]][]) => (
     <ol>
       {entries.map(([chapterId, added], index) => (
-        <Entry
-          key={chapterId}
-          bookId={bookId}
-          chapterId={chapterId}
-          facts={added}
-          last={index === entries.length - 1}
-        />
+        <Entry key={chapterId} chapterId={chapterId} facts={added} last={index === entries.length - 1} />
       ))}
     </ol>
   );

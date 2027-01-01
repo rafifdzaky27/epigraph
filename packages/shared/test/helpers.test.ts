@@ -24,6 +24,7 @@ import {
   resolveDiagram,
   scopeLabel,
   scopeSentence,
+  seriesScopeLabel,
   skippedChapters,
   splitMarks,
   suggestTicks,
@@ -118,7 +119,21 @@ describe('chapters', () => {
     expect(nextToRead(book([]))?.ord).toBe(0);
     expect(nextToRead(book([5]))).toBeNull();
     expect(skippedChapters(book([0, 4])).map((chapter) => chapter.ord)).toEqual([1, 2, 3]);
-    expect(notRevealedSentence(make('chapter', 46, 50))).toBe('This has not been revealed as of Chapter 46.');
+    expect(notRevealedSentence('Chapter 46')).toBe('This has not been revealed as of Chapter 46.');
+  });
+
+  it('describes what was read of a series', () => {
+    const of = (name: string, read: number[], isHere = false) => ({ name, isHere, chapters: book(read) });
+    const all = [0, 1, 2, 3, 4, 5];
+    expect(seriesScopeLabel([of('Book 1', []), of('Book 2', [], true)])).toBeNull();
+    expect(seriesScopeLabel([of('Book 1', []), of('Book 2', [0, 1, 2], true)])).toBe('Prologue to Chapter 2');
+    expect(seriesScopeLabel([of('Book 1', all), of('Book 2', [], true)])).toBe('Book 1');
+    expect(seriesScopeLabel([of('Book 1', all, true), of('Book 2', [0, 1, 2])])).toBe(
+      'Book 1 and Book 2 up to Chapter 2',
+    );
+    expect(seriesScopeLabel([of('Book 1', [0, 3]), of('Book 2', [0], true)])).toBe(
+      '2 chapters of Book 1 and Book 2 up to Prologue',
+    );
   });
 
   it('suggests only finished chapters for a reading position', () => {

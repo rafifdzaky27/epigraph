@@ -226,12 +226,14 @@ describe('any library, ticks and operations', { timeout: 200_000 }, () => {
         const { services, db, mine, theirs } = await setUp(shapes);
         const ops = buildOps(opList, mine, theirs);
         const first = applyOps(services, mine.ownerId, ops);
-        const jobs = services.jobs.added.length;
+        // The next chapter is planned after every change. The real queue keeps one job of each kind.
+        const wanted = () => services.jobs.added.filter(({ isLast }) => !isLast);
+        const jobs = wanted().length;
         const state = dump(db);
         expect(applyOps(services, mine.ownerId, ops).results).toEqual(first.results);
         applyOps(services, mine.ownerId, [...ops].reverse());
         expect(withoutRevs(dump(db))).toBe(withoutRevs(state));
-        expect(services.jobs.added).toHaveLength(jobs);
+        expect(wanted()).toHaveLength(jobs);
         const isUntickKept = ops.some((op) => op.type === 'read.untick');
         if (!isUntickKept) expect(dump(db)).toBe(state);
       }),
@@ -274,8 +276,11 @@ describe('any library, ticks and operations', { timeout: 200_000 }, () => {
         }
         send('read.tick', 2);
         expect(views()).toEqual(before);
-        // Work that waits already is not added twice.
-        expect(services.jobs.added.filter(({ dedupeKey }) => !planned.has(dedupeKey))).toEqual([]);
+        // Work that waits already is not added twice, and the next chapter is made ready in any case.
+        const added = services.jobs.added.filter(
+          ({ isLast, dedupeKey }) => !isLast && !planned.has(dedupeKey),
+        );
+        expect(added).toEqual([]);
       }),
       RUNS,
     );

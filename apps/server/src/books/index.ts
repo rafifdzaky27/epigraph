@@ -20,6 +20,7 @@ import { type App, route } from '../http/route';
 import { linkPositions } from '../kosync/index';
 import { untickChapters } from '../ops/reads';
 import { describePicture, storeImage } from '../pictures/index';
+import { planNextChapter } from '../pipeline/ahead';
 import { planStories } from '../pipeline/story-plan';
 import { drawingEngineOf, type Services } from '../services';
 import { estimates } from './estimates';
@@ -383,6 +384,7 @@ export const confirmBook = (services: Services, ownerId: Id, bookId: Id, input: 
     }
     jobs.enqueue(ownerId, { kind: 'book_images', bookId, dedupeKey: `book_images:${bookId}` });
     planStories(services, ownerId);
+    planNextChapter(services, ownerId);
     return next;
   });
   events.publish(ownerId, { type: 'sync', rev });

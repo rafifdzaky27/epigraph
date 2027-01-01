@@ -5,6 +5,7 @@ import {
   createQuoteFinder,
   type Id,
   lengthOf,
+  type Recap,
 } from '@epigraph/shared';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { imageSource, useRecap } from '../../data';
@@ -49,6 +50,15 @@ export const placesOf = (
   return places;
 };
 
+/** The pictures of its recap. The art of the book is on its pages already. */
+export const useChapterPictures = (
+  chapterId: Id,
+): { recap: Recap | null | undefined; pictures: RecapPicture[] } => {
+  const recap = useRecap(chapterId)?.recap;
+  const all = useRecapPictures(recap?.body?.blocks ?? []);
+  return { recap, pictures: all.filter(({ image }) => !image.blurOnly && image.origin !== 'book') };
+};
+
 interface MarginPicturesProps {
   row: Chapter;
   chapter: ChapterPages;
@@ -69,10 +79,8 @@ const GAP = 8;
 const FROM_EDGE = 4;
 
 const Pictures = ({ row, chapter, layout, isPaged, measureKey, onOpen }: MarginPicturesProps) => {
-  const blocks = useRecap(row.id)?.recap?.body?.blocks;
-  const all = useRecapPictures(blocks ?? []);
-  // The art of the book is already on the page.
-  const pictures = all.filter(({ image }) => !image.blurOnly && image.origin !== 'book');
+  const { recap, pictures } = useChapterPictures(row.id);
+  const blocks = recap?.body?.blocks;
   const places = useMemo(() => placesOf(chapter, blocks ?? []), [chapter, blocks]);
   const box = useRef<HTMLDivElement>(null);
   const [spots, setSpots] = useState<Spot[]>([]);

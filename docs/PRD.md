@@ -379,7 +379,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | FR-05 | Hide everything that depends on an unticked chapter, and bring it back without AI work | M | Done | UC-02 |
 | FR-06 | Hide titles of unread chapters and parts until the reader asks for them | M | Done | UC-02 |
 | FR-07 | Accept positions from a reading app and suggest ticks, never tick alone | S | Done | UC-03, UC-12 |
-| FR-08 | Group books in a series that shares cards and mysteries | S | Partly: built and tested with invented books, also with numbers such as 2.5 and books added out of order. Not yet used with a real second book | UC-01 |
+| FR-08 | Group books in a series that shares cards, mysteries and questions | S | Done: tested with invented books, also with numbers such as 2.5 and books added out of order, and used with a real second book | UC-01 |
 | FR-47 | Tell the earlier books of a series on one page, "The story so far", when the reader begins the next one | S | Partly: built and tested. The text was tried with a real first book and an invented second one | UC-01 |
 | FR-50 | Choose Low, Medium or High AI use for a book, with an estimate before and the use so far after | S | Done, the estimates wait for a first whole book | UC-01, UC-11 |
 | FR-09 | Remove a book after a confirmation | S | Done | UC-13 |
@@ -1340,7 +1340,7 @@ The most important ones. `DECISIONS.md` has all details.
 | Gap | Effect | Belongs to |
 | --- | --- | --- |
 | No backup away from the server | A lost disk loses everything. Needs a Google login by the owner | NFR-08 |
-| No real second book was read yet | The series and "The story so far" were only tried with invented second books | FR-08, FR-47 |
+| "The story so far" was not yet checked with a real second book | It was tried with a real first book and an invented second one | FR-47 |
 | Warnings about the backup and the login appear only inside the app | Nobody notices while the app stays closed, or while the server is down | NFR-08, R9 |
 | An empty answer of the spoiler check counts as "nothing found" | A check that did not really look is not noticed | NFR-02 |
 | Some cards have no picture or no scene | Less help for the imagination | FR-23, FR-24 |

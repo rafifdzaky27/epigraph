@@ -19,6 +19,11 @@ export interface Services {
   events: EventBus;
   files: FileStore;
   jobs: JobQueue;
+  /**
+   * Only in a job that prepares the next chapter. There `db` sees that chapter as ticked, and this is the database as
+   * everybody else sees it. Whatever changes what the reader has already goes through this one.
+   */
+  shownDb?: Db;
 }
 
 /** The AI that orders drawings and checks them. */

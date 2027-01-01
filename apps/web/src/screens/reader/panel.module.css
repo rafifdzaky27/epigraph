@@ -100,6 +100,17 @@
 .summary {
   overflow-wrap: anywhere;
 }
+.learned {
+  padding-top: 20px;
+}
+.learned ul {
+  display: grid;
+  gap: 12px;
+  padding-top: 8px;
+}
+.learned li {
+  overflow-wrap: anywhere;
+}
 .buttons {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -159,9 +159,7 @@ describe('a question the chapters do not answer', () => {
     });
     expect(answer.clues).toHaveLength(3);
     expect(mysteryId).toBe(fixtureMysteryId(LAMP));
-    expect(notRevealedSentence({ kind: 'chapter', number: 6, ord: 6 })).toBe(
-      'This has not been revealed as of Chapter 6.',
-    );
+    expect(notRevealedSentence('Chapter 6')).toBe('This has not been revealed as of Chapter 6.');
   });
 
   it('can be saved as a mystery when none asks the same', async () => {
@@ -490,7 +488,7 @@ describe('ticks that change while the AI works', () => {
 });
 
 describe('knowledge from elsewhere', () => {
-  it('leaves out what a later book of the series says about a card', async () => {
+  it('uses what every book of the series says about a card, as far as it is read', async () => {
     const { ask, prompts, db, ownerId } = setup(allOrds(3));
     const [second, later, fact, summary] = [newId(), newId(), newId(), newId()];
     const copy = (table: string, where: string, change: Record<string, string | number>) => {
@@ -516,7 +514,11 @@ describe('knowledge from elsewhere', () => {
 
     await ask('Who is Odile Venn?');
     expect(prompts('answer')[0]).toContain('name="Odile Venn"');
-    expect(prompts('answer')[0]).not.toContain('second winter');
+    expect(prompts('answer')[0]).toContain('second winter');
+
+    db.prepare('DELETE FROM reads WHERE chapter_id = ?').run(later);
+    await ask('And who is Odile Venn?');
+    expect(prompts('answer')[1]).not.toContain('second winter');
   });
 
   it('does not pass on an answer that the check held back, even after the reader opened it', async () => {

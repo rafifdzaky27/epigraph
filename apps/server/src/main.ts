@@ -18,20 +18,22 @@ import {
 } from './pictures/index';
 import {
   completeClues,
+  planNextChapter,
   planOutdated,
   planTies,
   resumeReviews,
   resumeStories,
   runQuestionJob,
   runRecapJob,
+  withNextChapter,
 } from './pipeline/index';
 import type { Services } from './services';
 import { serveWeb } from './web';
 
 const handlers: Record<JobKind, JobHandler> = {
   question: runQuestionJob,
-  recap: runRecapJob,
-  recap_pictures: runRecapPicturesJob,
+  recap: withNextChapter(runRecapJob),
+  recap_pictures: withNextChapter(runRecapPicturesJob),
   picture_search: runSearchJob,
   picture_generate: runGenerateJob,
   book_images: runBookImagesJob,
@@ -59,6 +61,7 @@ completeClues(db);
 resumeReviews(services);
 planTies(services);
 planOutdated(services);
+planNextChapter(services);
 resumeStories(services);
 services.jobs.start(handlers);
 

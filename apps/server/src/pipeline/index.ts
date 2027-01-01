@@ -1,3 +1,4 @@
+export { planNextChapter, withNextChapter } from './ahead';
 export { type AuditItem, type AuditRequest, auditContent } from './audit';
 export { completeClues } from './clue-quotes';
 export { planOutdated } from './outdated';

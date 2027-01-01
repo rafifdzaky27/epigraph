@@ -193,7 +193,7 @@ export interface Passage {
 
 const MAX_SEARCH_WORDS = 40;
 
-/** Full text search in the ticked chapters of a book and of the earlier books of its series. */
+/** Full text search in the ticked chapters of a book and of the other books of its series. */
 export const searchPassages = (db: Db, ownerId: Id, bookId: Id, query: string, limit: number): Passage[] => {
   // Quoted words are never read as search operators.
   const words = new Set(query.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []);
@@ -212,7 +212,7 @@ export const searchPassages = (db: Db, ownerId: Id, bookId: Id, query: string, l
        JOIN books wanted ON wanted.id = :bookId
        WHERE passages_fts MATCH :match AND p.owner_id = :ownerId AND ch.included = 1
          AND ${activeBookSql('b')} AND ${activeBookSql('wanted')}
-         AND (b.id = wanted.id OR (b.series_id = wanted.series_id AND b.series_place < wanted.series_place))
+         AND (b.id = wanted.id OR b.series_id = wanted.series_id)
        ORDER BY score DESC, p.id LIMIT :limit`,
     )
     .all({ ownerId, bookId, match, limit });

@@ -125,10 +125,12 @@ export interface NoteFilter {
 }
 
 export interface AskView {
-  /** Oldest first. */
+  /** About the book and the others of its series, oldest first. */
   questions: Question[];
-  /** From `scopeLabel`. Null when nothing is read, and then asking is not possible. */
+  /** From `seriesScopeLabel`. Null when nothing is read, and then asking is not possible. */
   scope: string | null;
+  /** The read chapters of the whole series, in its order. */
+  read: Chapter[];
   suggestions: string[];
   /** Sends the question. Resolves when the server has stored it, not when it is answered. */
   ask(text: string): Promise<Question>;

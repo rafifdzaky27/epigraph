@@ -105,7 +105,8 @@ const TABLES: Record<SyncType, Table> = {
     columns: `t.*, ${visibleSql('question', 't.id')} AS answer_visible,
       (SELECT m.id FROM mysteries m WHERE m.id = t.mystery_id AND ${visibleMysterySql('m')}) AS shown_mystery_id`,
     visible: 'TRUE',
-    scope: 't.book_id = :bookId',
+    // One conversation for the whole series.
+    scope: `t.book_id IN ${SCOPE_BOOKS}`,
   },
   note: { name: 'notes', columns: 't.*', visible: 't.deleted_at IS NULL', scope: 't.book_id = :bookId' },
   image: {

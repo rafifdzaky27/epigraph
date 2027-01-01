@@ -416,6 +416,7 @@ export const Reading = ({ bookId, title, text, rows, start, further: isElsewhere
           next={next}
           isScrolled={!isPaged}
           onNext={() => view.current?.turn(1)}
+          onOpen={openRecapPictures}
         />
       )
     );
@@ -647,7 +648,6 @@ export const Reading = ({ bookId, title, text, rows, start, further: isElsewhere
           bookId={bookId}
           cardId={open.cardId}
           word={open.word}
-          chapters={rows}
           canAsk={canAsk}
           onAsk={(name) => show({ type: 'ask', subject: { type: 'name', name } })}
           {...panel}

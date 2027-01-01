@@ -10,6 +10,9 @@ import {
 import type { AiResult } from '../ai/index';
 import type { Services } from '../services';
 
+/** Behind every kind of work in `JOB_PRIORITY`. Only what is made ready before its tick has it. */
+export const LAST_PRIORITY = 90;
+
 export interface JobInput {
   kind: JobKind;
   bookId: Id | null;
@@ -20,6 +23,8 @@ export interface JobInput {
   ord?: number;
   /** While a job with the same key is unfinished, `enqueue` returns that job. */
   dedupeKey: string;
+  /** Behind all other work, with `LAST_PRIORITY`. */
+  isLast?: boolean;
 }
 
 export interface JobRun {

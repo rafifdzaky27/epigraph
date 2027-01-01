@@ -13,6 +13,7 @@ import { currentRev, type Db, nextRev, transact } from '../db/index';
 import { touchChapterDependents } from '../db/visible';
 import { describeError } from '../describe-error';
 import { type App, route } from '../http/route';
+import { planNextChapter } from '../pipeline/ahead';
 import type { Services } from '../services';
 import { applyOp } from './apply';
 
@@ -110,7 +111,9 @@ export const applyOps = (services: Services, ownerId: Id, ops: unknown[]): OpsRe
   };
 
   try {
-    return { results: ops.map(run), rev: currentRev(db, ownerId) };
+    const results = ops.map(run);
+    if (currentRev(db, ownerId) !== before) planNextChapter(services, ownerId);
+    return { results, rev: currentRev(db, ownerId) };
   } finally {
     // Also after a fault, because the operations before it are applied.
     const rev = currentRev(db, ownerId);
