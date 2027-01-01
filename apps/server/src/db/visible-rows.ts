@@ -262,6 +262,9 @@ interface RawRows {
     user_hero_image_id: Id | null;
     palette: string | null;
     backdrop: string | null;
+    spine_file_id: Id | null;
+    spine_width: number | null;
+    spine_height: number | null;
     created_at: string;
   };
   chapter: {
@@ -425,6 +428,12 @@ const filesOf = (image: FileColumns, blurOnly: boolean): ImageFiles => ({
 
 const paletteOf = (text: string | null): Palette | null => (text === null ? null : parseJson<Palette>(text));
 
+/** The outside of a book tells nothing about the story, so it never hides. */
+const spineOf = ({ spine_file_id: id, spine_width: width, spine_height: height }: RawRows['book']) =>
+  id === null || width === null || height === null
+    ? null
+    : { files: { blur: id, thumb: id, screen: id, original: id }, width, height };
+
 const buildBooks = (read: Reader, books: RawRows['book'][]): EntityMap['book'][] => {
   const images = new Map(
     read
@@ -492,6 +501,7 @@ const buildBooks = (read: Reader, books: RawRows['book'][]): EntityMap['book'][]
       title: book.title,
       author: book.author,
       cover: pictureOf(book.cover_image_id),
+      spine: spineOf(book),
       hero,
       palette: paletteOf(heroHidden ? coverPalette : book.palette),
       backdrop: heroHidden ? null : book.backdrop,

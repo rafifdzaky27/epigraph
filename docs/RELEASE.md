@@ -12,7 +12,7 @@ Everything below 1.0 is a beta, and Settings says so.
 
 **The AI logic has its own number** (`AI_LOGIC` in `apps/server/src/ai-modes.ts`, tag `ai-2`). It covers prompts, answer formats, models, effort, checks and the table of modes. It does not cover queues, retries and screens. Each book, recap and AI call stores the number it was made with. `ai-logic.test.ts` fails when one of those files changes and the number does not. Models are pinned by their full id for the same reason.
 
-One change kept its number: since 0.4.3 Ask gets the earlier questions and the read chapters of the whole series. Prompts, answer formats, models, recaps and pictures are the same, and a new number would have stopped the improvements of all books that exist.
+Two changes kept the number. Since 0.4.3 Ask gets the earlier questions and the read chapters of the whole series. Prompts, answer formats, models, recaps and pictures are the same, and a new number would have stopped the improvements of all books that exist. Since 0.4.4 there is one more question, about the spine of a book in photos. No other answer depends on it.
 
 A new number never changes a book that is there already: nothing is written, searched or drawn again because of it.
 

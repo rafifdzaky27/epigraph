@@ -30,7 +30,7 @@ const NEEDS_PERSON_MS = 60 * MINUTE;
 /** The clocks of the server and of the AI service differ a little. */
 const RESET_MARGIN_MS = 10_000;
 
-const BACKGROUND_KINDS: readonly JobKind[] = ['recap', 'recap_pictures'];
+const BACKGROUND_KINDS: readonly JobKind[] = ['recap', 'recap_pictures', 'book_spine'];
 
 interface Pause {
   reason: PauseReason;

@@ -808,6 +808,7 @@ erDiagram
         text title
         text file_sha256
         text cover_image_id FK
+        text spine_file_id FK
         json palette
         text deleted_at
     }
@@ -1204,7 +1205,7 @@ The operator can read the database on the server. That is the owner today.
 
 | Service | Receives | Never receives |
 | --- | --- | --- |
-| Claude | Text of ticked chapters, visible cards, the question, pictures to judge | Unticked chapters, notes, names or email of the reader |
+| Claude | Text of ticked chapters, visible cards, the question, pictures to judge, photos of book spines | Unticked chapters, notes, names or email of the reader |
 | Codex | Visible facts, the order for a drawing, card portraits, the drawing to check | Whole chapters while Claude writes the texts |
 | Wikidata | Title of a book that names no series itself | Text of the book, chapters, who asks |
 | Search engines, through SearXNG | Title, author and words of read chapters | Text of the book, who asks |

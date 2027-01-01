@@ -271,6 +271,9 @@ export const visibleFile = (db: Db, ownerId: Id, fileId: Id): { sha256: string; 
              SELECT 1 FROM images i WHERE i.owner_id = :ownerId AND ${shows('i')} AND ${visibleImageSql('i')}
            )
            OR EXISTS (
+             SELECT 1 FROM books b WHERE b.owner_id = :ownerId AND b.spine_file_id = f.id AND b.deleted_at IS NULL
+           )
+           OR EXISTS (
              SELECT 1 FROM picture_candidates c WHERE c.owner_id = :ownerId AND ${shows('c')}
                AND json_array_length(c.chapter_ids) > 0
                AND NOT EXISTS (

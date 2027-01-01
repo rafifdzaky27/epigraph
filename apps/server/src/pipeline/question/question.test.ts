@@ -441,6 +441,7 @@ describe('the life of a question', () => {
       picture_search: other,
       picture_generate: other,
       book_images: other,
+      book_spine: other,
     });
     const { id } = askQuestion(services, ownerId, { id: newId(), bookId: fixtureIds.book, text: VENNS });
     const state = () => getQuestion(services, ownerId, id).state;

@@ -2,6 +2,13 @@
 
 Every version here has run on the server. The tag `vX.Y.Z` names its commit. The AI logic has its own number, see [versions](docs/RELEASE.md#versions).
 
+## 0.4.4 (1 January 2027), AI logic 2
+
+- Books that stand sideways on the shelf show a photo of their real spine. The app looks for it once, by itself, when a book is added, and for the books that are already there. It prefers the edition of the cover.
+- The search, the choice by colours and the cutting cost no AI. Two small answers of the AI find the spine in the photos, and it waits while the AI is needed for reading.
+- Where no photo is found, the spine has the colours of the left edge of the cover, as a jacket would, with the title on top.
+- Recaps, cards, Ask and pictures keep AI logic 2. The question about spines is new and changes none of their answers.
+
 ## 0.4.3 (1 January 2027), AI logic 2
 
 - The next chapter is made ready while it is read: recap, cards and pictures. Nothing of it shows before the chapter is marked as read, and then it is there at once. One chapter ahead at most, so it uses no more AI than before, only earlier.

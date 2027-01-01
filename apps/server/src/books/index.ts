@@ -19,7 +19,7 @@ import { kosyncDocument, type ParsedEpub, parseEpub } from '../epub/index';
 import { type App, route } from '../http/route';
 import { linkPositions } from '../kosync/index';
 import { untickChapters } from '../ops/reads';
-import { describePicture, storeImage } from '../pictures/index';
+import { describePicture, planSpines, storeImage } from '../pictures/index';
 import { planNextChapter } from '../pipeline/ahead';
 import { planStories } from '../pipeline/story-plan';
 import { drawingEngineOf, type Services } from '../services';
@@ -383,6 +383,7 @@ export const confirmBook = (services: Services, ownerId: Id, bookId: Id, input: 
       queued.run(job.id, row.id, ownerId);
     }
     jobs.enqueue(ownerId, { kind: 'book_images', bookId, dedupeKey: `book_images:${bookId}` });
+    planSpines(services);
     planStories(services, ownerId);
     planNextChapter(services, ownerId);
     return next;

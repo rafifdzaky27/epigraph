@@ -151,7 +151,10 @@ export interface FoundPicture extends Verdict {
   sourceUrl: string;
 }
 
-const loadHit = async (hit: Hit, signal?: AbortSignal): Promise<{ hit: Hit; picture: Prepared } | null> => {
+export const loadHit = async (
+  hit: Hit,
+  signal?: AbortSignal,
+): Promise<{ hit: Hit; picture: Prepared } | null> => {
   // Many sites refuse the large file to strangers, but the small copy of the search engine works.
   for (const address of new Set([hit.image, hit.thumbnail])) {
     if (!address) continue;
@@ -166,7 +169,7 @@ const loadHit = async (hit: Hit, signal?: AbortSignal): Promise<{ hit: Hit; pict
 };
 
 /** Results of several sets of words, the first of each, then the second of each. Blocked only when all are. */
-const searchAll = async (
+export const searchAll = async (
   services: Services,
   queries: readonly string[],
   search: Parameters<typeof searchWeb>[2],

@@ -203,6 +203,7 @@ export const tinyNovelRows = (options: TinyNovelOptions): SyncRow[] => {
       width: 400,
       height: 600,
     },
+    spine: null,
     hero: null,
     palette,
     backdrop: fixtureDataUrl('blur'),

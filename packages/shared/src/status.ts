@@ -9,6 +9,7 @@ export const JOB_KINDS = [
   'recap',
   'recap_pictures',
   'book_images',
+  'book_spine',
 ] as const;
 export const JobKind = z.enum(JOB_KINDS);
 export type JobKind = z.infer<typeof JobKind>;
@@ -21,6 +22,7 @@ export const JOB_PRIORITY = {
   recap: 20,
   recap_pictures: 30,
   book_images: 40,
+  book_spine: 50,
 } as const satisfies Record<JobKind, number>;
 
 /** Kinds that need Claude. They wait while the limit is reached or the login has expired. */
@@ -30,6 +32,7 @@ export const AI_JOB_KINDS: readonly JobKind[] = [
   'recap_pictures',
   'picture_search',
   'picture_generate',
+  'book_spine',
 ];
 
 /** `paused` jobs continue on their own at `resumesAt`. `failed` jobs wait for "Try again". */

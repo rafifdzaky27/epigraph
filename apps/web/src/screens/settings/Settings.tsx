@@ -53,6 +53,7 @@ const JOB_NAMES: Record<JobKind, string> = {
   recap: 'Recap',
   recap_pictures: 'Recap pictures',
   book_images: 'Book pictures',
+  book_spine: 'Book spine',
 };
 
 const WINDOW_NAMES = { session: 'Usage', week: 'Weekly usage', other: 'Other usage' } as const;
