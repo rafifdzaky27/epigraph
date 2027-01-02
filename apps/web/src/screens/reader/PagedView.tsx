@@ -180,19 +180,21 @@ export const PagedView = ({
     if (flow) setAt({ ...at, turn: turnOf(flow, at.wanted, layout), wanted: null });
   }, [at, measureKey]);
 
-  const move = useCallback((by: number, isAnimated: boolean) => {
+  const move = useCallback((by: number, how: 'put' | 'slide' | 'follow') => {
     const element = strip.current;
     if (!element) return;
-    element.style.transition = isAnimated
-      ? `transform ${SLIDE_MS}ms cubic-bezier(0.25, 0.7, 0.3, 1)`
-      : 'none';
-    element.style.transform = `translate3d(${-by}px, 0, 0)`;
+    element.style.transition =
+      how === 'slide' ? `transform ${SLIDE_MS}ms cubic-bezier(0.25, 0.7, 0.3, 1)` : 'none';
+    // Only under a finger the strip gets a layer of its own. That layer is as wide as three chapters, and iPadOS
+    // forgets parts of it while the app is in the background, which left half a page empty.
+    element.style.transform = how === 'follow' ? `translate3d(${-by}px, 0, 0)` : `translate(${-by}px, 0)`;
   }, []);
   const left = at.origin + at.turn * layout.step;
   useLayoutEffect(() => {
     shown.current = at;
     // While a sheet comes back over the page, that page stays below it.
-    if (at.wanted === null && turning.current?.by !== -1) move(left, at.isAnimated && !turning.current);
+    if (at.wanted === null && turning.current?.by !== -1)
+      move(left, at.isAnimated && !turning.current ? 'slide' : 'put');
   }, [at, left, move]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: once for every page that is shown.
@@ -306,7 +308,7 @@ export const PagedView = ({
     if (!now) return;
     cancelAnimationFrame(now.frame);
     turning.current = null;
-    move(placeOnStrip(shown.current), false);
+    move(placeOnStrip(shown.current), 'put');
     curl.current?.end();
     stage.current?.closest('main')?.removeAttribute('data-turning');
     // Finding out what stands on the page takes longer than one frame, so it waits for a pause.
@@ -333,7 +335,7 @@ export const PagedView = ({
     const edge = by > 0 ? size.width : 2 * size.spine - size.width;
     turning.current = { by, to, size, edge, lean: LEAN, frame: 0 };
     curl.current.draw(edge, LEAN);
-    if (by > 0) move(placeOnStrip(to), false);
+    if (by > 0) move(placeOnStrip(to), 'put');
     stage.current?.closest('main')?.toggleAttribute('data-turning', true);
     return turning.current;
   };
@@ -392,6 +394,28 @@ export const PagedView = ({
     isHeld: boolean;
     isSystem: boolean;
   }>(null);
+  const putDown = useRef(() => {});
+  putDown.current = () => {
+    touch.current = null;
+    if (turning.current) finish();
+    else if (shown.current.wanted === null) move(placeOnStrip(shown.current), 'put');
+  };
+  // A swipe to another app starts on the page like any other. The system takes it over, and sometimes the page never
+  // hears of its end, nor gets the frames to finish a turn. So nothing is in the air when the reader leaves or is back,
+  // or when the window has another size, for which a lifted sheet does not fit.
+  useEffect(() => {
+    const put = () => putDown.current();
+    document.addEventListener('visibilitychange', put);
+    window.addEventListener('pagehide', put);
+    window.addEventListener('pageshow', put);
+    window.addEventListener('resize', put);
+    return () => {
+      document.removeEventListener('visibilitychange', put);
+      window.removeEventListener('pagehide', put);
+      window.removeEventListener('pageshow', put);
+      window.removeEventListener('resize', put);
+    };
+  }, []);
   /** The click that some browsers send after a swipe is none. */
   const wasSwipe = useRef(false);
 
@@ -473,7 +497,7 @@ export const PagedView = ({
       by > 0
         ? now.turn === 0 && placeOf(now.chapterId) === 0
         : now.turn === (known[now.chapterId] ?? 1) - 1 && placeOf(now.chapterId) === chapters.length - 1;
-    move(now.origin + now.turn * layout.step - (isEnd ? by / 4 : by), false);
+    move(now.origin + now.turn * layout.step - (isEnd ? by / 4 : by), 'follow');
   };
   const release = (event: PointerEvent, isLetGo: boolean) => {
     const from = touch.current;
@@ -498,7 +522,7 @@ export const PagedView = ({
       return;
     }
     const isTurned = isLetGo && (Math.abs(by) > FAR || isFast) && turn(by < 0 ? 1 : -1);
-    if (!isTurned) move(shown.current.origin + shown.current.turn * layout.step, true);
+    if (!isTurned) move(shown.current.origin + shown.current.turn * layout.step, 'slide');
   };
 
   const wheel = useRef(0);
