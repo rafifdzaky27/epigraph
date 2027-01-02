@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
+import { noticeOf } from './notice';
 import { PICTURE_PATH, pictureCacheOf } from './picture-cache';
 
 declare const self: ServiceWorkerGlobalScope;
@@ -38,4 +39,21 @@ registerRoute(
 
 self.addEventListener('message', (event) => {
   if (event.data?.type === 'SKIP_WAITING') void self.skipWaiting();
+});
+
+self.addEventListener('push', (event) => {
+  // iOS ends the subscription of an app that shows nothing for a message.
+  const { title, body } = noticeOf(event.data?.text() ?? '');
+  event.waitUntil(self.registration.showNotification(title, { body, tag: title, icon: '/icons/192.png' }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const open = async () => {
+    const [window] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (!window) return self.clients.openWindow('/settings');
+    await window.focus();
+    return window.navigate('/settings');
+  };
+  event.waitUntil(open());
 });

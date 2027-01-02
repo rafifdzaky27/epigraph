@@ -42,6 +42,7 @@ export const ERRORS = {
   held_by_audit: { status: 502, message: 'The spoiler check held this back.' },
   search_blocked: { status: 503, message: 'Picture search is not available right now.' },
   generation_unavailable: { status: 503, message: 'Pictures cannot be generated right now.' },
+  push_refused: { status: 503, message: 'The notification service of this device took no message.' },
   offline: { status: 503, message: 'No connection to the server.' },
   /** Made by the web client: there is a network, and nothing behind it answers for the server. */
   server_down: { status: 503, message: 'The server is not answering.' },

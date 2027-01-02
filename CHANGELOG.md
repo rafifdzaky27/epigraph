@@ -2,6 +2,12 @@
 
 Every version here has run on the server. The tag `vX.Y.Z` names its commit. The AI logic has its own number, see [versions](docs/RELEASE.md#versions).
 
+## 0.4.6 (3 January 2027), AI logic 2
+
+- Epigraph can send a notification when Claude or Codex is nearly used up: from 80% of a session and 90% of a week. It names the share and the time of the reset in the time zone of the device, and comes once for each limit until that resets.
+- It is off until it is turned on in Settings, under This device, on each device. On an iPhone or iPad the app has to be on the Home Screen. A first message shows at once that it works.
+- It costs no AI: the server looks only at the numbers that it has already.
+
 ## 0.4.5 (3 January 2027), AI logic 2
 
 - Leaving the app while a page is being turned, as a swipe to another app does, no longer leaves half a page empty on the iPad. The sheet lies down when the app is left or the window changes its size.
