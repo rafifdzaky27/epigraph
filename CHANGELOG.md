@@ -2,6 +2,11 @@
 
 Every version here has run on the server. The tag `vX.Y.Z` names its commit. The AI logic has its own number, see [versions](docs/RELEASE.md#versions).
 
+## 0.4.5 (3 January 2027), AI logic 2
+
+- Leaving the app while a page is being turned, as a swipe to another app does, no longer leaves half a page empty on the iPad. The sheet lies down when the app is left or the window changes its size.
+- A page that lies still is drawn with the rest of the screen. It had a layer of its own, as wide as three chapters, of which iPadOS could forget parts.
+
 ## 0.4.4 (1 January 2027), AI logic 2
 
 - Books that stand sideways on the shelf show a photo of their real spine. The app looks for it once, by itself, when a book is added, and for the books that are already there. It prefers the edition of the cover.

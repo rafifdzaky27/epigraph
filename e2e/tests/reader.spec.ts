@@ -167,6 +167,16 @@ test('turn pages with a finger and pull the contents down', async ({ page }, { p
     await expect.poll(() => pagesLeft(page)).toBe(left - 3);
   });
 
+  await test.step('a sheet lies down when the app is left under the finger', async () => {
+    await drag({ x: width * 0.2, y: height * 0.9 }, { x: width * 0.6, y: height * 0.9 }, async () => {
+      await expect(sheet).toHaveCount(1);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect(sheet).toHaveCount(0);
+    });
+    await expect(sheet).toHaveCount(0);
+    await expect.poll(() => pagesLeft(page)).toBe(left - 3);
+  });
+
   await test.step('words that are selected do not lock the page', async () => {
     await chapter(page, 'Chapter 5')
       .locator('[data-at]')
