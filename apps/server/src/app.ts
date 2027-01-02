@@ -12,6 +12,7 @@ import { kosyncKeyRoutes, kosyncRoutes } from './kosync/index';
 import { opsRoutes } from './ops/index';
 import { pictureRoutes } from './pictures/index';
 import { questionRoutes } from './pipeline/index';
+import { pushRoutes } from './push/index';
 import type { Services } from './services';
 import { settingsRoutes } from './settings/index';
 import { syncRoutes } from './sync/index';
@@ -53,5 +54,6 @@ export const createApp = (services: Services): App => {
   pictureRoutes(app, services);
   kosyncKeyRoutes(app, services);
   settingsRoutes(app, services);
+  pushRoutes(app, services);
   return app;
 };

@@ -58,7 +58,7 @@ The tables are in `apps/server/migrations/0001_init.sql`, which also explains ea
 - **Derived:** `recaps`, `book_stories`, `cards`, `card_names`, `card_facts`, `card_summaries`, `relationships`, `mysteries`, `mystery_cards`, `clues`, `mystery_answers`, `questions`
 - **Of the reader:** `notes`, `recap_edits`, columns that start with `user_`, rows with origin `user`, and `last_changes`, the time of the last change of one thing
 - **Pictures:** `files`, `images`, `image_references`, `card_images`, `picture_requests`, `picture_references`, `picture_candidates`, `picture_ratings`, `picture_searches`, `picture_uses`, `picture_refusal`, `picture_rounds`, `refused_drawings`, `early_pictures`, `checked_looks`, `world_facts`, `world_reads`
-- **Running:** `jobs`, `engine_state`, `ai_calls`, `ops`, `kosync_progress`
+- **Running:** `jobs`, `engine_state`, `ai_calls`, `ops`, `kosync_progress`, `push_keys`, `push_subscriptions`, `push_notices`
 
 - Ids are UUIDv7 strings, created by whoever creates the row, so the device can create rows offline.
 - Every synced row has `rev`, taken from one counter that increases per owner.
@@ -66,6 +66,13 @@ The tables are in `apps/server/migrations/0001_init.sql`, which also explains ea
 - "Previously on" is not stored. Every recap has a `summary` of one or two sentences, and Book home joins those of the latest three read chapters. It follows the ticks and needs no AI call.
 - A mystery is solved when the reader said so, or when an accepted answer is visible. Unticking the chapter of the answer opens it again.
 - A book row carries its cover, hero picture, palette and a blurred background of at most 4 KB, so Library and Book home never wait for a picture row.
+
+## Notifications
+
+- A device that turns them on sends its push subscription to `POST /api/push`. The server answers only after the push service of that device took a first message, so the switch never claims more than works.
+- Once a minute the server compares the limits it already knows with 80% of a session and 90% of a week. It asks no AI for them. A limit is told once, until it resets.
+- The content is encrypted for the one device (RFC 8291) and signed with a pair of keys that the server makes for itself (RFC 8292), with the crypto of Node alone. The push service sees neither the text nor who runs the server. Only the services of Apple, Google, Mozilla and Microsoft are accepted as an address.
+- The worker of the web app writes the words, because only the device knows its time zone.
 
 ## Reading
 

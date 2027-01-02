@@ -52,6 +52,7 @@ The server reads its settings from the environment. `apps/server/.env.example` l
 | Questions | `pipeline/question.ts` | S6 | `askQuestion`, `runQuestionJob`, `questionRoutes` | `engine.run`, `searchPassages`, `promptContext`, `readChapterTexts`, `auditContent`, `setDeps`, `jobs.enqueue` |
 | Pictures | `pictures` | S7 | `storeImage`, `describePicture`, `pictureQuota`, the request functions, four job handlers, `pictureRoutes` with `/img` | `files.put`, `visibleFile`, `promptContext`, `engine.run`, `setDeps`, `jobs.enqueue`, `events.publish` |
 | Reading app sync | `kosync` | S8 | `kosyncRoutes`, `chapterAtPosition`, `kosyncStatus`, `createKosyncKey`, `kosyncKeyRoutes` | `suggestTicks`, `nextRev`, `events.publish` |
+| Notifications | `push` | | `watchLimits`, `tellLimits`, `pushRoutes` | `aiStatus`, `painterOf` |
 | Login | `auth` | S8 | `ensureUser` (done), `authenticate` (dev done, access open), `authRoutes` (done) | |
 | AI modes | `ai-modes.ts` | | `AI_LOGIC`, `MODE_RULES`, `rulesOf`, `modeOf`, `hasNewestLogic` | |
 | HTTP helpers | `http`, `app.ts`, `web.ts`, `main.ts`, `config.ts`, `services.ts` | Foundation, done | `route`, `createApp`, `loadConfig`, `Services` | all of the above |

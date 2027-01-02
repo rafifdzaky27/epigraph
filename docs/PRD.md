@@ -429,6 +429,7 @@ Priority follows MoSCoW: **M** must, **S** should, **C** could.
 | FR-43 | Install to the home screen of phone, tablet and laptop | S | Done | |
 | FR-52 | Read the book in the app: turn pages or scroll, go on at the last place on any device, set bookmarks | M | Done | UC-19 |
 | FR-53 | Open the card of a name, ask, and save a note or a mystery from the page, without AI for the names | S | Done | UC-19 |
+| FR-54 | Tell each device that wants it when a limit of an AI is nearly used up, once until the reset | S | Done | UC-11 |
 | FR-44 | Export a book with its content and import it at a friend's | C | Later | |
 | FR-45 | Packages that trade cost for quality, and levels of the spoiler guard | C | Later | |
 

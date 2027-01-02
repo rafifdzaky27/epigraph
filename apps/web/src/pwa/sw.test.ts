@@ -57,3 +57,17 @@ it('keeps pictures only where the page can remove them, and never a login page',
   expect([...stored.keys()]).toEqual(['http://localhost/img/one']);
   expect(await load('one', 'image/webp')).not.toHaveBeenCalled();
 });
+
+it('shows every message, and opens Settings when it is tapped', async () => {
+  const showNotification = vi.fn(async () => undefined);
+  const openWindow = vi.fn(async () => undefined);
+  vi.stubGlobal('registration', { showNotification });
+  vi.stubGlobal('clients', { claim, openWindow, matchAll: async () => [] });
+  self.dispatchEvent(Object.assign(new Event('push'), { waitUntil, data: null }));
+  expect(showNotification).toHaveBeenCalledWith('Epigraph', expect.objectContaining({ tag: 'Epigraph' }));
+  const notification = { close: vi.fn() };
+  self.dispatchEvent(Object.assign(new Event('notificationclick'), { waitUntil, notification }));
+  await Promise.all(waited);
+  expect(notification.close).toHaveBeenCalled();
+  expect(openWindow).toHaveBeenCalledWith('/settings');
+});

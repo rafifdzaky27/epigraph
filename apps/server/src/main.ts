@@ -29,6 +29,7 @@ import {
   runRecapJob,
   withNextChapter,
 } from './pipeline/index';
+import { watchLimits } from './push/index';
 import type { Services } from './services';
 import { serveWeb } from './web';
 
@@ -68,6 +69,7 @@ planNextChapter(services);
 resumeStories(services);
 planSpines(services);
 services.jobs.start(handlers);
+watchLimits(services);
 
 const cleanUp = () => services.files.cleanUp(db).catch((error) => console.error(error));
 void cleanUp();

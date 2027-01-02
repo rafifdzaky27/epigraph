@@ -13,6 +13,7 @@ import { AiMode, ChapterKind, ImageOrigin, type ImageVariant } from './enums';
 import { ErrorCode } from './errors';
 import { Id, SeriesPlace, Timestamp } from './ids';
 import { OpsRequest, OpsResponse } from './ops';
+import { PushSubscriptionInput } from './push';
 import { BookText } from './reader';
 import { Job, ServerStatus } from './status';
 import { SyncQuery, SyncResponse } from './sync';
@@ -405,6 +406,21 @@ export const api = {
     method: 'POST',
     path: '/api/kosync/key',
     response: z.object({ serverUrl: z.string(), username: z.string(), password: z.string() }),
+  }),
+
+  /** What a browser needs to subscribe to notifications. */
+  pushKey: define({
+    method: 'GET',
+    path: '/api/push/key',
+    response: z.object({ publicKey: z.string() }),
+  }),
+  /** Sends a first message to the device, and keeps it only when its push service takes that. */
+  subscribePush: define({ method: 'POST', path: '/api/push', body: PushSubscriptionInput, response: Ok }),
+  unsubscribePush: define({
+    method: 'POST',
+    path: '/api/push/remove',
+    body: PushSubscriptionInput.pick({ endpoint: true }),
+    response: Ok,
   }),
 } as const;
 

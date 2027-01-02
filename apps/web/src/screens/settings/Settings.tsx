@@ -43,6 +43,7 @@ import { picturesLeft } from '../image-picker/quota';
 import { RefusedTexts } from '../notes/RefusedTexts';
 import { formatBytes, useDeviceStorage } from './device-storage';
 import { KosyncKeyDialog } from './KosyncKeyDialog';
+import { useNotifications } from './notifications';
 import { problemText } from './problem';
 import styles from './settings.module.css';
 
@@ -491,7 +492,37 @@ const TextSizeChoice = () => {
   );
 };
 
-const ThisDevice = () => {
+const Notifications = ({ names }: { names: string }) => {
+  const { state, isBusy, problem, turn } = useNotifications();
+  const details = {
+    off: `One message when ${names} is nearly used up, with the time it resets`,
+    on: `You hear it once when ${names} is nearly used up`,
+    install: 'Add Epigraph to the Home Screen and open it from there to get notifications',
+    denied: 'This device blocks them. Allow notifications for Epigraph in its own settings',
+    unsupported: 'This browser has none',
+  };
+  return (
+    <>
+      <Setting
+        name="Notifications"
+        detail={state ? details[state] : undefined}
+        trailing={
+          (state === 'on' || state === 'off') && (
+            <Switch
+              label="Notifications"
+              checked={state === 'on'}
+              disabled={isBusy}
+              onChange={(on) => void turn(on)}
+            />
+          )
+        }
+      />
+      {problem && <StatusMessage icon={WarningCircleIcon}>{problem}</StatusMessage>}
+    </>
+  );
+};
+
+const ThisDevice = ({ names }: { names: string }) => {
   const session = useSession();
   const connection = useConnection();
   const { pending } = useOps();
@@ -500,6 +531,7 @@ const ThisDevice = () => {
   return (
     <>
       <TextSizeChoice />
+      <Notifications names={names} />
       <Setting
         name="Account"
         detail={
@@ -543,6 +575,8 @@ export const Settings = () => {
   const { retry } = useConnection();
   // The limits also change while nobody uses Epigraph.
   useEffect(() => retry(), [retry]);
+  const names = new Set([nameOf(status?.ai)]);
+  if (status?.pictures.painter) names.add(status.pictures.painter.name);
   return (
     <Page title="Settings">
       <ScreenTitle>Settings</ScreenTitle>
@@ -577,7 +611,7 @@ export const Settings = () => {
         <Spoilers />
       </Section>
       <Section title="This device" gap={2} space={32}>
-        <ThisDevice />
+        <ThisDevice names={[...names].join(' or ')} />
       </Section>
     </Page>
   );
